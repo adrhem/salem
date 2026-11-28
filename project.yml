@@ -14,7 +14,9 @@ targets:
   Salem:
     type: application
     platform: iOS
-    sources: [Salem]
+    sources:
+      - path: Salem
+        excludes: [buildServer.json] # local SourceKit-LSP config, see README
     # Bundle ID and versions live here; Local.xcconfig (optional) adds the team.
     configFiles:
       Debug: Config/Shared.xcconfig
