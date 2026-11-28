@@ -1,0 +1,264 @@
+# Salem: plan and decisions
+
+Status: **planning complete, Phase 0 next.** The short version of each decision lives in the Decision log in [AGENTS.md](../AGENTS.md); this file keeps the reasoning.
+
+Reference toolchain: Xcode 27.2, Swift 6.4, iOS 27.2.
+
+---
+
+## 1. Summary
+
+- **Goal:** a native, simple and stable player for libraries of thousands of FLAC/M4A tracks with good tags and embedded covers, organized around playlists.
+- **MVP** (Phases 0–4): background playback with system controls, playlists (folder-based) with per-playlist rules, a persistent queue with a correct shuffle, a library browser with search, and incremental sync from a WebDAV server.
+- **After the MVP:** custom playlists, CarPlay, ReplayGain, high-resolution covers, more sync backends, App Store release.
+
+---
+
+## 2. Decisions
+
+### D1. Minimum iOS version: iOS 27 ✅
+
+The primary audience is current devices, and a fresh codebase should not carry `#available` branches for older systems. Raising the minimum later is easy; lowering it means auditing every newer API in use.
+
+### D2. Playback engine: AVQueuePlayer, gated by a FLAC spike ✅ (conditional)
+
+| Option | Gapless | ReplayGain | Background stability | Cost |
+|---|---|---|---|---|
+| **AVQueuePlayer** | Good for ALAC/AAC; not guaranteed for FLAC (verify) | Attenuation only via `AVAudioMix` (volume 0…1); boosting needs an `MTAudioProcessingTap` | Best: the system handles interruptions, route changes and AirPlay | Little code, no dependencies |
+| SFBAudioEngine (MIT, built on AVAudioEngine, decodes FLAC with libFLAC) | Yes, it's the main feature | Through the AVAudioEngine graph, including positive gain | Mature | One product that pulls in ~19 packages, including LGPL binary frameworks (mpg123, LAME, libsndfile, Musepack) and TagLib. It can't be trimmed, so we would have to comply with the LGPL |
+| Own AVAudioEngine player + libFLAC (BSD) | Sample-exact if the next file is scheduled ahead | Easy, including positive gain | Good, but we own interruptions, engine reconfiguration, seeking and time reporting | A small BSD dependency, but a lot of delicate real-time code. `AVAudioFile` alone has reports of slow FLAC seeks, so we'd need libFLAC |
+
+Field reports on AVFoundation + FLAC are mixed: local FLAC playback has worked since iOS 11; there are isolated stall reports on iOS 17; seek issues reported so far involve streaming or `AVAudioFile`, not local files with `AVPlayer`. No report covers gapless FLAC with `AVQueuePlayer` directly. So we measure it.
+
+**Spike (Phase 1). AVQueuePlayer passes if, on iOS 27 and on a real device:**
+1. It plays 16-bit/44.1 kHz, 24/96 and 24/192 FLAC from local files.
+2. Seeking in a long (60+ min) FLAC without a SEEKTABLE is fast and accurate to within 0.1 s.
+3. There is no audible gap between consecutive tracks of a continuous recording. Test with a continuous tone split into two FLAC files with `afconvert`, plus a real live album.
+4. It doesn't stall during a long background session with the screen locked.
+
+**If it fails:** SFBAudioEngine is the recommended fallback (proven gapless, little code), at the cost of its dependency tree and LGPL compliance, the same playbook as D7's SMB section. We decide that only if the spike fails.
+
+Either way, the engine sits behind a small `PlaybackEngine` protocol (load current + next, play, pause, seek, events). We need that protocol anyway to test the playback controller with a fake. `AVQueuePlayer` only ever holds two items, the current and the next one. The real queue lives in our pure logic (D10), not in the player.
+
+### D3. Tags and artwork: AVFoundation for M4A, our own parser for FLAC ✅
+
+- **M4A:** `AVURLAsset.load(.metadata)` reads iTunes atoms, including freeform `----:com.apple.iTunes:*` atoms (ReplayGain).
+- **FLAC:** a pure-Swift metadata reader of about 150 lines. The format is simple and well documented: the `fLaC` marker, then metadata blocks. `STREAMINFO` (type 0) holds the duration and sample rate, `VORBIS_COMMENT` (type 4) holds UTF-8 `KEY=value` pairs, and `PICTURE` (type 6) holds the cover. It reads every key (ReplayGain, MusicBrainz IDs) deterministically, and it's tested with tiny fixtures.
+- Rejected: TagLib (C++, LGPL/MPL), which is too much weight and license overhead for one small file.
+- Artwork is extracted once at scan time, deduplicated by hash, and stored as files rather than database blobs. Thumbnails come from ImageIO (`CGImageSourceCreateThumbnailAtIndex`), which lists with thousands of rows need.
+
+### D4. Library persistence: GRDB ✅
+
+| Option | Pros | Cons |
+|---|---|---|
+| SwiftData | Native, no dependencies | Uneven performance on large datasets, limited `#Predicate`, no full-text search, rough migrations |
+| **GRDB** (SQLite, MIT) | Explicit SQL, FTS5, versioned migrations, `ValueObservation` for reactive UI, in-memory databases for tests | One mature dependency |
+
+Draft schema:
+- `source`: a configured server.
+- `blob`: one row per unique file content: SHA-256, size, local file name. This is the track identity (D8 dedup).
+- `track`: tags read from a blob: title, artist, album artist, album, disc, track number, year, duration, ReplayGain, artwork. One per blob.
+- `sync_entry`: one row per remote path `(source, relative path)` with its remote size, mtime, ETag and the blob it points to. Many paths can point to one blob.
+- `artwork`, `track_fts` (FTS5), `playlist` + `playlist_rules` + `playlist_state` (D10).
+
+Albums are derived with `GROUP BY` or a view. Because tracks are per blob, a song present in several synced folders shows up once in albums and search.
+
+### D5. Modules: one local SPM package ✅
+
+`Packages/SalemKit` holds one target per concern (see the layout in AGENTS.md). Each module's API is explicit, because Swift's default access level is `internal` (module-private) and anything another module uses must be `public`. Pure modules build for macOS too, so `swift test` runs them in seconds with no simulator.
+
+**Process-level composition root:** the player state (playlists, queue, position) is created and restored in the `AppDelegate`, not in a scene. iOS can launch the app with only the CarPlay scene and never create the phone UI scene. Both scenes read the same, already-restored object.
+
+### D6. Project generation: XcodeGen ✅
+
+- `project.yml` describes the app target: sources, Info.plist keys, entitlements, the background audio capability and the dependency on `SalemKit`. `xcodegen` generates `Salem.xcodeproj`, which is gitignored. Analogy: Expo's prebuild (Continuous Native Generation), where `app.json` is the source of truth and the native `ios/` folder is generated and disposable.
+- Day-to-day work happens in VS Code + CLI: `xcodegen`, `xcodebuild`, `swift test`, XcodeBuildMCP. The Simulator app (separate from the Xcode GUI) runs the app and shows the CarPlay window.
+- The Xcode GUI is still needed once: sign in with an Apple ID under *Settings > Accounts* so `xcodebuild -allowProvisioningUpdates` can manage device signing. Optionally later, Instruments for profiling.
+- Signing: `Config/Shared.xcconfig` (committed) defines `PRODUCT_BUNDLE_IDENTIFIER = me.bincat.salem`. `Config/Local.xcconfig` (gitignored, optional include) sets `DEVELOPMENT_TEAM`. Contributors put their own team and bundle ID there.
+- Dependency pinning: the generated project would hold the app's `Package.resolved`, but it's not committed. So dependencies are pinned with `exact:` versions in `Packages/SalemKit/Package.swift`, and that package's own `Package.resolved` is committed.
+
+### D7. First sync backend: WebDAV over HTTPS ✅
+
+iOS only lets downloads continue while the app is suspended or terminated when they go through a background `URLSession`, that is, HTTP(S). Any other protocol stops shortly after the app leaves the foreground, except for an occasional `BGProcessingTask` that the system schedules when it decides to.
+
+| Option | Pros | Cons |
+|---|---|---|
+| **WebDAV over HTTPS** | `URLSession` only, so no dependencies. System-managed background downloads that resume with HTTP Range. `PROPFIND` gives size, modification date and ETag | Requires a WebDAV server with TLS, e.g. `rclone serve webdav --read-only`, Caddy or Apache `mod_dav`, often in Docker |
+| SMB via AMSMB2 (wraps libsmb2) | Works with existing Samba shares; SMB2/3; mature | LGPL-2.1; no system background downloads; a C dependency |
+| SMB via SMBClient (pure Swift) | No C code | Documents SMB2 only; young project (0.3.x) |
+| SFTP (SwiftNIO SSH based) | Reuses SSH | Heavy dependency; same background limits as SMB |
+
+- **MVP: HTTPS only.** Plain HTTP would send credentials in clear text, and ATS (App Transport Security) blocks it by default. The server is expected to be reachable mostly on the local network; remote access (VPN, tunnel) is the user's choice and changes nothing in the app.
+- `NSLocalNetworkUsageDescription` goes in Info.plist, because iOS asks for "local network" permission.
+
+**LGPL plan for a future SMB backend (AMSMB2).** This is not legal advice.
+1. Dynamic linking: declare the product `.dynamic` so `AMSMB2.framework` ships as a separate framework inside the bundle.
+2. Notices: the LGPL-2.1 text and copyrights go in `THIRD_PARTY_NOTICES.md` and in an in-app *Settings > Licenses* screen.
+3. Source and relinking: Salem is open source and pins the exact library version, so anyone can rebuild the app with a modified library. Any patch to libsmb2 gets published as a fork.
+
+### D8. Sync strategy ✅
+
+1. **Scope:** root folders selected per source.
+2. **Change detection:** a recursive remote listing, `(relative path, size, modification date, ETag?)`, compared with the local manifest (`sync_entry`).
+3. **`SyncPlanner` is pure and tested:** `(remote, local) → [download, re-download, delete, unchanged]`.
+4. **Execution:** download to a temporary file, verify the size, compute its SHA-256 (CryptoKit, streamed), then store it content-addressed (next item). The database is updated per file in a transaction. An interrupted sync resumes on the next run, because syncing is idempotent.
+5. **Deduplication (content-addressed storage):** identical files are stored once, even when the selected source folders overlap (for example, playlists A, B and C on the server sharing tracks).
+   - Local layout: `Application Support/Music/blobs/<sha256>.<ext>`. The extension stays so AVFoundation can infer the format.
+   - After a download, if a blob with that hash already exists, the temporary file is discarded and the `sync_entry` just points to the existing blob. Otherwise the temporary file is moved atomically into place.
+   - Deleting a remote path removes its `sync_entry`. A blob file is deleted only when no `sync_entry` references it anymore (reference counting in SQL), and only after the transaction commits.
+   - A remote file that changed (size, mtime or ETag) is downloaded again. If the content is the same, nothing new is stored; if it's different, it gets a new blob and the old one is released.
+   - "Identical" means byte-identical. Two copies with the same audio but different tags are different files and both are kept, because their metadata differs.
+   - On launch, a sweep deletes blob files that no row references. It's a safety net for a crash between the commit and the file deletion.
+   - Ceiling: a duplicate is still downloaded once before it is recognized, so this saves disk, not bandwidth. Upgrade path: if the server exposes a content hash (some WebDAV servers can put one in the ETag or a checksum property), the planner skips the download entirely.
+6. **Data-loss guard:** local files are deleted only after a complete, error-free remote listing. A partial listing never deletes anything.
+7. **Errors:** per-file retries with exponential backoff (3 attempts). An auth error stops the sync and asks for credentials. No network pauses it until `NWPathMonitor` reports a connection. A failed file is marked and the sync moves on. "Wi-Fi only" is on by default.
+8. **Background:** a background `URLSession` (D7). A nightly `BGProcessingTask` while charging can come later.
+9. **Storage:** excluded from iCloud backup (`isExcludedFromBackup`), with free space checked before planning. Files keep the default *complete until first user authentication* protection, so CarPlay and the locked screen can read music and the database.
+10. **Incremental scan:** only new blobs get their tags read.
+11. **Credentials:** stored in the Keychain (`kSecClassInternetPassword`, accessible after first unlock) behind a thin wrapper over `Security.framework`.
+
+### D9. Ready for more backends ✅ (outside the MVP)
+
+```swift
+protocol RemoteSource: Sendable {
+    func list(_ path: RemotePath) async throws -> [RemoteEntry]   // name, isDirectory, size, modified, etag?
+    func download(_ path: RemotePath, to local: URL) async throws
+}
+```
+
+Each backend is its own target (`SalemSourceWebDAV`, later `SalemSourceSMB`, ...). The planner, runner, database and UI don't know which protocol is underneath, and the protocol also lets the runner be tested with a fake. Optional capabilities (system background downloads, OAuth for cloud drives) get added when the first backend that needs them arrives.
+
+### D10. Playlists, rules and the queue engine ✅
+
+Salem is playlist-oriented. A **playlist** has a source and its own rules:
+
+```swift
+enum PlaylistSource: Codable, Hashable {
+    case folder(path: String)          // tracks under a synced folder
+    case album(id: AlbumID)            // an album, treated as an implicit playlist
+    case custom                        // hand-picked tracks (after the MVP)
+}
+
+struct PlaybackRules: Codable, Equatable {
+    var shuffle: Bool
+    var repeatMode: RepeatMode         // .off | .all | .one
+    var onReturn: ReturnBehavior       // .resume | .newCycle
+    var includeSubfolders: Bool        // folder playlists only; default true
+}
+```
+
+`includeSubfolders` is on by default, so a playlist on an artist folder (`Artist/Album 1`, `Artist/Album 2`) plays the whole artist. Inside one playlist, `TrackID` is the blob identity (D8), so a file duplicated in two subfolders appears only once.
+
+Each playlist keeps its own queue state. It's a `struct`, a value type: assigning it copies it, like an immutable Clojure map.
+
+```swift
+struct QueueState: Codable, Equatable {
+    var trackIDs: [TrackID]            // natural order (folder order, or disc/track)
+    var order: [Int]                   // permutation of indices into trackIDs
+    var position: Int                  // index into order
+    var lastPlayed: TrackID?           // last track played in this playlist
+    var elapsed: TimeInterval          // position inside the current track
+}
+```
+
+Pure functions: `next(_:rules:using:)`, `previous`, `setShuffle`, `jump(to:)`, `reenter(_:rules:using:)`, `reconcile(_:with:)`.
+
+Rules:
+- **Turning shuffle on:** Fisher–Yates over all indices, with the current track moved to position 0 so the music doesn't jump.
+- **End of a cycle with shuffle + repeat all:** a **new** random order, never a return to index 0 of the old one. If its first track is the one that just played, swap it with a random position in `1..<n`. With `n == 1` a repeat is unavoidable.
+- **End of a cycle without shuffle, with repeat all:** back to the start. Here that's correct.
+- **Repeat one:** the same track. **Repeat off:** stop at the end.
+- **Coming back to a playlist** follows `onReturn`. `.resume` keeps its order and position. `.newCycle` reshuffles, and the new cycle never starts with that playlist's `lastPlayed`.
+- **Persistence:** saved on every track change. The elapsed time is saved every ~5 s, on going to the background and on interruptions. On launch, including a CarPlay-only launch, the state is restored paused at the exact second.
+- **Reconcile after a sync:** removed tracks leave `order`, with `position` adjusted. New tracks join in natural order, or at random positions in the not-yet-played part when shuffle is on.
+- **Tests:** an injected seeded RNG. The standard library has none, so we add a ~10-line SplitMix64. Property tests run 1,000 consecutive cycles and check that each is a full permutation whose first track differs from the previous cycle's last.
+
+Rules are edited in a per-playlist settings screen (Phase 3). New playlists start from app-wide defaults.
+
+### D11. CarPlay before the entitlement is approved ✅
+
+- The iOS Simulator doesn't validate provisioning profiles. With `com.apple.developer.carplay-audio` in the entitlements file, *Simulator > I/O > External Displays > CarPlay* works.
+- On a device, signing with an unapproved entitlement fails. So the entitlement is applied to simulator builds only: `CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*] = Salem/Salem-CarPlay.entitlements`, set in `project.yml`.
+- Templates: `CPTabBarTemplate` (Playlists, Albums, Recent) → `CPListTemplate`, plus `CPNowPlayingTemplate.shared` with shuffle and repeat buttons. CarPlay lists cap their item count, so large playlists are sectioned.
+- The entitlement is requested through Apple's CarPlay contact form for the App ID `me.bincat.salem`, and Apple adds it to the account as a managed capability.
+
+### D12. ReplayGain ✅ (Phase 7)
+
+- No ffmpeg: Salem only reads tags computed upstream, e.g. by `rsgain`. FLAC: `REPLAYGAIN_TRACK_GAIN`, `REPLAYGAIN_ALBUM_GAIN`, `*_PEAK`. M4A: freeform `----:com.apple.iTunes:replaygain_*` atoms.
+- Mode: album gain when a playlist plays an album in order, track gain otherwise. It can become a per-playlist rule.
+- With AVQueuePlayer: a global negative preamp (e.g. −6 dB) keeps almost all gains ≤ 0 so `AVAudioMix` can apply them, limited by the peak to avoid clipping. If that's not enough, see D2.
+
+### D13. Tooling and tests ✅
+
+- **XcodeBuildMCP** for agents: build, test, simulator control, screenshots and logs, without the Xcode GUI.
+- **Swift Testing** (`@Test`, `#expect(a == b)`, parameterized `@Test(arguments:)`), the modern equivalent of Vitest or JUnit 5.
+- One test target per module in `Packages/SalemKit/Tests/<Module>Tests`. Pure modules run with `swift test` on macOS. Anything that needs iOS (audio session, CarPlay) is verified in the Simulator or on a device, with documented steps.
+- `swift format` ships with the toolchain. Swift 6 with complete strict concurrency from day one.
+
+---
+
+## 3. Phases
+
+Ordered by dependency. Every step ends with something verifiable and a proposed commit message.
+
+### Phase 0: Scaffolding
+- [x] AGENTS.md, CLAUDE.md, README.md, .gitignore, this plan.
+- [ ] `brew install xcodegen xcode-build-server`; register XcodeBuildMCP.
+- [ ] `project.yml` (iOS 27, Swift 6, background audio, `me.bincat.salem`), `Config/Shared.xcconfig`, a gitignored `Config/Local.xcconfig` for the team.
+- [ ] `Packages/SalemKit` with empty targets and one smoke test.
+- [ ] A minimal SwiftUI app that launches. `.swift-format` config. VS Code: `xcode-build-server config` for SourceKit-LSP.
+- **Verify:** `xcodegen && xcodebuild build ...` succeeds; the app launches on the iPhone 18 Pro simulator; `swift test --package-path Packages/SalemKit` passes.
+
+### Phase 1: Engine spike + pure queue logic
+- [ ] **D2 spike:** a throwaway screen that plays FLAC through `AVQueuePlayer` and checks criteria 1–4 (tone files generated with `afconvert`; real albums copied in through the Files app).
+- [ ] `SalemCore`: `PlaylistSource`, `PlaybackRules`, `QueueState`, the queue functions, SplitMix64.
+- [ ] Unit tests + property tests (D10).
+- **Verify:** spike results written into D2; `swift test` green.
+
+### Phase 2: Local playback (MVP part 1)
+- [ ] Getting music in before sync exists: `UIFileSharingEnabled` + `LSSupportsOpeningDocumentsInPlace`, so you copy folders with Finder or the Files app, or drag them into the Simulator.
+- [ ] `SalemLibrary`: GRDB schema and migrations, FLAC metadata parser + fixtures, M4A via AVFoundation, artwork cache, scanner.
+- [ ] `SalemPlayback`: `AVAudioSession(.playback)`, `PlaybackEngine` (AVQueuePlayer, or the fallback per the spike), `MPNowPlayingInfoCenter`, `MPRemoteCommandCenter`, persistence and restore from the `AppDelegate`.
+- [ ] Minimal UI: folders → tracks → Now Playing.
+- **Verify:** plays in the background and responds to the lock screen and Control Center (on a device). Force-quit and relaunch: same track, same second.
+
+### Phase 3: Library and playlists
+- [ ] Folder playlists, an albums view, FTS5 search, thumbnails.
+- [ ] Per-playlist settings screen (rules from D10) and app-wide defaults.
+- [ ] Performance check with a synthetic 20,000-track database.
+- **Verify:** smooth scrolling and instant search with 20,000 tracks; changing a playlist's `onReturn` changes what happens when you come back to it.
+
+### Phase 4: WebDAV sync (MVP part 2)
+- [ ] `RemoteSource`, `SyncPlanner` + tests, `SyncRunner`, Keychain wrapper.
+- [ ] `SalemSourceWebDAV`: `PROPFIND` listing, background `URLSession` downloads.
+- [ ] UI: add a server, browse it, pick folders, see progress and errors.
+- [ ] Docs: a minimal WebDAV server example (Docker + TLS).
+- **Verify:** against a real server: initial sync; add, change and delete a file on the server, then re-sync; sync two overlapping folders and check that shared files are stored once and survive deleting one of the folders; cut the network mid-sync; lock the phone during a long sync.
+
+**→ MVP complete.**
+
+### Phase 5: Custom playlists
+- [ ] Create, rename, reorder and delete playlists; add tracks from the library.
+
+### Phase 6: CarPlay (Simulator)
+- [ ] CarPlay scene, templates, Now Playing with shuffle/repeat, simulator-only entitlement.
+- **Verify:** in the CarPlay Simulator window, launching the app only from CarPlay keeps the queue and position.
+
+### Phase 7: ReplayGain (D12)
+
+### Phase 8: High-resolution covers
+- Cover Art Archive via the `MUSICBRAINZ_ALBUMID` tag when present, or a MusicBrainz search otherwise. 1 request/s limit and a descriptive `User-Agent` (app name + repo URL).
+
+### Phase 9: More sync backends
+- SMB first (AMSMB2, D7 LGPL plan).
+
+### Phase 10: Release
+- Privacy manifest (`PrivacyInfo.xcprivacy`), licenses screen, `THIRD_PARTY_NOTICES.md`, TestFlight, App Review notes, optional CI on GitHub Actions.
+
+---
+
+## 4. Resolved questions
+
+1. **Folder playlists include subfolders by default**, so a playlist can cover a whole artist (`Artist → Albums → Tracks`).
+2. **Custom playlists come after the MVP** (Phase 5).
+3. **Duplicate files across synced folders are stored once** (D8, content-addressed by SHA-256).
