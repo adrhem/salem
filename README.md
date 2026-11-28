@@ -27,26 +27,18 @@ A native, simple and stable music player for iOS, built for large local librarie
 
 ## Building
 
-The Xcode project is generated from `project.yml` and is not committed, so you never need the Xcode GUI.
+The Xcode project is generated from `project.yml` and is not committed, so you never need the Xcode GUI. Day-to-day commands are `make` targets; they run in `/bin/sh`, so they work from any shell.
 
 ```sh
 brew install xcodegen xcode-build-server
 
-# Generate Salem.xcodeproj (again after editing project.yml or adding files to Salem/)
-xcodegen
-
-# Package tests on macOS, no simulator
-swift test --package-path Packages/SalemKit
-
-# Build, then run on the simulator (`simctl boot` complains harmlessly if it is already booted)
-xcodebuild build -project Salem.xcodeproj -scheme Salem -destination 'platform=iOS Simulator,name=iPhone 18 Pro' -derivedDataPath build
-xcrun simctl boot 'iPhone 18 Pro'
-open -a Simulator
-xcrun simctl install booted build/Build/Products/Debug-iphonesimulator/Salem.app
-xcrun simctl launch booted me.bincat.salem
+make          # list every target
+make test     # package tests on macOS, no simulator
+make run      # generate the project, build, and launch on the iPhone 18 Pro simulator
+make run SIM="iPhone 18 Pro Max"   # another simulator
 ```
 
-More commands (tests on the simulator, formatting) are in [AGENTS.md](AGENTS.md#commands).
+The full list is in [AGENTS.md](AGENTS.md#commands); each target's raw command is in the [Makefile](Makefile).
 
 ### Signing for a device
 
@@ -61,14 +53,7 @@ Then sign in once in Xcode under *Settings > Accounts*, so `xcodebuild -allowPro
 
 ### Editor setup (VS Code)
 
-Install the recommended Swift extension. SourceKit-LSP understands `Packages/SalemKit` on its own; for the app target it needs xcode-build-server. After the first `xcodebuild build`:
-
-```sh
-xcode-build-server config -project Salem.xcodeproj -scheme Salem --build_root $PWD/build
-mv buildServer.json Salem/
-```
-
-Then run *Swift: Restart LSP Server*. The file must live in `Salem/`: at the repo root it would also claim the package's files, and `Package.swift` and the tests would show "No such module" errors. Completions for the app come from the last build, so build again after adding files or modules.
+Install the recommended Swift extension. SourceKit-LSP understands `Packages/SalemKit` on its own; for the app target it needs xcode-build-server. Run `make lsp` once (it builds, then writes `Salem/buildServer.json`), then *Swift: Restart LSP Server*. The file must live in `Salem/`: at the repo root it would also claim the package's files, and `Package.swift` and the tests would show "No such module" errors. Completions for the app come from the last build, so build again after adding files or modules.
 
 ## Contributing
 

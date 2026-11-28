@@ -52,34 +52,24 @@ Dependency direction: `Core` ← `Library` ← `Playback`, and `Core` ← `Sync`
 
 ## Commands
 
-All verified. `xcodebuild` writes to `build/` (gitignored), which is also where xcode-build-server reads the build log from.
+The [Makefile](Makefile) is the single source of truth for commands; `make` lists the targets. Recipes run in `/bin/sh`, so they behave the same from fish or any POSIX shell. When a step needs a new command, add a target instead of documenting a raw command. `xcodebuild` writes to `build/` (gitignored), which is also where xcode-build-server reads the build log from.
 
 ```sh
-# Regenerate the Xcode project after editing project.yml or adding/removing files in Salem/
-xcodegen
-
-# Pure-logic tests on macOS, no simulator (fast path; run after every change to SalemKit)
-swift test --package-path Packages/SalemKit
-
-# One test target (also accepts a suite or test name)
-swift test --package-path Packages/SalemKit --filter SalemCoreTests
-
-# Build the app for the simulator
-xcodebuild build -project Salem.xcodeproj -scheme Salem -destination 'platform=iOS Simulator,name=iPhone 18 Pro' -derivedDataPath build
-
-# Run every SalemKit test target on the iOS simulator (the Salem scheme's test action)
-xcodebuild test -project Salem.xcodeproj -scheme Salem -destination 'platform=iOS Simulator,name=iPhone 18 Pro' -derivedDataPath build
-
-# Install and launch the last build on the booted simulator
-xcrun simctl install booted build/Build/Products/Debug-iphonesimulator/Salem.app
-xcrun simctl launch booted me.bincat.salem
-
-# Format, then lint (fails on any warning)
-swift format --in-place --recursive Salem Packages/SalemKit
-swift format lint --strict --recursive Salem Packages/SalemKit
+make test                        # SalemKit tests on macOS, no simulator (fast path; run after every change to SalemKit)
+make test FILTER=SalemCoreTests  # one test target, suite or test
+make build                       # regenerate the project (xcodegen) and build the app for the simulator
+make test-sim                    # SalemKit tests on the iOS simulator (the Salem scheme's test action)
+make run                         # build, then install and launch on the simulator
+make format                      # swift format in place
+make lint                        # swift format lint; fails on any warning
+make check                       # lint + test + test-sim: run before proposing a commit
+make lsp                         # point SourceKit-LSP at the app build (Salem/buildServer.json)
+make clean                       # delete build/ and the package's .build/
 ```
 
-Adding a module: add it to `modules` in `Packages/SalemKit/Package.swift` (with its dependencies), then to the app's `dependencies` and the scheme's test targets in `project.yml`.
+Every simulator target accepts `SIM="<device name>"` (default `iPhone 18 Pro`).
+
+Adding a module: create `Sources/<Name>/` and `Tests/<Name>Tests/` with at least one `.swift` file each, add it to `modules` in `Packages/SalemKit/Package.swift` (with its dependencies), then add it to the app's `dependencies` and the scheme's test targets in `project.yml`.
 
 ## Conventions
 
