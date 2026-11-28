@@ -27,7 +27,7 @@ Music is synced from a server the user controls (WebDAV first; more backends suc
 ## Agent tooling
 
 - **[XcodeBuildMCP](https://github.com/getsentry/XcodeBuildMCP)** (needs Node): build, test, run on the simulator, screenshots, logs and LLDB, all without the Xcode GUI.
-  `claude mcp add XcodeBuildMCP -- npx -y xcodebuildmcp@latest mcp`
+  Claude Code picks it up from the committed `.mcp.json` (approve it on first launch). The version is pinned; bump it there on purpose, never use `@latest`. Other agents: `npx -y xcodebuildmcp@2.7.0 mcp`.
 - Optional: **Xcode's built-in MCP** (`xcrun mcpbridge`, Xcode 26.3+) adds Apple docs search and SwiftUI previews, but needs Xcode running.
 - Without MCP, the commands below are enough.
 
