@@ -1,0 +1,57 @@
+# XcodeGen spec: the source of truth for Salem.xcodeproj (gitignored).
+# Run `xcodegen` after editing this file or adding files to Salem/.
+name: Salem
+
+options:
+  deploymentTarget:
+    iOS: "27.0"
+
+packages:
+  SalemKit:
+    path: Packages/SalemKit
+
+targets:
+  Salem:
+    type: application
+    platform: iOS
+    sources: [Salem]
+    # Bundle ID and versions live here; Local.xcconfig (optional) adds the team.
+    configFiles:
+      Debug: Config/Shared.xcconfig
+      Release: Config/Shared.xcconfig
+    settings:
+      SWIFT_VERSION: "6.0"
+      TARGETED_DEVICE_FAMILY: "1" # iPhone only for now
+    # XcodeGen writes this Info.plist on every run (gitignored); edit the keys here.
+    info:
+      path: Salem/Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UIBackgroundModes: [audio]
+    dependencies:
+      - package: SalemKit
+        product: SalemCore
+      - package: SalemKit
+        product: SalemLibrary
+      - package: SalemKit
+        product: SalemPlayback
+      - package: SalemKit
+        product: SalemSync
+      - package: SalemKit
+        product: SalemSourceWebDAV
+
+schemes:
+  Salem:
+    build:
+      targets:
+        Salem: all
+    # The package tests also run on the iOS simulator, for code that needs iOS frameworks.
+    test:
+      targets:
+        - package: SalemKit/SalemCoreTests
+        - package: SalemKit/SalemLibraryTests
+        - package: SalemKit/SalemPlaybackTests
+        - package: SalemKit/SalemSyncTests
+        - package: SalemKit/SalemSourceWebDAVTests
