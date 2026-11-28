@@ -1,6 +1,6 @@
 # Salem: plan and decisions
 
-Status: **planning complete, Phase 0 next.** The short version of each decision lives in the Decision log in [AGENTS.md](../AGENTS.md); this file keeps the reasoning.
+Status: **Phase 0 (scaffolding) done, Phase 1 next.** The short version of each decision lives in the Decision log in [AGENTS.md](../AGENTS.md); this file keeps the reasoning.
 
 Reference toolchain: Xcode 27.2, Swift 6.4, iOS 27.2.
 
@@ -203,10 +203,10 @@ Ordered by dependency. Every step ends with something verifiable and a proposed 
 
 ### Phase 0: Scaffolding
 - [x] AGENTS.md, CLAUDE.md, README.md, .gitignore, this plan.
-- [ ] `brew install xcodegen xcode-build-server`; register XcodeBuildMCP.
-- [ ] `project.yml` (iOS 27, Swift 6, background audio, `me.bincat.salem`), `Config/Shared.xcconfig`, a gitignored `Config/Local.xcconfig` for the team.
-- [ ] `Packages/SalemKit` with empty targets and one smoke test.
-- [ ] A minimal SwiftUI app that launches. `.swift-format` config. VS Code: `xcode-build-server config` for SourceKit-LSP.
+- [x] `brew install xcodegen xcode-build-server`; register XcodeBuildMCP.
+- [x] `project.yml` (iOS 27, Swift 6, background audio, `me.bincat.salem`), `Config/Shared.xcconfig`, a gitignored `Config/Local.xcconfig` for the team.
+- [x] `Packages/SalemKit` with empty targets and one smoke test.
+- [x] A minimal SwiftUI app that launches. `.swift-format` config. VS Code: `xcode-build-server config` for SourceKit-LSP.
 - **Verify:** `xcodegen && xcodebuild build ...` succeeds; the app launches on the iPhone 18 Pro simulator; `swift test --package-path Packages/SalemKit` passes.
 
 ### Phase 1: Engine spike + pure queue logic

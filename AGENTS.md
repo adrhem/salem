@@ -22,7 +22,7 @@ Music is synced from a server the user controls (WebDAV first; more backends suc
 
 - macOS with Xcode 27 or later (provides the iOS 27 SDK, simulators and `swift format`)
 - [XcodeGen](https://github.com/yonaskolb/XcodeGen): `brew install xcodegen`
-- Editor: any. For VS Code: the Swift extension (`swiftlang.swift-vscode`) plus [xcode-build-server](https://github.com/SolaWing/xcode-build-server) (`brew install xcode-build-server`) so SourceKit-LSP understands the app target.
+- Editor: any. For VS Code: the Swift extension (`swiftlang.swift-vscode`) plus [xcode-build-server](https://github.com/SolaWing/xcode-build-server) (`brew install xcode-build-server`) so SourceKit-LSP understands the app target. Its `buildServer.json` goes in `Salem/`, never the repo root (see README, Editor setup).
 
 ## Agent tooling
 
@@ -52,24 +52,34 @@ Dependency direction: `Core` ← `Library` ← `Playback`, and `Core` ← `Sync`
 
 ## Commands
 
-Available after Phase 0:
+All verified. `xcodebuild` writes to `build/` (gitignored), which is also where xcode-build-server reads the build log from.
 
 ```sh
-# Regenerate the Xcode project after editing project.yml or adding a target
+# Regenerate the Xcode project after editing project.yml or adding/removing files in Salem/
 xcodegen
 
 # Pure-logic tests on macOS, no simulator (fast path; run after every change to SalemKit)
 swift test --package-path Packages/SalemKit
 
-# A single suite
-swift test --package-path Packages/SalemKit --filter QueueEngineTests
+# One test target (also accepts a suite or test name)
+swift test --package-path Packages/SalemKit --filter SalemCoreTests
 
-# Build and test the app on the simulator
-xcodebuild test -project Salem.xcodeproj -scheme Salem -destination 'platform=iOS Simulator,name=iPhone 18 Pro'
+# Build the app for the simulator
+xcodebuild build -project Salem.xcodeproj -scheme Salem -destination 'platform=iOS Simulator,name=iPhone 18 Pro' -derivedDataPath build
 
-# Format
+# Run every SalemKit test target on the iOS simulator (the Salem scheme's test action)
+xcodebuild test -project Salem.xcodeproj -scheme Salem -destination 'platform=iOS Simulator,name=iPhone 18 Pro' -derivedDataPath build
+
+# Install and launch the last build on the booted simulator
+xcrun simctl install booted build/Build/Products/Debug-iphonesimulator/Salem.app
+xcrun simctl launch booted me.bincat.salem
+
+# Format, then lint (fails on any warning)
 swift format --in-place --recursive Salem Packages/SalemKit
+swift format lint --strict --recursive Salem Packages/SalemKit
 ```
+
+Adding a module: add it to `modules` in `Packages/SalemKit/Package.swift` (with its dependencies), then to the app's `dependencies` and the scheme's test targets in `project.yml`.
 
 ## Conventions
 

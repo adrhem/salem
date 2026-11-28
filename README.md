@@ -2,7 +2,7 @@
 
 A native, simple and stable music player for iOS, built for large local libraries and organized around playlists.
 
-> **Status:** planning. Nothing to install yet. See [docs/plan.md](docs/plan.md).
+> **Status:** scaffolding done (Phase 0): the app builds and launches, with no features yet. See [docs/plan.md](docs/plan.md).
 
 ## Goals
 
@@ -27,7 +27,48 @@ A native, simple and stable music player for iOS, built for large local librarie
 
 ## Building
 
-Instructions will land here once the project scaffolding exists.
+The Xcode project is generated from `project.yml` and is not committed, so you never need the Xcode GUI.
+
+```sh
+brew install xcodegen xcode-build-server
+
+# Generate Salem.xcodeproj (again after editing project.yml or adding files to Salem/)
+xcodegen
+
+# Package tests on macOS, no simulator
+swift test --package-path Packages/SalemKit
+
+# Build, then run on the simulator (`simctl boot` complains harmlessly if it is already booted)
+xcodebuild build -project Salem.xcodeproj -scheme Salem -destination 'platform=iOS Simulator,name=iPhone 18 Pro' -derivedDataPath build
+xcrun simctl boot 'iPhone 18 Pro'
+open -a Simulator
+xcrun simctl install booted build/Build/Products/Debug-iphonesimulator/Salem.app
+xcrun simctl launch booted me.bincat.salem
+```
+
+More commands (tests on the simulator, formatting) are in [AGENTS.md](AGENTS.md#commands).
+
+### Signing for a device
+
+Simulator builds need no signing setup. For a device, create `Config/Local.xcconfig` (gitignored) with your team ID, and your own bundle ID unless you are the maintainer:
+
+```
+DEVELOPMENT_TEAM = ABCDE12345
+PRODUCT_BUNDLE_IDENTIFIER = com.example.salem
+```
+
+Then sign in once in Xcode under *Settings > Accounts*, so `xcodebuild -allowProvisioningUpdates` can manage profiles.
+
+### Editor setup (VS Code)
+
+Install the recommended Swift extension. SourceKit-LSP understands `Packages/SalemKit` on its own; for the app target it needs xcode-build-server. After the first `xcodebuild build`:
+
+```sh
+xcode-build-server config -project Salem.xcodeproj -scheme Salem --build_root $PWD/build
+mv buildServer.json Salem/
+```
+
+Then run *Swift: Restart LSP Server*. The file must live in `Salem/`: at the repo root it would also claim the package's files, and `Package.swift` and the tests would show "No such module" errors. Completions for the app come from the last build, so build again after adding files or modules.
 
 ## Contributing
 
