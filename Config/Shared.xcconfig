@@ -1,0 +1,12 @@
+// Build settings shared by every configuration of the Salem app target.
+// Precedence: project.yml `settings` > this file > Xcode defaults. Local.xcconfig is included last, so it overrides this file.
+
+PRODUCT_BUNDLE_IDENTIFIER = me.bincat.salem
+MARKETING_VERSION = 0.1.0
+CURRENT_PROJECT_VERSION = 1
+
+// Optional and gitignored: your signing team, needed only for device builds.
+// Create Config/Local.xcconfig with:
+//   DEVELOPMENT_TEAM = <your team ID>
+//   PRODUCT_BUNDLE_IDENTIFIER = <your own ID, if you are not the maintainer>
+#include? "Local.xcconfig"

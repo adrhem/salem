@@ -22,12 +22,12 @@ Music is synced from a server the user controls (WebDAV first; more backends suc
 
 - macOS with Xcode 27 or later (provides the iOS 27 SDK, simulators and `swift format`)
 - [XcodeGen](https://github.com/yonaskolb/XcodeGen): `brew install xcodegen`
-- Editor: any. For VS Code: the Swift extension (`swiftlang.swift-vscode`) plus [xcode-build-server](https://github.com/SolaWing/xcode-build-server) (`brew install xcode-build-server`) so SourceKit-LSP understands the app target.
+- Editor: any. For VS Code: the Swift extension (`swiftlang.swift-vscode`) plus [xcode-build-server](https://github.com/SolaWing/xcode-build-server) (`brew install xcode-build-server`) so SourceKit-LSP understands the app target. Its `buildServer.json` goes in `Salem/`, never the repo root (see README, Editor setup).
 
 ## Agent tooling
 
 - **[XcodeBuildMCP](https://github.com/getsentry/XcodeBuildMCP)** (needs Node): build, test, run on the simulator, screenshots, logs and LLDB, all without the Xcode GUI.
-  `claude mcp add XcodeBuildMCP -- npx -y xcodebuildmcp@latest mcp`
+  Claude Code picks it up from the committed `.mcp.json` (approve it on first launch). The version is pinned; bump it there on purpose, never use `@latest`. Other agents: `npx -y xcodebuildmcp@2.7.0 mcp`.
 - Optional: **Xcode's built-in MCP** (`xcrun mcpbridge`, Xcode 26.3+) adds Apple docs search and SwiftUI previews, but needs Xcode running.
 - Without MCP, the commands below are enough.
 
@@ -52,24 +52,24 @@ Dependency direction: `Core` ← `Library` ← `Playback`, and `Core` ← `Sync`
 
 ## Commands
 
-Available after Phase 0:
+The [Makefile](Makefile) is the single source of truth for commands; `make` lists the targets. Recipes run in `/bin/sh`, so they behave the same from fish or any POSIX shell. When a step needs a new command, add a target instead of documenting a raw command. `xcodebuild` writes to `build/` (gitignored), which is also where xcode-build-server reads the build log from.
 
 ```sh
-# Regenerate the Xcode project after editing project.yml or adding a target
-xcodegen
-
-# Pure-logic tests on macOS, no simulator (fast path; run after every change to SalemKit)
-swift test --package-path Packages/SalemKit
-
-# A single suite
-swift test --package-path Packages/SalemKit --filter QueueEngineTests
-
-# Build and test the app on the simulator
-xcodebuild test -project Salem.xcodeproj -scheme Salem -destination 'platform=iOS Simulator,name=iPhone 18 Pro'
-
-# Format
-swift format --in-place --recursive Salem Packages/SalemKit
+make test                        # SalemKit tests on macOS, no simulator (fast path; run after every change to SalemKit)
+make test FILTER=SalemCoreTests  # one test target, suite or test
+make build                       # regenerate the project (xcodegen) and build the app for the simulator
+make test-sim                    # SalemKit tests on the iOS simulator (the Salem scheme's test action)
+make run                         # build, then install and launch on the simulator
+make format                      # swift format in place
+make lint                        # swift format lint; fails on any warning
+make check                       # lint + test + test-sim: run before proposing a commit
+make lsp                         # point SourceKit-LSP at the app build (Salem/buildServer.json)
+make clean                       # delete build/ and the package's .build/
 ```
+
+Every simulator target accepts `SIM="<device name>"` (default `iPhone 18 Pro`).
+
+Adding a module: create `Sources/<Name>/` and `Tests/<Name>Tests/` with at least one `.swift` file each, add it to `modules` in `Packages/SalemKit/Package.swift` (with its dependencies), then add it to the app's `dependencies` and the scheme's test targets in `project.yml`.
 
 ## Conventions
 
