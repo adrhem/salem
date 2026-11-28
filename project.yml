@@ -6,6 +6,11 @@ options:
   deploymentTarget:
     iOS: "27.0"
 
+# Project level, so every target (including future ones) builds in Swift 6 mode.
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+
 packages:
   SalemKit:
     path: Packages/SalemKit
@@ -22,7 +27,6 @@ targets:
       Debug: Config/Shared.xcconfig
       Release: Config/Shared.xcconfig
     settings:
-      SWIFT_VERSION: "6.0"
       TARGETED_DEVICE_FAMILY: "1" # iPhone only for now
     # XcodeGen writes this Info.plist on every run (gitignored); edit the keys here.
     info:
