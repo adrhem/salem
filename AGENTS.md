@@ -87,7 +87,7 @@ Adding a module: create `Sources/<Name>/` and `Tests/<Name>Tests/` with at least
 | # | Decision | Status | Reason |
 |---|----------|--------|--------|
 | D1 | Minimum iOS 27 | Approved | Primary audience is current devices; no legacy availability checks. |
-| D2 | AVQueuePlayer behind a `PlaybackEngine` protocol, gated by a FLAC spike | Approved (conditional) | Native and the most robust in the background. If the spike fails, choose the fallback (plan D2). |
+| D2 | AVQueuePlayer behind a `PlaybackEngine` protocol; FLAC stored remuxed into MP4 (lossless, our own muxer) | Approved | Native and the most robust in the background. The spike showed native FLAC seeks seconds off and isn't gapless; FLAC-in-MP4 is sample-exact and gapless (plan D2). |
 | D3 | M4A tags via AVFoundation; FLAC via our own pure-Swift metadata parser | Approved | We need every Vorbis comment (ReplayGain, MusicBrainz IDs) and PICTURE blocks; the parser is small and testable, with no TagLib. |
 | D4 | GRDB (SQLite + FTS5) | Approved | Explicit SQL, full-text search, clear migrations, fast with large libraries. |
 | D5 | One local package `Packages/SalemKit`, one target per concern | Approved | Compiler-enforced module boundaries; pure modules test with `swift test`. |
