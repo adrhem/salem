@@ -10,7 +10,7 @@ Reference toolchain: Xcode 27.2, Swift 6.4, iOS 27.2.
 
 - **Goal:** a native, simple and stable player for libraries of thousands of FLAC/M4A tracks with good tags and embedded covers, organized around playlists.
 - **MVP** (Phases 0–4): background playback with system controls, playlists (folder-based) with per-playlist rules, a persistent queue with a correct shuffle, a library browser with search, and incremental sync from a WebDAV server.
-- **After the MVP:** custom playlists, CarPlay, ReplayGain, high-resolution covers, more sync backends, App Store release.
+- **After the MVP:** custom playlists, CarPlay, ReplayGain, high-resolution covers, more sync backends, App Store release. Optional and unscheduled: MP3 and WAV/AIFF, freeing space by evicting playlists, streaming without downloading.
 
 ---
 
@@ -256,6 +256,16 @@ Ordered by dependency. Every step ends with something verifiable and a proposed 
 
 ### Phase 10: Release
 - Privacy manifest (`PrivacyInfo.xcprivacy`), licenses screen, `THIRD_PARTY_NOTICES.md`, TestFlight, App Review notes, optional CI on GitHub Actions.
+
+### Optional, after the MVP (unscheduled)
+Ideas worth keeping, not commitments. Each one starts with a proposal (options, tradeoffs) before any code. Lightness is the constraint behind all three: Salem must stay usable on the smallest iOS 27 iPhones (iPhone 11, iPhone SE 2nd gen, 64 GB).
+
+- **More formats.**
+  - **MP3:** AVFoundation plays it and reads ID3 tags, but VBR files (e.g. LAME V0) may seek approximately, and gapless depends on the encoder delay and padding being read. A mini-spike with the D2 tools (seek tap, split tones) decides. If seeking fails, remuxing into MP4 (as D2 does for FLAC) is the first thing to try.
+  - **WAV/AIFF:** they play natively and seek exactly, but take about twice FLAC's space, and WAV tags are poorly standardized. Option: encode them losslessly to ALAC at sync time. Unlike a remux, this is a re-encode: CPU per file, verified by comparing the decoded audio. The server file's SHA-256 stays the identity.
+  - Out of scope: Ogg Vorbis, which iOS doesn't play natively.
+- **Free space by evicting playlists.** When a new playlist (folder, album, artist, custom) doesn't fit, offer to remove the local copies of the playlists played least recently. The user confirms, and a playlist can be pinned so it's never offered. A blob is freed only when no kept playlist references it (D8 reference counting). An evicted playlist stays in the library as "not downloaded" and downloads again on demand. The server copy is never touched. Needs a per-playlist last-played date from an injected clock.
+- **Listen without downloading.** Stream from WebDAV first, then SMB once its backend exists (Phase 9). Spike first. The D2 remux needs the whole file, so a remote native FLAC would take the inaccurate seek path that D2 measured. Options to compare: progressive download into a cache with the remux at the end, accepting approximate seeks while streaming; serving MP4 from the server; an `AVAssetResourceLoaderDelegate` serving byte ranges (also the way to stream over SMB, which AVFoundation can't open). The cache shares its size limit with playlist eviction.
 
 ---
 

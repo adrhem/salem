@@ -49,6 +49,15 @@ SPIKE_MEDIA = TestMedia/spike
 
 spike-media: ## D2 spike: generate the FLAC test tones into TestMedia/spike (gitignored)
 	swift -O Spikes/make-spike-media.swift $(SPIKE_MEDIA)
+# Controls for the seek test, same audio: with a SEEKTABLE every 10 s (brew install flac), and remuxed into MP4 (ffmpeg).
+	cp $(SPIKE_MEDIA)/seek/position-61min.flac $(SPIKE_MEDIA)/seek/position-61min-seektable.flac
+	metaflac --add-seekpoint=10s $(SPIKE_MEDIA)/seek/position-61min-seektable.flac
+	ffmpeg -v error -y -i $(SPIKE_MEDIA)/seek/position-61min.flac -c:a copy -f mp4 $(SPIKE_MEDIA)/seek/position-61min-flac-in-mp4.m4a
+# The gapless tones remuxed into MP4 too (fallback a): ffmpeg keeps the short last packet, AVAssetExportSession pads it.
+	for f in $(SPIKE_MEDIA)/tones/*/*.flac; do \
+		out=$$(echo "$${f%.flac}.m4a" | sed 's|/tones/|/tones-mp4/|'); mkdir -p "$$(dirname "$$out")"; \
+		ffmpeg -v error -y -i "$$f" -c:a copy -f mp4 "$$out" || exit 1; \
+	done
 
 spike-push: ## D2 spike: copy TestMedia/spike into the spike app's Documents on the iPhone (after make device SCHEME=SalemSpike)
 	xcrun devicectl device copy to --device '$(DEVICE)' --domain-type appDataContainer --domain-identifier "$$($(BUNDLE_ID) build/Build/Products/Debug-iphoneos/SalemSpike.app/Info.plist)" --source $(SPIKE_MEDIA) --destination Documents
