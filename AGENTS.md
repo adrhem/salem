@@ -63,7 +63,8 @@ make run                         # build, then install and launch on the simulat
 make device                      # build, install and launch on a connected iPhone (needs Config/Local.xcconfig, see README)
 make format                      # swift format in place
 make lint                        # swift format lint; fails on any warning
-make check                       # lint + test + test-sim: run before proposing a commit
+make check                       # lint + test + test-sim: run before proposing a commit (CI runs the same)
+make hooks                       # once per clone: pre-push hook runs lint + test
 make lsp                         # point SourceKit-LSP at the app build (Salem/buildServer.json)
 make clean                       # delete build/ and the package's .build/
 ```

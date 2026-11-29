@@ -33,12 +33,15 @@ The Xcode project is generated from `project.yml` and is not committed, so you n
 brew install xcodegen xcode-build-server
 
 make          # list every target
+make hooks    # once per clone: lint + test before every push
 make test     # package tests on macOS, no simulator
 make run      # generate the project, build, and launch on the iPhone 18 Pro simulator
 make run SIM="iPhone 18 Pro Max"   # another simulator
 ```
 
 The full list is in [AGENTS.md](AGENTS.md#commands); each target's raw command is in the [Makefile](Makefile).
+
+CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs `make check` on every pull request to `main` and on every release; pull requests merge only when it passes.
 
 ### Signing for a device
 

@@ -1,0 +1,6 @@
+#!/bin/sh
+# Fast checks before every push: lint + SalemKit tests on macOS. CI runs the full `make check` (simulator included).
+# Enable once per clone with `make hooks`; skip a single push with `git push --no-verify`.
+# ponytail: checks the working tree, not the exact commits being pushed; uncommitted changes can mask a failure.
+# CI on the pull request is the real gate.
+exec make lint test

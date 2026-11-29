@@ -12,7 +12,7 @@ DEVICE_APP = build/Build/Products/Debug-iphoneos/Salem.app
 BUNDLE_ID = /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier'
 
 .DEFAULT_GOAL := help
-.PHONY: help generate test build test-sim run device format lint check lsp clean
+.PHONY: help generate test build test-sim run device hooks format lint check lsp clean
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-9s %s\n", $$1, $$2}'
@@ -42,6 +42,9 @@ device: generate ## Build, install and launch on a connected iPhone (DEVICE=<UDI
 	$(XCODEBUILD_BASE) -destination 'platform=iOS,id=$(DEVICE)' -allowProvisioningUpdates -allowProvisioningDeviceRegistration build
 	xcrun devicectl device install app --device '$(DEVICE)' $(DEVICE_APP)
 	xcrun devicectl device process launch --device '$(DEVICE)' "$$($(BUNDLE_ID) $(DEVICE_APP)/Info.plist)"
+
+hooks: ## Use the repo's git hooks (.githooks: lint + test before every push)
+	git config core.hooksPath .githooks
 
 format: ## Format Swift sources in place
 	swift format --in-place --recursive Salem Packages/SalemKit
