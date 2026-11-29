@@ -49,7 +49,13 @@ DEVELOPMENT_TEAM = ABCDE12345
 PRODUCT_BUNDLE_IDENTIFIER = com.example.salem
 ```
 
-Then sign in once in Xcode under *Settings > Accounts*, so `xcodebuild -allowProvisioningUpdates` can manage profiles.
+Then, once:
+
+1. Sign in to Xcode under *Settings > Accounts* with an Apple ID on that team. This is the only step that needs the Xcode GUI.
+2. Connect the iPhone by USB, unlock it and tap *Trust This Computer*.
+3. Turn on *Settings > Privacy & Security > Developer Mode* on the iPhone (it restarts), then confirm *Turn On* after unlocking.
+
+`make device` builds, installs and launches the app on the first connected iPhone (`DEVICE=<UDID>` picks another; `xcrun devicectl list devices` lists them). The first run registers the device on the team and creates the development certificate and profile. After that the iPhone can also be reached over Wi-Fi.
 
 ### Editor setup (VS Code)
 

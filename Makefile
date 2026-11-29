@@ -3,11 +3,16 @@
 
 SIM ?= iPhone 18 Pro
 FILTER ?=
-XCODEBUILD = xcodebuild -project Salem.xcodeproj -scheme Salem -destination 'platform=iOS Simulator,name=$(SIM)' -derivedDataPath build
+# UDID of the first physical device CoreDevice knows about (USB or Wi-Fi); `xcrun devicectl list devices` lists them.
+DEVICE ?= $(shell xcrun devicectl list devices --filter "Reality = 'physical'" --hide-default-columns --columns Identifier --hide-headers 2>/dev/null | awk 'NR == 1 {print $$1}')
+XCODEBUILD_BASE = xcodebuild -project Salem.xcodeproj -scheme Salem -derivedDataPath build
+XCODEBUILD = $(XCODEBUILD_BASE) -destination 'platform=iOS Simulator,name=$(SIM)'
 APP = build/Build/Products/Debug-iphonesimulator/Salem.app
+DEVICE_APP = build/Build/Products/Debug-iphoneos/Salem.app
+BUNDLE_ID = /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier'
 
 .DEFAULT_GOAL := help
-.PHONY: help generate test build test-sim run format lint check lsp clean
+.PHONY: help generate test build test-sim run device format lint check lsp clean
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-9s %s\n", $$1, $$2}'
@@ -29,7 +34,14 @@ run: build ## Build, then install and launch on the simulator
 # DeviceHub (Simulator.app before Xcode 27) shows the window; it is optional, a headless simulator runs the app too.
 	-open -a DeviceHub
 	xcrun simctl install '$(SIM)' $(APP)
-	xcrun simctl launch '$(SIM)' "$$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' $(APP)/Info.plist)"
+	xcrun simctl launch '$(SIM)' "$$($(BUNDLE_ID) $(APP)/Info.plist)"
+
+device: generate ## Build, install and launch on a connected iPhone (DEVICE=<UDID>)
+	@test -n "$(DEVICE)" || { echo 'No physical device found: connect and unlock the iPhone, or pass DEVICE=<UDID>.'; exit 1; }
+# With the Xcode account, xcodebuild registers the device and creates the certificate and profile on first use.
+	$(XCODEBUILD_BASE) -destination 'platform=iOS,id=$(DEVICE)' -allowProvisioningUpdates -allowProvisioningDeviceRegistration build
+	xcrun devicectl device install app --device '$(DEVICE)' $(DEVICE_APP)
+	xcrun devicectl device process launch --device '$(DEVICE)' "$$($(BUNDLE_ID) $(DEVICE_APP)/Info.plist)"
 
 format: ## Format Swift sources in place
 	swift format --in-place --recursive Salem Packages/SalemKit
