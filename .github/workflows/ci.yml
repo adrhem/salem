@@ -34,4 +34,14 @@ jobs:
           unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
 
+      # A fresh runner's first simulator boot takes minutes, long enough for xcodebuild's test runner to give up
+      # ("The test runner hung before establishing connection"). Boot it first and wait. The image has an
+      # "iPhone 18 Pro" per iOS runtime, so pick the one matching the SDK, the same one xcodebuild uses.
+      - name: Boot the simulator
+        run: |
+          runtime="iOS $(xcrun --sdk iphonesimulator --show-sdk-version)"
+          udid=$(xcrun simctl list devices "$runtime" available | awk -F '[()]' '/iPhone 18 Pro \(/ {print $2; exit}')
+          test -n "$udid" || { echo "No iPhone 18 Pro simulator for $runtime"; xcrun simctl list devices available; exit 1; }
+          xcrun simctl bootstatus "$udid" -b
+
       - run: make check
