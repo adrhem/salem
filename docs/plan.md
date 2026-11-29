@@ -161,13 +161,15 @@ struct QueueState: Codable, Equatable {
 }
 ```
 
-Pure functions: `next(_:rules:using:)`, `previous`, `setShuffle`, `jump(to:)`, `reenter(_:rules:using:)`, `reconcile(_:with:)`.
+Pure functions, as non-mutating methods that return a new `QueueState` (`SalemCore/QueueState.swift`): `next(rules:using:)` (nil when playback stops), `previous()`, `setShuffle(_:using:)`, `jump(to:rules:)`, `reenter(rules:using:)`, `reconcile(with:rules:using:)`. `using:` is the injected random number generator.
 
 Rules:
 - **Turning shuffle on:** Fisher–Yates over all indices, with the current track moved to position 0 so the music doesn't jump.
 - **End of a cycle with shuffle + repeat all:** a **new** random order, never a return to index 0 of the old one. If its first track is the one that just played, swap it with a random position in `1..<n`. With `n == 1` a repeat is unavoidable.
 - **End of a cycle without shuffle, with repeat all:** back to the start. Here that's correct.
-- **Repeat one:** the same track. **Repeat off:** stop at the end.
+- **Repeat one:** the same track when it ends. (Whether a manual skip with repeat one moves on is a Phase 2 controller decision.) **Repeat off:** stop at the end.
+- **Jumping to a track** (tapping it): without shuffle, playback moves there. With shuffle, the track is moved to right after the current one and plays, so the cycle stays a full permutation and no unplayed track is skipped.
+- **`lastPlayed`** is the last track handed to playback. It equals the current track except after a sync removed it, which is why it's stored.
 - **Coming back to a playlist** follows `onReturn`. `.resume` keeps its order and position. `.newCycle` reshuffles, and the new cycle never starts with that playlist's `lastPlayed`.
 - **Persistence:** saved on every track change. The elapsed time is saved every ~5 s, on going to the background and on interruptions. On launch, including a CarPlay-only launch, the state is restored paused at the exact second.
 - **Reconcile after a sync:** removed tracks leave `order`, with `position` adjusted. New tracks join in natural order, or at random positions in the not-yet-played part when shuffle is on.
@@ -211,8 +213,8 @@ Ordered by dependency. Every step ends with something verifiable and a proposed 
 
 ### Phase 1: Engine spike + pure queue logic
 - [ ] **D2 spike:** a throwaway screen that plays FLAC through `AVQueuePlayer` and checks criteria 1–4 (tone files generated with `afconvert`; real albums copied in through the Files app).
-- [ ] `SalemCore`: `PlaylistSource`, `PlaybackRules`, `QueueState`, the queue functions, SplitMix64.
-- [ ] Unit tests + property tests (D10).
+- [x] `SalemCore`: `PlaylistSource`, `PlaybackRules`, `QueueState`, the queue functions, SplitMix64.
+- [x] Unit tests + property tests (D10).
 - **Verify:** spike results written into D2; `swift test` green.
 
 ### Phase 2: Local playback (MVP part 1)

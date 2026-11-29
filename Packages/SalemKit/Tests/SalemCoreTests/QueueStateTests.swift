@@ -1,0 +1,228 @@
+import Testing
+
+@testable import SalemCore
+
+private func ids(_ count: Int) -> [TrackID] {
+    (0..<count).map { "t\($0)" }
+}
+
+/// Every track of the queue in play order, from the current one to the end of the cycle.
+private func remaining(_ state: QueueState) -> [TrackID] {
+    state.order[state.position...].map { state.trackIDs[$0] }
+}
+
+@Suite struct QueueStateTests {
+    let natural = PlaybackRules()
+    let shuffled = PlaybackRules(shuffle: true)
+
+    @Test func playsInNaturalOrderAndStopsAtTheEndWithRepeatOff() throws {
+        var rng = SplitMix64(seed: 1)
+        var state = QueueState(trackIDs: ids(3), rules: natural, using: &rng)
+        #expect(state.current == "t0")
+        #expect(state.lastPlayed == "t0")
+        state = try #require(state.next(rules: natural, using: &rng))
+        state = try #require(state.next(rules: natural, using: &rng))
+        #expect(state.current == "t2")
+        #expect(state.next(rules: natural, using: &rng) == nil)
+    }
+
+    @Test func repeatAllWithoutShuffleGoesBackToTheStart() throws {
+        let rules = PlaybackRules(repeatMode: .all)
+        var rng = SplitMix64(seed: 1)
+        var state = QueueState(trackIDs: ids(2), rules: rules, using: &rng)
+        state = try #require(state.next(rules: rules, using: &rng))
+        state = try #require(state.next(rules: rules, using: &rng))
+        #expect(state.current == "t0")
+        #expect(state.order == [0, 1])
+    }
+
+    @Test func repeatOneReplaysTheSameTrackFromZero() throws {
+        let rules = PlaybackRules(repeatMode: .one)
+        var rng = SplitMix64(seed: 1)
+        var state = QueueState(trackIDs: ids(3), rules: rules, using: &rng)
+        state.elapsed = 42
+        let again = try #require(state.next(rules: rules, using: &rng))
+        #expect(again.current == "t0")
+        #expect(again.elapsed == 0)
+    }
+
+    @Test func emptyQueueHasNothingToPlay() {
+        var rng = SplitMix64(seed: 1)
+        let state = QueueState(trackIDs: [], rules: shuffled, using: &rng)
+        #expect(state.current == nil)
+        #expect(state.next(rules: PlaybackRules(shuffle: true, repeatMode: .all), using: &rng) == nil)
+        #expect(state.previous().current == nil)
+        #expect(state.jump(to: "t0", rules: shuffled) == nil)
+    }
+
+    @Test func previousStepsBackAndStaysOnTheFirstTrack() throws {
+        var rng = SplitMix64(seed: 1)
+        var state = QueueState(trackIDs: ids(3), rules: natural, using: &rng)
+        state = try #require(state.next(rules: natural, using: &rng))
+        state.elapsed = 10
+        state = state.previous()
+        #expect(state.current == "t0")
+        #expect(state.elapsed == 0)
+        #expect(state.previous().current == "t0")
+    }
+
+    @Test(arguments: 0..<50 as Range<UInt64>)
+    func shuffleOnKeepsTheCurrentTrackAndItsElapsedTime(seed: UInt64) throws {
+        var rng = SplitMix64(seed: seed)
+        var state = QueueState(trackIDs: ids(10), rules: natural, using: &rng)
+        state = try #require(state.jump(to: "t4", rules: natural))
+        state.elapsed = 30
+        let on = state.setShuffle(true, using: &rng)
+        #expect(on.current == "t4")
+        #expect(on.position == 0)
+        #expect(on.elapsed == 30)
+        #expect(on.order.sorted() == Array(0..<10))
+    }
+
+    @Test func shuffleOffReturnsToNaturalOrderOnTheSameTrack() throws {
+        var rng = SplitMix64(seed: 7)
+        var state = QueueState(trackIDs: ids(10), rules: shuffled, using: &rng)
+        state = try #require(state.next(rules: shuffled, using: &rng))
+        let current = state.current
+        let off = state.setShuffle(false, using: &rng)
+        #expect(off.order == Array(0..<10))
+        #expect(off.current == current)
+    }
+
+    @Test func jumpWithoutShuffleMovesToTheTrack() throws {
+        var rng = SplitMix64(seed: 1)
+        let state = QueueState(trackIDs: ids(5), rules: natural, using: &rng)
+        let jumped = try #require(state.jump(to: "t3", rules: natural))
+        #expect(jumped.position == 3)
+        #expect(jumped.order == Array(0..<5))
+        #expect(jumped.lastPlayed == "t3")
+        #expect(state.jump(to: "missing", rules: natural) == nil)
+    }
+
+    @Test(arguments: 0..<50 as Range<UInt64>)
+    func jumpWithShuffleSkipsNoUnplayedTrack(seed: UInt64) throws {
+        var rng = SplitMix64(seed: seed)
+        var state = QueueState(trackIDs: ids(10), rules: shuffled, using: &rng)
+        for _ in 0..<4 {
+            state = try #require(state.next(rules: shuffled, using: &rng))
+        }
+        let current = try #require(state.current)
+        // Any track: played earlier in the cycle, the current one, or still to come.
+        let targetIndex = state.order[Int(seed) % 10]
+        let target = state.trackIDs[targetIndex]
+        let jumped = try #require(state.jump(to: target, rules: shuffled))
+
+        #expect(jumped.current == target)
+        #expect(jumped.order.sorted() == Array(0..<10))
+        // Everything that hadn't played yet still comes after the jumped-to track.
+        let unplayed = Set(remaining(state)).subtracting([target, current])
+        #expect(unplayed == Set(remaining(jumped).dropFirst()))
+        // Already played: what had played before, plus the track we were on, in the same order.
+        let played = state.order[...state.position].filter { $0 != targetIndex }
+        #expect(Array(jumped.order[..<jumped.position]) == played)
+    }
+
+    @Test func reenterWithResumeKeepsEverything() throws {
+        let rules = PlaybackRules(shuffle: true, onReturn: .resume)
+        var rng = SplitMix64(seed: 3)
+        var state = QueueState(trackIDs: ids(10), rules: rules, using: &rng)
+        state = try #require(state.next(rules: rules, using: &rng))
+        state.elapsed = 75.5
+        #expect(state.reenter(rules: rules, using: &rng) == state)
+    }
+
+    @Test(arguments: 0..<200 as Range<UInt64>)
+    func reenterWithNewCycleNeverStartsWithTheLastPlayedTrack(seed: UInt64) throws {
+        let rules = PlaybackRules(shuffle: true, onReturn: .newCycle)
+        var rng = SplitMix64(seed: seed)
+        var state = QueueState(trackIDs: ids(3), rules: rules, using: &rng)
+        state = try #require(state.next(rules: rules, using: &rng))
+        state.elapsed = 12
+        let back = state.reenter(rules: rules, using: &rng)
+        #expect(back.current != state.lastPlayed)
+        #expect(back.position == 0)
+        #expect(back.elapsed == 0)
+        #expect(back.order.sorted() == [0, 1, 2])
+    }
+
+    @Test func reenterWithNewCycleWithoutShuffleStartsFromTheTop() throws {
+        let rules = PlaybackRules(onReturn: .newCycle)
+        var rng = SplitMix64(seed: 1)
+        var state = QueueState(trackIDs: ids(3), rules: rules, using: &rng)
+        state = try #require(state.next(rules: rules, using: &rng))
+        #expect(state.reenter(rules: rules, using: &rng).current == "t0")
+    }
+
+    @Test func reconcileWithoutShuffleKeepsTheCurrentTrackAndItsTime() throws {
+        var rng = SplitMix64(seed: 1)
+        var state = try #require(
+            QueueState(trackIDs: ids(5), rules: natural, using: &rng).jump(to: "t3", rules: natural))
+        state.elapsed = 20
+        let synced = state.reconcile(with: ["t0", "new", "t3", "t4"], rules: natural, using: &rng)
+        #expect(synced.current == "t3")
+        #expect(synced.position == 2)
+        #expect(synced.elapsed == 20)
+        #expect(synced.order == [0, 1, 2, 3])
+    }
+
+    @Test func reconcileWithoutShuffleMovesOnWhenTheCurrentTrackIsRemoved() throws {
+        var rng = SplitMix64(seed: 1)
+        var state = try #require(
+            QueueState(trackIDs: ids(5), rules: natural, using: &rng).jump(to: "t2", rules: natural))
+        state.elapsed = 20
+        let synced = state.reconcile(with: ["t0", "t1", "t3", "t4", "new"], rules: natural, using: &rng)
+        #expect(synced.current == "t3")
+        #expect(synced.elapsed == 0)
+        #expect(synced.lastPlayed == "t2")
+        // Nothing survives after the removed current track: back to the top.
+        let last = try #require(state.jump(to: "t4", rules: natural))
+        #expect(last.reconcile(with: ["t0", "t1"], rules: natural, using: &rng).current == "t0")
+    }
+
+    @Test(arguments: 0..<50 as Range<UInt64>)
+    func reconcileWithShuffleAddsNewTracksToTheUnplayedPart(seed: UInt64) throws {
+        var rng = SplitMix64(seed: seed)
+        var state = QueueState(trackIDs: ids(10), rules: shuffled, using: &rng)
+        for _ in 0..<4 {
+            state = try #require(state.next(rules: shuffled, using: &rng))
+        }
+        let current = try #require(state.current)
+        let played = state.order[..<state.position].map { state.trackIDs[$0] }
+        let unplayed = remaining(state).dropFirst()
+        // Remove one played and one unplayed track; add three.
+        let removed: Set = [played[0], unplayed.first!]
+        let newIDs = ids(10).filter { !removed.contains($0) } + ["a", "b", "c"]
+
+        let synced = state.reconcile(with: newIDs, rules: shuffled, using: &rng)
+
+        #expect(synced.current == current)
+        #expect(synced.order.sorted() == Array(newIDs.indices))
+        #expect(synced.order[..<synced.position].map { newIDs[$0] } == Array(played.dropFirst()))
+        #expect(Set(remaining(synced).dropFirst()) == Set(unplayed.dropFirst()).union(["a", "b", "c"]))
+    }
+
+    /// D10's property: with shuffle + repeat all, 1,000 consecutive cycles are each a full permutation, and none
+    /// starts with the track that ended the previous one (except with one track, where a repeat is unavoidable).
+    @Test(arguments: [1, 2, 3, 10, 50])
+    func shuffleRepeatAllCyclesAreFreshPermutations(count: Int) throws {
+        let rules = PlaybackRules(shuffle: true, repeatMode: .all)
+        var rng = SplitMix64(seed: UInt64(count))
+        var state = QueueState(trackIDs: ids(count), rules: rules, using: &rng)
+        var cycles: [[TrackID]] = []
+        for _ in 0..<1_000 {
+            var cycle: [TrackID] = []
+            for _ in 0..<count {
+                cycle.append(try #require(state.current))
+                state = try #require(state.next(rules: rules, using: &rng))
+            }
+            #expect(cycle.sorted() == ids(count).sorted())
+            if count > 1, let previous = cycles.last {
+                #expect(cycle.first != previous.last)
+            }
+            cycles.append(cycle)
+        }
+        if count >= 3 {
+            #expect(Set(cycles).count > 1, "each cycle is a new random order, not the same one again")
+        }
+    }
+}
