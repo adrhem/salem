@@ -1,6 +1,6 @@
 # Salem: plan and decisions
 
-Status: **Phase 0 (scaffolding) done, Phase 1 next.** The short version of each decision lives in the Decision log in [AGENTS.md](../AGENTS.md); this file keeps the reasoning.
+Status: **Phases 0 (scaffolding) and 1 (engine spike + queue logic) done, Phase 2 next.** The short version of each decision lives in the Decision log in [AGENTS.md](../AGENTS.md); this file keeps the reasoning.
 
 Reference toolchain: Xcode 27.2, Swift 6.4, iOS 27.2.
 

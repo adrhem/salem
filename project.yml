@@ -48,36 +48,7 @@ targets:
       - package: SalemKit
         product: SalemSourceWebDAV
 
-  # Throwaway D2 spike (docs/plan.md, D2): AVQueuePlayer + FLAC on a device. It shares no code with Salem.
-  # Deleted when Phase 1 ends; the tag spike/d2-avqueueplayer keeps it.
-  SalemSpike:
-    type: application
-    platform: iOS
-    sources:
-      - path: Spikes/D2Playback
-    configFiles:
-      Debug: Config/Shared.xcconfig
-      Release: Config/Shared.xcconfig
-    settings:
-      PRODUCT_BUNDLE_IDENTIFIER: $(inherited).spike # a separate app next to Salem
-      TARGETED_DEVICE_FAMILY: "1"
-    info:
-      path: Spikes/D2Playback/Info.plist
-      properties:
-        CFBundleDisplayName: Salem Spike
-        CFBundleShortVersionString: $(MARKETING_VERSION)
-        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        UILaunchScreen: {}
-        UIBackgroundModes: [audio]
-        # Documents shows up in the Files app and Finder, to add or delete test media.
-        UIFileSharingEnabled: true
-        LSSupportsOpeningDocumentsInPlace: true
-
 schemes:
-  SalemSpike:
-    build:
-      targets:
-        SalemSpike: all
   Salem:
     build:
       targets:
