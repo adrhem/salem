@@ -3,19 +3,20 @@
 
 SIM ?= iPhone 18 Pro
 FILTER ?=
+SCHEME ?= Salem
 # UDID of the first physical device CoreDevice knows about (USB or Wi-Fi); `xcrun devicectl list devices` lists them.
 DEVICE ?= $(shell xcrun devicectl list devices --filter "Reality = 'physical'" --hide-default-columns --columns Identifier --hide-headers 2>/dev/null | awk 'NR == 1 {print $$1}')
-XCODEBUILD_BASE = xcodebuild -project Salem.xcodeproj -scheme Salem -derivedDataPath build
+XCODEBUILD_BASE = xcodebuild -project Salem.xcodeproj -scheme $(SCHEME) -derivedDataPath build
 XCODEBUILD = $(XCODEBUILD_BASE) -destination 'platform=iOS Simulator,name=$(SIM)'
-APP = build/Build/Products/Debug-iphonesimulator/Salem.app
-DEVICE_APP = build/Build/Products/Debug-iphoneos/Salem.app
+APP = build/Build/Products/Debug-iphonesimulator/$(SCHEME).app
+DEVICE_APP = build/Build/Products/Debug-iphoneos/$(SCHEME).app
 BUNDLE_ID = /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier'
 
 .DEFAULT_GOAL := help
-.PHONY: help generate test build test-sim run device hooks format lint check lsp clean
+.PHONY: help generate test build test-sim run device spike-media spike-push hooks format lint check lsp clean
 
 help: ## List the targets
-	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-9s %s\n", $$1, $$2}'
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-11s %s\n", $$1, $$2}'
 
 generate: ## Regenerate Salem.xcodeproj from project.yml
 	xcodegen --quiet
@@ -23,7 +24,7 @@ generate: ## Regenerate Salem.xcodeproj from project.yml
 test: ## SalemKit tests on macOS, no simulator (FILTER=<target, suite or test>)
 	swift test --package-path Packages/SalemKit $(if $(FILTER),--filter $(FILTER))
 
-build: generate ## Build the app for the simulator (SIM=<device name>)
+build: generate ## Build the app for the simulator (SIM=<device name>, SCHEME=SalemSpike for the D2 spike)
 	$(XCODEBUILD) build
 
 test-sim: generate ## SalemKit tests on the iOS simulator (the Salem scheme's test action)
@@ -43,14 +44,23 @@ device: generate ## Build, install and launch on a connected iPhone (DEVICE=<UDI
 	xcrun devicectl device install app --device '$(DEVICE)' $(DEVICE_APP)
 	xcrun devicectl device process launch --device '$(DEVICE)' "$$($(BUNDLE_ID) $(DEVICE_APP)/Info.plist)"
 
+# Throwaway D2 spike (docs/plan.md): removed with Spikes/ when Phase 1 ends.
+SPIKE_MEDIA = TestMedia/spike
+
+spike-media: ## D2 spike: generate the FLAC test tones into TestMedia/spike (gitignored)
+	swift -O Spikes/make-spike-media.swift $(SPIKE_MEDIA)
+
+spike-push: ## D2 spike: copy TestMedia/spike into the spike app's Documents on the iPhone (after make device SCHEME=SalemSpike)
+	xcrun devicectl device copy to --device '$(DEVICE)' --domain-type appDataContainer --domain-identifier "$$($(BUNDLE_ID) build/Build/Products/Debug-iphoneos/SalemSpike.app/Info.plist)" --source $(SPIKE_MEDIA) --destination Documents
+
 hooks: ## Use the repo's git hooks (.githooks: lint + test before every push)
 	git config core.hooksPath .githooks
 
 format: ## Format Swift sources in place
-	swift format --in-place --recursive Salem Packages/SalemKit
+	swift format --in-place --recursive Salem Packages/SalemKit Spikes
 
 lint: ## Lint Swift sources; fails on any warning
-	swift format lint --strict --recursive Salem Packages/SalemKit
+	swift format lint --strict --recursive Salem Packages/SalemKit Spikes
 
 check: lint test test-sim ## Everything a step must pass before a commit
 
