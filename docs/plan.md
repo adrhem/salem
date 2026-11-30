@@ -55,7 +55,7 @@ Field reports on AVFoundation + FLAC are mixed: local FLAC playback has worked s
 - **Lesson for `PlaybackEngine`:** take the current track from `AVQueuePlayer.currentItem` (KVO), never by counting end-of-item notifications. The spike counted them and sometimes advanced twice for one track change, so its label drifted while the audio was correct.
 - The spike code is kept under the git tag `spike/d2-avqueueplayer`.
 
-Either way, the engine sits behind a small `PlaybackEngine` protocol (load current + next, play, pause, seek, events). We need that protocol anyway to test the playback controller with a fake. `AVQueuePlayer` only ever holds two items, the current and the next one. The real queue lives in our pure logic (D10), not in the player.
+Either way, the engine sits behind a small `PlaybackEngine` protocol (load current + next, play, pause, seek, events). The engine asks the controller for the next track instead of being told it, after a load and after every advance, so it never queues a track computed before an advance it hadn't reported yet. We need that protocol anyway to test the playback controller with a fake. `AVQueuePlayer` only ever holds two items, the current and the next one. The real queue lives in our pure logic (D10), not in the player.
 
 ### D3. Tags and artwork: AVFoundation for M4A, our own parser for FLAC ✅
 
@@ -185,7 +185,7 @@ Rules:
 - **Turning shuffle on:** Fisher–Yates over all indices, with the current track moved to position 0 so the music doesn't jump.
 - **End of a cycle with shuffle + repeat all:** a **new** random order, never a return to index 0 of the old one. If its first track is the one that just played, swap it with a random position in `1..<n`. With `n == 1` a repeat is unavoidable.
 - **End of a cycle without shuffle, with repeat all:** back to the start. Here that's correct.
-- **Repeat one:** the same track when it ends. (Whether a manual skip with repeat one moves on is a Phase 2 controller decision.) **Repeat off:** stop at the end.
+- **Repeat one:** the same track when it ends. A manual skip moves on, as repeat all would, and repeat one stays on. **Repeat off:** stop at the end, paused at the start of a new cycle (reshuffled with shuffle on), so play starts the playlist over. A skip on the last track does the same.
 - **Jumping to a track** (tapping it): without shuffle, playback moves there. With shuffle, the track is moved to right after the current one and plays, so the cycle stays a full permutation and no unplayed track is skipped.
 - **`lastPlayed`** is the last track handed to playback. It equals the current track except after a sync removed it, which is why it's stored.
 - **Coming back to a playlist** follows `onReturn`. `.resume` keeps its order and position. `.newCycle` reshuffles, and the new cycle never starts with that playlist's `lastPlayed`.
