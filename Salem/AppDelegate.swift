@@ -22,13 +22,23 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     @ObservationIgnored private var scan: Task<Void, Never>?
     @ObservationIgnored private let log = Logger(
         subsystem: Bundle.main.bundleIdentifier ?? "Salem", category: "library")
+    /// `make run-synthetic` (debug builds only): a made-up 20,000-track library, rows without audio, for performance
+    /// checks. It lives in its own folder, so the real library is never touched, and Documents isn't scanned: the
+    /// scan would remove the made-up tracks (they aren't in Documents) and import the real ones.
+    private let isSynthetic: Bool = {
+        #if DEBUG
+            ProcessInfo.processInfo.arguments.contains("--synthetic-library")
+        #else
+            false
+        #endif
+    }()
 
     func application(
         _ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?
     ) -> Bool {
         do {
             // Application Support/Library: library.sqlite, blobs/ (the audio) and artwork/.
-            let library = URL.applicationSupportDirectory.appending(path: "Library")
+            let library = URL.applicationSupportDirectory.appending(path: isSynthetic ? "Library-synthetic" : "Library")
             try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
             // Music doesn't belong in iCloud backups: it would eat the user's quota (plan D8). A failure here is
             // logged, not fatal: the library still opens.
@@ -38,6 +48,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
                 do { try url.setResourceValues(values) } catch { log.error("Backup exclusion: \(error)") }
             }
             let database = try LibraryDatabase.open(at: library.appending(path: "library.sqlite"))
+            if isSynthetic { try database.fillSynthetic() }  // first launch only: a filled one is left as it is
             let blobs = BlobStore(directory: library.appending(path: "blobs"))
             let artwork = ArtworkStore(directory: library.appending(path: "artwork"))
             scanner = LibraryScanner(database: database, blobs: blobs, artwork: artwork)
@@ -56,7 +67,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     /// Brings the library in line with Documents (files copied in with Finder or the Files app).
     /// A scan already running is left to finish: it will pick up what changed only on the next call.
     func scanDocuments() {
-        guard let scanner, scan == nil else { return }
+        guard let scanner, scan == nil, !isSynthetic else { return }
         // Utility: it runs on every return to the foreground, and the music playing matters more.
         scan = Task(priority: .utility) {
             defer { scan = nil }

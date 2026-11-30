@@ -60,6 +60,8 @@ make test FILTER=SalemCoreTests  # one test target, suite or test
 make build                       # regenerate the project (xcodegen) and build the app for the simulator
 make test-sim                    # SalemKit tests on the iOS simulator (the Salem scheme's test action)
 make run                         # build, then install and launch on the simulator
+make run-synthetic               # like run, on a made-up 20,000-track library (own folder, Documents not scanned)
+make bench                       # time the library's key queries on 20,000 made-up tracks (release build)
 make sim-music MUSIC=<folder>    # copy a folder into the app's Documents on the simulator (after make run)
 make device                      # build, install and launch on a connected iPhone (needs Config/Local.xcconfig, see README)
 make device-music MUSIC=<folder> # copy a folder into the app's Documents on the iPhone (after make device)
