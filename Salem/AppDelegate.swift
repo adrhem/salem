@@ -1,4 +1,6 @@
 import OSLog
+import Observation
+import SalemCore
 import SalemLibrary
 import SalemPlayback
 import UIKit
@@ -7,14 +9,19 @@ import UIKit
 ///
 /// iOS can launch Salem with only the CarPlay scene and never create the phone UI scene,
 /// so shared state (library, playlists, queue, player) is created and restored here, not in a scene.
+/// Views reach it through the environment (`SalemApp`).
+@Observable
 final class AppDelegate: NSObject, UIApplicationDelegate {
-    private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "Salem", category: "library")
+    /// Goes up after every scan, so views reload what they show from the library.
+    private(set) var libraryRevision = 0
     /// Nil only if the library couldn't be opened at launch (logged).
-    private(set) var scanner: LibraryScanner?
-    /// Nil like `scanner`. Restored at launch, paused where it was left (plan D10).
-    private(set) var player: PlaybackController?
-    private var systemControls: SystemControls?
-    private var scan: Task<Void, Never>?
+    @ObservationIgnored private(set) var scanner: LibraryScanner?
+    /// Nil like `scanner`. Restored at launch, paused where it was left (plan D10). Observable itself.
+    @ObservationIgnored private(set) var player: PlaybackController?
+    @ObservationIgnored private var systemControls: SystemControls?
+    @ObservationIgnored private var scan: Task<Void, Never>?
+    @ObservationIgnored private let log = Logger(
+        subsystem: Bundle.main.bundleIdentifier ?? "Salem", category: "library")
 
     func application(
         _ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?
@@ -50,7 +57,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     func scanDocuments() {
         guard let scanner, scan == nil else { return }
         scan = Task {
-            defer { scan = nil }
+            defer {
+                scan = nil
+                libraryRevision += 1
+            }
             do {
                 let report = try await scanner.scan(.documentsDirectory)
                 log.info(
@@ -63,5 +73,19 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
                 log.error("Scan failed: \(error)")
             }
         }
+    }
+
+    /// Scans now (or joins the scan running) and returns when it's done: pull to refresh.
+    func refresh() async {
+        scanDocuments()
+        await scan?.value
+    }
+
+    func track(_ id: TrackID) -> Track? {
+        try? scanner?.database.track(id)
+    }
+
+    func coverURL(of track: Track) -> URL? {
+        track.artworkFile.flatMap { scanner?.artwork.url(for: $0) }
     }
 }

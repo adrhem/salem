@@ -1,6 +1,6 @@
 # Salem: plan and decisions
 
-Status: **Phases 0 (scaffolding) and 1 (engine spike + queue logic) done, Phase 2 next.** The short version of each decision lives in the Decision log in [AGENTS.md](../AGENTS.md); this file keeps the reasoning.
+Status: **Phases 0 (scaffolding), 1 (engine spike + queue logic) and 2 (local playback) done, Phase 3 next.** The short version of each decision lives in the Decision log in [AGENTS.md](../AGENTS.md); this file keeps the reasoning.
 
 Reference toolchain: Xcode 27.2, Swift 6.4, iOS 27.2.
 
@@ -242,7 +242,7 @@ Ordered by dependency. Every step ends with something verifiable and a proposed 
 - [x] `SalemLibrary`: GRDB schema and migrations, FLAC metadata parser + fixtures, M4A via AVFoundation, artwork cache, scanner. The scanner mirrors Documents: a file deleted there leaves the library. M4A files are cloned into the blob store (APFS clones share disk blocks); FLAC files take twice their size while the original stays in Documents.
 - [x] FLAC → MP4 muxer (D2): walk the FLAC frames, write `ftyp` + `moov` (`fLaC`/`dfLa`, exact sample table) + `mdat`; verify against `STREAMINFO`'s MD5. Tests with tiny generated fixtures, including a last frame shorter than the rest. Imported FLAC files are remuxed by the scanner.
 - [x] `SalemPlayback`: `AVAudioSession(.playback)`, `PlaybackEngine` (AVQueuePlayer, or the fallback per the spike), `MPNowPlayingInfoCenter`, `MPRemoteCommandCenter`, persistence and restore from the `AppDelegate`. Each folder played becomes a playlist with its own rules and saved queue (D10).
-- [ ] Minimal UI: folders → tracks → Now Playing.
+- [x] Minimal UI: folders → tracks → Now Playing, with a mini player and pull to refresh (rescans Documents). Tapping a track plays its whole folder (subfolders included) from that track.
 - **Verify:** plays in the background and responds to the lock screen and Control Center (on a device). Force-quit and relaunch: same track, same second. A remuxed FLAC seeks exactly and plays gapless (D2 method).
 
 ### Phase 3: Library and playlists

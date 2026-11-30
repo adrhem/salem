@@ -7,7 +7,8 @@ struct SalemApp: App {
 
     var body: some Scene {
         WindowGroup {
-            Text("Salem")
+            LibraryView()
+                .environment(appDelegate)
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
             switch phase {

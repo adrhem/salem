@@ -1,0 +1,47 @@
+import Foundation
+import GRDB
+import Testing
+
+@testable import SalemLibrary
+
+struct FolderContentsTests {
+    let database: LibraryDatabase
+
+    /// Artist/Album 1 and Artist/Album 2, a duplicate across them, and a loose track at the top.
+    init() throws {
+        database = try .inMemory()
+        try database.writer.write { db in
+            var source = Source(kind: .documents, name: "Documents")
+            try source.insert(db)
+            for (path, blob) in [
+                ("Artist/Album 1/01.flac", "a"), ("Artist/Album 1/02.flac", "b"), ("Artist/Album 2/01.m4a", "c"),
+                ("Artist/Album 2/bonus.m4a", "a"), ("Loose.m4a", "d"),
+            ] {
+                if try !Blob.exists(db, id: blob) {
+                    try Blob(id: blob, size: 1, fileExtension: "m4a").insert(db)
+                    try Track(blobID: blob, title: blob == "d" ? nil : blob.uppercased(), duration: 1).insert(db)
+                }
+                try SyncEntry(sourceID: source.id!, path: path, size: 1, modified: .now, blobID: blob).insert(db)
+            }
+        }
+    }
+
+    @Test func theTopShowsFoldersAndLooseTracks() throws {
+        let top = try database.contents(of: "")
+        #expect(top.folders == ["Artist"])
+        #expect(top.tracks.map(\.path) == ["Loose.m4a"] && top.tracks.map(\.title) == ["Loose"])  // no title tag
+        #expect(top.playlist == ["a", "b", "c", "d"])
+    }
+
+    @Test func anArtistFolderPlaysEveryAlbumWithEachTrackOnce() throws {
+        let artist = try database.contents(of: "Artist")
+        #expect(artist.folders == ["Album 1", "Album 2"] && artist.tracks.isEmpty)
+        #expect(artist.playlist == ["a", "b", "c"])
+        let album = try database.contents(of: "Artist/Album 2")
+        #expect(album.tracks.map(\.title) == ["C", "A"] && album.playlist == ["c", "a"])
+    }
+
+    @Test func aFolderNameThatPrefixesAnotherIsNotMixedUp() throws {
+        #expect(try database.contents(of: "Artist/Album").playlist.isEmpty)
+    }
+}
