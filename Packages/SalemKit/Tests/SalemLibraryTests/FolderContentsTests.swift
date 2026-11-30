@@ -41,6 +41,18 @@ struct FolderContentsTests {
         #expect(album.tracks.map(\.title) == ["C", "A"] && album.playlist == ["c", "a"])
     }
 
+    @Test func aDecomposedAccentKeepsTheFolderItsOwnFiles() async throws {
+        let folder = "Cafe\u{301}"  // "é" as e + combining accent: one Character, two Unicode scalars
+        try await database.writer.write { db in
+            let sourceID = try #require(try Source.fetchOne(db)?.id)
+            for path in ["\(folder)/01.m4a", "\(folder)/Disc 2/01.m4a"] {
+                try SyncEntry(sourceID: sourceID, path: path, size: 1, modified: .now, blobID: "a").insert(db)
+            }
+        }
+        let cafe = try await database.contents(of: folder)
+        #expect(cafe.folders == ["Disc 2"] && cafe.tracks.map(\.path) == ["\(folder)/01.m4a"])
+    }
+
     @Test func aFolderNameThatPrefixesAnotherIsNotMixedUp() async throws {
         #expect(try await database.contents(of: "Artist/Album").playlist.isEmpty)
     }

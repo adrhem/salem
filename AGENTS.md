@@ -104,3 +104,6 @@ Adding a module: create `Sources/<Name>/` and `Tests/<Name>Tests/` with at least
 | D11 | CarPlay entitlement only in simulator builds until approved | Approved | Device signing fails with an unapproved entitlement. |
 | D12 | ReplayGain from existing tags, no ffmpeg | Approved | Tags are computed upstream (e.g. rsgain). |
 | D13 | Swift Testing; XcodeBuildMCP for agent builds | Approved | Modern test framework; no Xcode GUI needed. |
+| D14 | An album is album artist (else artist) + album title, case-insensitive; discs join one album | Approved | Works with partial tags; a MusicBrainz ID would split an album when only some tracks carry it (plan D14). |
+| D15 | App-wide defaults and view preferences in `UserDefaults` | Approved | They are preferences, not library data. |
+| D16 | Covers stored downsampled (max 1,500 px) plus a 600 px thumbnail; the original is not kept | Approved | Bounded disk and decode cost; the original stays in Documents or on the server (plan D16). |

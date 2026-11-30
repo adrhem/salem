@@ -1,5 +1,6 @@
 import Foundation
 import GRDB
+import SalemCore
 
 // SalemLibrary: GRDB database, scanner, tag readers (FLAC parser), artwork cache.
 
@@ -52,6 +53,7 @@ public struct LibraryDatabase: Sendable {
                 t.column("artist", .text)
                 t.column("albumArtist", .text)
                 t.column("album", .text)
+                t.column("albumKey", .text).indexed()
                 t.column("discNumber", .integer)
                 t.column("trackNumber", .integer)
                 t.column("year", .integer)
@@ -138,9 +140,12 @@ public struct Blob: Codable, Identifiable, Equatable, Sendable, FetchableRecord,
 public struct Track: Codable, Equatable, Sendable, FetchableRecord, PersistableRecord {
     public var blobID: String
     public var title: String?
-    public var artist: String?
-    public var albumArtist: String?
-    public var album: String?
+    public var artist: String? { didSet { updateAlbumKey() } }
+    public var albumArtist: String? { didSet { updateAlbumKey() } }
+    public var album: String? { didSet { updateAlbumKey() } }
+    /// The album this track belongs to (plan D14), nil without an album tag. Derived from the tags above and kept
+    /// as a column, indexed, so albums group and filter in SQL.
+    public private(set) var albumKey: AlbumID?
     public var discNumber: Int?
     public var trackNumber: Int?
     public var year: Int?
@@ -176,6 +181,17 @@ public struct Track: Codable, Equatable, Sendable, FetchableRecord, PersistableR
         self.duration = duration
         self.tags = tags
         self.artworkFile = artworkFile
+        updateAlbumKey()  // property observers don't run inside init
+    }
+
+    /// Plan D14: the album artist (else the artist) plus the album title, trimmed and lowercased in Swift, which
+    /// folds every script's case: SQLite's `lower()` and `NOCASE` only fold ASCII, so "Éxitos" and "éxitos" would split.
+    /// Discs aren't part of it, so they join in one album.
+    private mutating func updateAlbumKey() {
+        func clean(_ tag: String?) -> String? {
+            tag.map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.flatMap { $0.isEmpty ? nil : $0 }
+        }
+        albumKey = clean(album).map { (clean(albumArtist) ?? clean(artist) ?? "") + "\u{1F}" + $0 }
     }
 }
 

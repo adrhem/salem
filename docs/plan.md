@@ -75,7 +75,7 @@ Either way, the engine sits behind a small `PlaybackEngine` protocol (load curre
 Draft schema:
 - `source`: a configured server.
 - `blob`: one row per unique file content: SHA-256, size, local file name. This is the track identity (D8 dedup).
-- `track`: tags read from a blob: title, artist, album artist, album, disc, track number, year, duration, every tag as JSON (ReplayGain, MusicBrainz IDs), and the cover's file name in the artwork store (covers are files named by their SHA-256, shared by an album's tracks). One per blob.
+- `track`: tags read from a blob: title, artist, album artist, album, the album key (D14), disc, track number, year, duration, every tag as JSON (ReplayGain, MusicBrainz IDs), and the cover's file name in the artwork store (covers are files named by their SHA-256, shared by an album's tracks). One per blob.
 - `sync_entry`: one row per remote path `(source, relative path)` with its remote size, mtime, ETag and the blob it points to. Many paths can point to one blob.
 - `playlist`: one per source (folder or album), created the first time it's played, with its rules as JSON (D10).
 - `playlist_state`: one per playlist, its queue as JSON (order, position, second) and when it was last played; the latest is what launch restores.
@@ -217,6 +217,21 @@ Rules are edited in a per-playlist settings screen (Phase 3). New playlists star
 - One test target per module in `Packages/SalemKit/Tests/<Module>Tests`. Pure modules run with `swift test` on macOS. Anything that needs iOS (audio session, CarPlay) is verified in the Simulator or on a device, with documented steps.
 - `swift format` ships with the toolchain. Swift 6 with complete strict concurrency from day one.
 
+### D14. Album identity ✅
+
+- An album is the album artist (the artist when that tag is missing) plus the album title, trimmed and compared without case. Discs join one album.
+- The key is computed in Swift (`Track.albumKey`) and stored as an indexed column: SQLite's `lower()` and `NOCASE` only fold ASCII, so "Éxitos" and "éxitos" would split. It is also the `AlbumID` an album playlist is saved under.
+- The MusicBrainz album ID would be more exact, but it splits an album when only some of its tracks carry it. Two different albums with the same artist and title merge; that is accepted.
+
+### D15. Preferences in `UserDefaults` ✅
+
+- App-wide defaults for new playlists (the D10 rules) and view preferences (list or grid) are preferences, not library data, so they live in `UserDefaults` (`@AppStorage` in views). A new playlist copies the defaults when it is created; changing them later doesn't change existing playlists.
+
+### D16. Covers ✅
+
+- At import, only JPEG, PNG and HEIC are accepted, with a pixel limit. Two copies are stored: one downsampled to at most 1,500 px (Now Playing, the lock screen) and a 600 px thumbnail (lists and the grid: a two-column grid cell is ~190 pt, ~570 px at 3×). The original is not kept: it stays in Documents or on the server.
+- Cells decode the thumbnail at their display size, off the main thread, only while on screen (lazy containers), so scrolling doesn't depend on library size.
+
 ---
 
 ## 3. Phases
@@ -246,7 +261,8 @@ Ordered by dependency. Every step ends with something verifiable and a proposed 
 - **Verify:** plays in the background and responds to the lock screen and Control Center (on a device). Force-quit and relaunch: same track, same second. A remuxed FLAC seeks exactly and plays gapless (D2 method).
 
 ### Phase 3: Library and playlists
-- [ ] Folder playlists, an albums view, FTS5 search, thumbnails.
+- [ ] Folder playlists, an albums view (D14), FTS5 search, thumbnails (D16).
+- [ ] Library screens as a list (small cover on the left) or a grid (large covers), remembered per screen (D15).
 - [ ] Per-playlist settings screen (rules from D10) and app-wide defaults.
 - [ ] Performance check with a synthetic 20,000-track database.
 - [ ] Left from the Phase 2 review: limit cover formats and pixel size at import (store a downsampled copy, with the thumbnails); remember files that failed so they aren't decoded again on every activation; `jump` with shuffle on a queue that hasn't started must not skip its first track; a faster CRC-16 and two or three imports in parallel; delete vanished paths in chunks (SQLite's variable limit); native FLAC with neither length nor MD5 (verify against an AudioToolbox decode).

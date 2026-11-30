@@ -40,21 +40,9 @@ struct LibraryBenchmark {
         }
         await time("artist folder") { _ = try? await library.contents(of: artist) }
         await time("album folder") { _ = try? await library.contents(of: "\(artist)/\(album)") }
-        // Provisional: step 2 settles the album query (decision A, album artist or artist + album name).
-        await time("album list") {
-            _ = try? await library.writer.read { db in
-                try Row.fetchAll(
-                    db,
-                    sql: """
-                        SELECT coalesce(albumArtist, artist) AS albumArtist, album, count(*) AS tracks, min(year),
-                          min(artworkFile)
-                        FROM track WHERE album IS NOT NULL
-                        GROUP BY lower(coalesce(albumArtist, artist)), lower(album)
-                        ORDER BY lower(coalesce(albumArtist, artist)), lower(album)
-                        """
-                ).count
-            }
-        }
+        let albums = try await library.albums()
+        await time("album list (\(albums.count) albums)") { _ = try? await library.albums() }
+        await time("album tracks") { _ = try? await library.tracks(of: albums[albums.count / 2].id) }
         // Baseline before FTS5 (step 4): a full scan with LIKE, which ignores ASCII case only.
         await time("search, LIKE scan") {
             _ = try? await library.writer.read { db in
