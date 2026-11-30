@@ -19,6 +19,22 @@ struct SyntheticLibraryTests {
         #expect(top.playlist.count == 500)  // the copies in Favorites are the same tracks
         #expect(top.folders.contains("Favorites") && top.folders.contains("Various Artists"))
     }
+
+    @Test func everyCoverGetsBothFilesAsJPEG() throws {
+        let library = try LibraryDatabase.inMemory()
+        try library.fillSynthetic(tracks: 200)
+        let artwork = ArtworkStore(directory: try temporaryDirectory())
+        try artwork.fillSynthetic(for: library)
+        let ids = try library.writer.read {
+            try String.fetchAll($0, sql: "SELECT DISTINCT artworkID FROM track WHERE artworkID IS NOT NULL")
+        }
+        #expect(!ids.isEmpty)
+        for id in ids {
+            let thumbnail = try Data(contentsOf: artwork.thumbnailURL(for: id))
+            #expect(thumbnail.starts(with: [0xFF, 0xD8]))  // JPEG
+            #expect(FileManager.default.fileExists(atPath: artwork.url(for: id).path))
+        }
+    }
 }
 
 /// `make bench`: times the browser's key queries on 20,000 made-up tracks, in a release build, and prints the

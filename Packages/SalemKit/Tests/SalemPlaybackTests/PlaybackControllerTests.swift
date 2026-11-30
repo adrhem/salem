@@ -147,6 +147,16 @@ extension PlaybackControllerTests {
         #expect(engine.playing == "a" && engine.elapsed == 0)
     }
 
+    /// The Shuffle button: shuffle on, then a new cycle, even on the playlist playing with `onReturn` resume.
+    @Test func aNewCycleStartsOverReshuffledWithoutTheLastTrackFirst() {
+        controller.play(tracks, in: album, startingAt: "c")
+        engine.elapsed = 30
+        controller.setShuffle(true)
+        controller.play(tracks, in: album, newCycle: true)
+        #expect(engine.playing != "c" && engine.elapsed == 0 && controller.queue?.position == 0)
+        #expect(controller.rules.onReturn == .resume)  // the saved rule is untouched
+    }
+
     @Test func aTapOnAShuffledPlaylistThatHasntStartedSkipsNothing() throws {
         _ = try database.playlist(for: album, rules: PlaybackRules(shuffle: true))
         controller.play(tracks, in: album, startingAt: "c")

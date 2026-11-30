@@ -53,6 +53,18 @@ public struct PlaylistSummary: Identifiable, Hashable, Sendable {
     /// The album's cover, or the first one found in the folder by path.
     public var artworkID: String?
     public var id: PlaylistSource { source }
+
+    public init(source: PlaylistSource, title: String, subtitle: String? = nil, artworkID: String? = nil) {
+        self.source = source
+        self.title = title
+        self.subtitle = subtitle
+        self.artworkID = artworkID
+    }
+
+    /// An album as a playlist.
+    public init(_ album: Album) {
+        self.init(source: .album(id: album.id), title: album.title, subtitle: album.artist, artworkID: album.artworkID)
+    }
 }
 
 extension LibraryDatabase {
@@ -84,6 +96,16 @@ extension LibraryDatabase {
         try await writer.read { try Self.summary(of: source, $0) }
     }
 
+    /// The folder a track is in (the first, by path, when it's in several); nil if it's in none.
+    public func folder(of track: TrackID) async throws -> String? {
+        try await writer.read { db in
+            try String.fetchOne(
+                db, sql: "SELECT path FROM syncEntry WHERE \(Self.inDocuments) AND blobID = ? ORDER BY path LIMIT 1",
+                arguments: [track]
+            ).map { path in path.lastIndex(of: "/").map { String(path[..<$0]) } ?? "" }
+        }
+    }
+
     /// The album `id`, nil when no track has it anymore.
     public func album(_ id: AlbumID) async throws -> Album? {
         try await writer.read { try Album.fetchOne($0, sql: Album.sql(where: "albumKey = ?"), arguments: [id]) }
@@ -113,8 +135,7 @@ extension LibraryDatabase {
             guard let album = try Album.fetchOne(db, sql: Album.sql(where: "albumKey = ?"), arguments: [id]) else {
                 return nil
             }
-            return PlaylistSummary(
-                source: source, title: album.title, subtitle: album.artist, artworkID: album.artworkID)
+            return PlaylistSummary(album)
         case .custom:
             return nil
         }

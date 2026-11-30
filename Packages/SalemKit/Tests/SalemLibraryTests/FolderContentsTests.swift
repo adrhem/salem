@@ -60,6 +60,12 @@ struct FolderContentsTests {
         #expect(try await database.trackIDs(of: .folder(path: "Artist"), includeSubfolders: false) == [])
     }
 
+    @Test func aTrackIsInTheFirstFolderThatHasIt() async throws {
+        #expect(try await database.folder(of: "a") == "Artist/Album 1")
+        #expect(try await database.folder(of: "d") == "")
+        #expect(try await database.folder(of: "z") == nil)
+    }
+
     @Test func aFolderNameThatPrefixesAnotherIsNotMixedUp() async throws {
         #expect(try await database.contents(of: "Artist/Album").playlist.isEmpty)
     }

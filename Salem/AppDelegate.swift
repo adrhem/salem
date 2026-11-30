@@ -14,6 +14,8 @@ import UIKit
 final class AppDelegate: NSObject, UIApplicationDelegate {
     /// Goes up after every scan, so views reload what they show from the library.
     private(set) var libraryRevision = 0
+    /// Goes up after a playlist's rules change, so its screen updates Play / Resume.
+    private(set) var rulesRevision = 0
     /// Nil only if the library couldn't be opened at launch (logged).
     @ObservationIgnored private(set) var scanner: LibraryScanner?
     /// Nil like `scanner`. Restored at launch, paused where it was left (plan D10). Observable itself.
@@ -48,9 +50,15 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
                 do { try url.setResourceValues(values) } catch { log.error("Backup exclusion: \(error)") }
             }
             let database = try LibraryDatabase.open(at: library.appending(path: "library.sqlite"))
-            if isSynthetic { try database.fillSynthetic() }  // first launch only: a filled one is left as it is
             let blobs = BlobStore(directory: library.appending(path: "blobs"))
             let artwork = ArtworkStore(directory: library.appending(path: "artwork"))
+            if isSynthetic {
+                try database.fillSynthetic()  // first launch only: a filled one is left as it is
+                // Covers to decode while scrolling; the first launch writes them in the background (seconds).
+                Task.detached(priority: .utility) { [log] in
+                    do { try artwork.fillSynthetic(for: database) } catch { log.error("Synthetic covers: \(error)") }
+                }
+            }
             scanner = LibraryScanner(database: database, blobs: blobs, artwork: artwork)
             let player = PlaybackController(
                 engine: AVQueuePlayerEngine(), database: database,
@@ -102,19 +110,39 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 
     /// Plays the playlist of `source` with what it holds now, per its rules (subfolders or not, plan D10): from
     /// `track`, or where its `onReturn` rule says.
-    func play(_ source: PlaylistSource, startingAt track: TrackID? = nil) async {
+    func play(_ source: PlaylistSource, startingAt track: TrackID? = nil, newCycle: Bool = false) async {
         guard let player, let database = scanner?.database else { return }
         let rules = (try? database.savedPlaylist(for: source))?.rules ?? .appDefaults
         guard let trackIDs = try? await database.trackIDs(of: source, includeSubfolders: rules.includeSubfolders),
             !trackIDs.isEmpty
         else { return }
-        player.play(trackIDs, in: source, startingAt: track)
+        player.play(trackIDs, in: source, startingAt: track, newCycle: newCycle)
+    }
+
+    /// The Shuffle button: turns the playlist's shuffle rule on and starts a new cycle, reshuffled (plan D10).
+    func shuffle(_ source: PlaylistSource) async {
+        var rules = (try? scanner?.database.savedPlaylist(for: source))?.rules ?? .appDefaults
+        if !rules.shuffle {
+            rules.shuffle = true
+            await setRules(rules, of: source)
+        }
+        await play(source, newCycle: true)
+    }
+
+    /// A track found by search plays in its album (disc and track order), or in its folder without an album tag.
+    func play(found track: Track) async {
+        if let album = track.albumKey {
+            await play(.album(id: album), startingAt: track.blobID)
+        } else if let folder = try? await scanner?.database.folder(of: track.blobID) {
+            await play(.folder(path: folder), startingAt: track.blobID)
+        }
     }
 
     /// New rules for `source`'s playlist, from its settings sheet. The playing one follows them at once, including
     /// a change to `includeSubfolders`.
     func setRules(_ rules: PlaybackRules, of source: PlaylistSource) async {
         player?.setRules(rules, of: source)
+        rulesRevision += 1
         await reconcilePlayer(with: source, rules)
     }
 

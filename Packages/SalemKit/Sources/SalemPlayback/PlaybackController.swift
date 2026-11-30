@@ -64,17 +64,23 @@ public final class PlaybackController {
     public var elapsed: TimeInterval { engine.elapsed }
 
     /// Plays the playlist of `source`, whose tracks are now `trackIDs` (natural order): from `track` if given, else
-    /// where its `onReturn` rule says (where it was left, by default; from the top the first time).
-    public func play(_ trackIDs: [TrackID], in source: PlaylistSource, startingAt track: TrackID? = nil) {
+    /// where its `onReturn` rule says (where it was left, by default; from the top the first time). `newCycle` starts
+    /// a new cycle whatever `onReturn` says, as the Shuffle button does: reshuffled with shuffle on, never starting with
+    /// the last track played.
+    public func play(
+        _ trackIDs: [TrackID], in source: PlaylistSource, startingAt track: TrackID? = nil, newCycle: Bool = false
+    ) {
         save()
         guard let playlist = attempt({ try database.playlist(for: source, rules: defaultRules()) }),
             let id = playlist.id
         else { return }
-        let rules = playlist.rules
+        var rules = playlist.rules
+        if newCycle { rules.onReturn = .newCycle }  // only for `reenter` below: the saved rule doesn't change
         var state: QueueState
         if id == self.playlist?.id, let queue = liveQueue {
-            guard track != nil else { return play() }  // already the current playlist
+            guard track != nil || newCycle else { return play() }  // already the current playlist
             state = queue.reconcile(with: trackIDs, rules: rules, using: &rng)
+            if newCycle { state = state.reenter(rules: rules, using: &rng) }
         } else if let saved = attempt({ try database.savedQueue(of: id) }) ?? nil {
             // The folder may have changed since: reconcile first (D10).
             state = saved.reconcile(with: trackIDs, rules: rules, using: &rng).reenter(rules: rules, using: &rng)

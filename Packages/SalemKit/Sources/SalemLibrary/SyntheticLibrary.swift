@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import GRDB
 import SalemCore
@@ -107,5 +108,55 @@ extension LibraryDatabase {
                 }
             }
         }
+    }
+}
+
+extension ArtworkStore {
+    /// Covers for a synthetic library (`make run-synthetic`): a made-up image for every cover `database` uses that
+    /// has no file yet, so scrolling a grid decodes real JPEGs. 24 colors are rendered once and copied: what a scroll
+    /// test needs is a JPEG to decode per cell, not a unique one.
+    public func fillSynthetic(for database: LibraryDatabase) throws {
+        let ids = try database.writer.read { db in
+            try String.fetchAll(db, sql: "SELECT DISTINCT artworkID FROM track WHERE artworkID IS NOT NULL")
+        }
+        let missing = ids.filter { !FileManager.default.fileExists(atPath: thumbnailURL(for: $0).path) }
+        guard !missing.isEmpty else { return }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let palette = (0..<24).compactMap { hue -> (large: Data, thumbnail: Data)? in
+            guard let large = Self.syntheticCover(hue: Double(hue) / 24, size: Self.largeSize).flatMap(Self.jpeg),
+                let thumbnail = Self.syntheticCover(hue: Double(hue) / 24, size: Self.thumbnailSize).flatMap(Self.jpeg)
+            else { return nil }
+            return (large, thumbnail)
+        }
+        guard !palette.isEmpty else { return }
+        for (index, id) in missing.enumerated() {
+            let cover = palette[index % palette.count]
+            try cover.large.write(to: url(for: id))
+            try cover.thumbnail.write(to: thumbnailURL(for: id))  // last: its presence means both are there
+        }
+    }
+
+    /// A square in one hue with a lighter circle: enough detail to cost what a real cover costs to decode.
+    private static func syntheticCover(hue: Double, size: Int) -> CGImage? {
+        guard
+            let context = CGContext(
+                data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+        else { return nil }
+        // HSB to RGB, saturation and brightness fixed.
+        func color(brightness: Double) -> CGColor {
+            let (saturation, sector) = (0.55, hue * 6)
+            let f = sector - sector.rounded(.down)
+            let (p, q, t) = (1 - saturation, 1 - saturation * f, 1 - saturation * (1 - f))
+            let rgb = [(1, t, p), (q, 1, p), (p, 1, t), (p, q, 1), (t, p, 1), (1, p, q)][Int(sector) % 6]
+            return CGColor(
+                srgbRed: rgb.0 * brightness, green: rgb.1 * brightness, blue: rgb.2 * brightness, alpha: 1)
+        }
+        let side = CGFloat(size)
+        context.setFillColor(color(brightness: 0.45))
+        context.fill(CGRect(x: 0, y: 0, width: side, height: side))
+        context.setFillColor(color(brightness: 0.9))
+        context.fillEllipse(in: CGRect(x: side * 0.2, y: side * 0.25, width: side * 0.55, height: side * 0.55))
+        return context.makeImage()
     }
 }

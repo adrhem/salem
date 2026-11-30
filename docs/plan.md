@@ -225,7 +225,7 @@ Rules are edited in a per-playlist settings screen (Phase 3). New playlists star
 
 ### D15. Preferences in `UserDefaults` ✅
 
-- App-wide defaults for new playlists (the D10 rules) and view preferences (list or grid) are preferences, not library data, so they live in `UserDefaults` (`@AppStorage` in views). A new playlist copies the defaults when it is created; changing them later doesn't change existing playlists.
+- App-wide defaults for new playlists (the D10 rules) and view preferences (list or grid, the accent color) are preferences, not library data, so they live in `UserDefaults` (`@AppStorage` in views). A new playlist copies the defaults when it is created; changing them later doesn't change existing playlists.
 
 ### D16. Covers ✅
 
@@ -263,8 +263,8 @@ Ordered by dependency. Every step ends with something verifiable and a proposed 
 - **Verify:** plays in the background and responds to the lock screen and Control Center (on a device). Force-quit and relaunch: same track, same second. A remuxed FLAC seeks exactly and plays gapless (D2 method).
 
 ### Phase 3: Library and playlists
-- [ ] Folder playlists, an albums view (D14), FTS5 search, thumbnails (D16).
-- [ ] Library screens as a list (small cover on the left) or a grid (large covers), remembered per screen (D15).
+- [x] Folder playlists, an albums view (D14), FTS5 search, thumbnails (D16).
+- [x] Library screens as a list (small cover on the left) or a grid (large covers), remembered per screen (D15). Tabs: Library (Playlists, Albums, Folders, and search), Sources (how to copy music in, until Phase 4), Settings. The mini player sits above the tab bar.
 - [x] Per-playlist settings screen (rules from D10, `includeSubfolders` included) and app-wide defaults (D15). Play says Resume when the playlist picks up where it was left.
 - [ ] Performance check with a synthetic 20,000-track database.
 - Left from the Phase 2 review:
