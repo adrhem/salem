@@ -273,8 +273,8 @@ Ordered by dependency. Every step ends with something verifiable and a proposed 
   - [x] Reconcile the playing queue with the library after each scan.
   - [x] Remember files that failed, so they aren't decoded again on every activation (pull to refresh retries them).
   - [x] Delete vanished paths in chunks: not needed. Apple's SQLite allows 500,000 variables (measured on macOS and the iOS Simulator, SQLite 3.54), far above any library.
-  - [ ] A faster CRC-16 and two or three imports in parallel.
-  - [ ] Native FLAC with neither length nor MD5 (verify against an AudioToolbox decode).
+  - [x] A faster CRC-16 (slicing-by-8 between 0xFF bytes found with memchr: about 4× faster) and three imports in parallel (3× faster for M4A; FLAC gains little, as AVFoundation decodes one file at a time per process). A file in flight when the app stopped is retried alone, so a second stop names the culprit.
+  - [x] Native FLAC with neither length nor MD5: the original is decoded with AudioToolbox (`ExtAudioFile`), which opens it sample-exact where AVFoundation can't (-12780). The remux is still decoded with AVFoundation, the reader that plays it.
 - **Verify:** smooth scrolling and instant search with 20,000 tracks; changing a playlist's `onReturn` changes what happens when you come back to it.
 
 ### Phase 4: WebDAV sync (MVP part 2)

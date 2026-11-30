@@ -40,18 +40,27 @@ struct RemuxVerifierTests {
         try await RemuxVerifier.verify(remuxed, original: source, metadata: metadata)
     }
 
-    /// Without the length and without the MD5, the only reference left is decoding the original, and AVFoundation
-    /// can't decode a native FLAC of unknown length (-12780). The file stays out, with that error, not a false pass.
-    // ponytail: such files are rare (streamed encodes). Upgrade path: decode the original with AudioToolbox
-    // (AVAudioFile), which handles them.
-    @Test func withoutALengthOrAnMD5TheFileIsRefused() async throws {
-        var flac = try fixture("tagged")
+    /// Without the length and without the MD5 (a streamed encode), the only reference left is decoding the original.
+    /// AVFoundation can't open a native FLAC of unknown length (-12780); AudioToolbox can, sample-exact.
+    @Test func withoutALengthOrAnMD5ItComparesAgainstAnAudioToolboxDecode() async throws {
+        let (source, remuxed, metadata) = try remux(streamed(fixture("tagged")))
+        try await RemuxVerifier.verify(remuxed, original: source, metadata: metadata)
+        let intact = try FLACMetadata(fixture("tagged")).streamInfo
+        let decoded = try RemuxVerifier.decodeWithAudioToolbox(source, metadata.streamInfo)
+        #expect(decoded.md5 == intact.md5 && decoded.samples == 4_410)  // no padded last frame
+
+        let (other, _, _) = try remux(streamed(fixture("stereo24")))
+        await #expect(throws: FLACError.audioMismatch) {
+            try await RemuxVerifier.verify(remuxed, original: other, metadata: metadata)
+        }
+    }
+
+    /// `flac` as an encoder writing to a pipe leaves it: STREAMINFO without the length or the MD5.
+    func streamed(_ flac: Data) -> Data {
+        var flac = flac
         flac[21] &= 0xF0
         flac.replaceSubrange(22..<42, with: Data(count: 20))
-        let (source, remuxed, metadata) = try remux(flac)
-        await #expect(throws: (any Error).self) {
-            try await RemuxVerifier.verify(remuxed, original: source, metadata: metadata)
-        }
+        return flac
     }
 
     @Test func aWrongMD5FailsTheCheck() async throws {
