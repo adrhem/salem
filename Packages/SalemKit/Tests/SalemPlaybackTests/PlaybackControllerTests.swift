@@ -147,6 +147,39 @@ extension PlaybackControllerTests {
         #expect(engine.playing == "a" && engine.elapsed == 0)
     }
 
+    @Test func aTapOnAShuffledPlaylistThatHasntStartedSkipsNothing() throws {
+        _ = try database.playlist(for: album, rules: PlaybackRules(shuffle: true))
+        controller.play(tracks, in: album, startingAt: "c")
+        var played: [String?] = []
+        repeat {
+            played.append(engine.playing)
+            engine.finishTrack()
+        } while controller.isPlaying
+        #expect(played.first == "c" && played.compactMap { $0 }.sorted() == tracks)
+    }
+
+    @Test func aTrackPlayedForAWhileCountsAsPlayedWhenJumpingAway() throws {
+        _ = try database.playlist(for: album, rules: PlaybackRules(shuffle: true))
+        controller.play(tracks, in: album)
+        let other = try #require(tracks.first { $0 != engine.playing })
+        engine.elapsed = 30  // the queue itself still says 0: only the engine knows
+        controller.jump(to: other)
+        #expect(controller.queue?.position == 1)  // the first track stays behind it, as played
+    }
+
+    @Test func aRescanRequeuesWithoutInterruptingTheTrack() {
+        controller.play(tracks, in: album)
+        let loads = engine.loads
+        controller.reconcile(with: ["a", "c", "d"])  // "b", queued next, is gone
+        #expect(engine.playing == "a" && engine.queued == "c" && engine.loads == loads)
+    }
+
+    @Test func aRescanThatRemovedTheCurrentTrackMovesOn() {
+        controller.play(tracks, in: album, startingAt: "b")
+        controller.reconcile(with: ["a", "c", "d"])
+        #expect(engine.playing == "c" && controller.isPlaying && controller.queue?.current == "c")
+    }
+
     @Test func rulesArePerPlaylistAndSaved() throws {
         controller.play(tracks, in: album)
         controller.setShuffle(true)

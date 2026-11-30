@@ -73,8 +73,15 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             defer { scan = nil }
             do {
                 let report = try await scanner.scan(.documentsDirectory)
-                // Views reload only when there's something new to show.
-                if report.added + report.removed > 0 { libraryRevision += 1 }
+                // Views reload, and the queue playing follows its folder or album, only when something changed.
+                if report.added + report.removed > 0 {
+                    libraryRevision += 1
+                    if let player, let source = player.playlist?.source,
+                        let trackIDs = try await scanner.database.trackIDs(of: source)
+                    {
+                        player.reconcile(with: trackIDs)
+                    }
+                }
                 log.info(
                     "Scan: \(report.added) added, \(report.unchanged) unchanged, \(report.removed) removed, \(report.failures.count) failed, listing complete: \(report.listingComplete)"
                 )

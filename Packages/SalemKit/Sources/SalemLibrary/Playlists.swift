@@ -43,6 +43,18 @@ public struct PlaylistState: Codable, Equatable, Sendable, FetchableRecord, Pers
     }
 }
 
+extension LibraryDatabase {
+    /// What a playlist of `source` plays now, in natural order: after a rescan, its queue is reconciled with this.
+    /// Nil for a custom playlist (Phase 5).
+    public func trackIDs(of source: PlaylistSource) async throws -> [TrackID]? {
+        switch source {
+        case .folder(let path): try await contents(of: path).playlist
+        case .album(let id): try await tracks(of: id).map(\.blobID)
+        case .custom: nil
+        }
+    }
+}
+
 // The few reads and writes playback needs, synchronous: each touches one row, and the player calls them on the main
 // thread at track changes and every few seconds.
 extension LibraryDatabase {
