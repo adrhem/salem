@@ -43,6 +43,13 @@ The full list is in [AGENTS.md](AGENTS.md#commands); each target's raw command i
 
 CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs `make check` on every pull request to `main` and on every release; pull requests merge only when it passes.
 
+### Getting music in (before sync)
+
+Until WebDAV sync lands, Salem reads music from its Documents folder, which is shared with your Mac and the Files app:
+
+- **Simulator:** `make run` once, then `make sim-music MUSIC="/path/to/Some Album"` copies that folder in. Run it again for more folders.
+- **Device:** in Finder, select the iPhone, open the *Files* tab and drag folders onto *Salem*. Or, on the iPhone, move them into *Files > On My iPhone > Salem*.
+
 ### Signing for a device
 
 Simulator builds need no signing setup. For a device, create `Config/Local.xcconfig` (gitignored) with your team ID, and your own bundle ID unless you are the maintainer:

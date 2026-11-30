@@ -36,6 +36,10 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
         UIBackgroundModes: [audio]
+        # Until sync exists (Phase 4): Documents shows up in Finder (device > Files) and in the Files app,
+        # so music can be copied in by hand.
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
     dependencies:
       - package: SalemKit
         product: SalemCore
