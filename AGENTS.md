@@ -62,6 +62,7 @@ make test-sim                    # SalemKit tests on the iOS simulator (the Sale
 make run                         # build, then install and launch on the simulator
 make sim-music MUSIC=<folder>    # copy a folder into the app's Documents on the simulator (after make run)
 make device                      # build, install and launch on a connected iPhone (needs Config/Local.xcconfig, see README)
+make fixtures                    # regenerate the tiny test fixtures (needs ffmpeg and flac from Homebrew)
 make format                      # swift format in place
 make lint                        # swift format lint; fails on any warning
 make check                       # lint + test + test-sim: run before proposing a commit (CI runs the same)

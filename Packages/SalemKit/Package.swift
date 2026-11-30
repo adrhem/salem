@@ -2,6 +2,7 @@
 // Tools version 6.x builds every target in the Swift 6 language mode,
 // which turns on complete strict concurrency checking.
 
+import Foundation
 import PackageDescription
 
 // Third-party products. Every one is pinned `exact:` (the generated .xcodeproj, which would hold the app's
@@ -17,6 +18,12 @@ let modules: [(name: String, dependencies: [Target.Dependency])] = [
     ("SalemSync", ["SalemCore"]),
     ("SalemSourceWebDAV", ["SalemCore", "SalemSync"]),
 ]
+
+/// Copies `Tests/<target>/Fixtures` into the test bundle when that folder exists.
+func fixtures(of testTarget: String) -> [Resource]? {
+    let path = "\(Context.packageDirectory)/Tests/\(testTarget)/Fixtures"
+    return FileManager.default.fileExists(atPath: path) ? [.copy("Fixtures")] : nil
+}
 
 let package = Package(
     name: "SalemKit",
@@ -35,7 +42,9 @@ let package = Package(
             .testTarget(
                 name: "\(module.name)Tests",
                 // Tests may also import what the module imports (e.g. GRDB, to build in-memory databases).
-                dependencies: [.target(name: module.name)] + module.dependencies
+                dependencies: [.target(name: module.name)] + module.dependencies,
+                // Tiny generated files (`make fixtures`), read through `Bundle.module` in the tests.
+                resources: fixtures(of: "\(module.name)Tests")
             ),
         ]
     }
