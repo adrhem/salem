@@ -48,6 +48,50 @@ struct LayoutPicker: View {
     }
 }
 
+/// How the folders shelf is sorted.
+enum FolderOrder: String, CaseIterable {
+    case name, nameDescending
+}
+
+/// A sort order a menu can offer.
+protocol SortOrder: Hashable, CaseIterable where AllCases: RandomAccessCollection {
+    var label: String { get }
+}
+
+extension AlbumOrder: SortOrder {
+    var label: String {
+        switch self {
+        case .artist: "Artist A–Z"
+        case .artistDescending: "Artist Z–A"
+        case .title: "Album A–Z"
+        case .titleDescending: "Album Z–A"
+        }
+    }
+}
+
+extension FolderOrder: SortOrder {
+    var label: String {
+        switch self {
+        case .name: "Name A–Z"
+        case .nameDescending: "Name Z–A"
+        }
+    }
+}
+
+/// The orders a shelf offers, the current one checked.
+struct SortMenu<Order: SortOrder>: View {
+    @Binding var order: Order
+
+    var body: some View {
+        Menu("Sort", systemImage: "arrow.up.arrow.down") {
+            Picker("Sort By", selection: $order.animation()) {
+                ForEach(Order.allCases, id: \.self) { Text($0.label) }
+            }
+        }
+        .accessibilityValue(order.label)
+    }
+}
+
 /// The library's three shelves.
 enum Shelf: String, CaseIterable {
     case playlists = "Playlists"
@@ -61,6 +105,8 @@ struct LibraryHome: View {
     @AppStorage("layout.playlists") private var playlistsLayout = Layout.grid
     @AppStorage("layout.albums") private var albumsLayout = Layout.grid
     @AppStorage("layout.folders") private var foldersLayout = Layout.list
+    @AppStorage("order.albums") private var albumOrder = AlbumOrder.artist
+    @AppStorage("order.folders") private var folderOrder = FolderOrder.name
     @State private var query = ""
 
     var body: some View {
@@ -73,8 +119,8 @@ struct LibraryHome: View {
                 // large title collapsed, which moved the content, which expanded the title: on a slow pull it shook.
                 switch shelf {
                 case .playlists: RecentlyPlayedShelf(layout: playlistsLayout) { picker }
-                case .albums: AlbumShelf(layout: albumsLayout) { picker }
-                case .folders: FolderShelf(layout: foldersLayout) { picker }
+                case .albums: AlbumShelf(layout: albumsLayout, order: albumOrder) { picker }
+                case .folders: FolderShelf(layout: foldersLayout, order: folderOrder) { picker }
                 }
             }
         }
@@ -83,7 +129,16 @@ struct LibraryHome: View {
             text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Titles, artists, albums"
         )
         .toolbar {
-            if query.isEmpty { LayoutPicker.item(layout) }
+            if query.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    switch shelf {
+                    case .playlists: EmptyView()  // the latest played first: that's what the shelf is
+                    case .albums: SortMenu(order: $albumOrder)
+                    case .folders: SortMenu(order: $folderOrder)
+                    }
+                }
+                LayoutPicker.item(layout)
+            }
         }
     }
 
@@ -295,6 +350,8 @@ struct RecentlyPlayedShelf<Header: View>: View {
 /// Every album, or an artist's.
 struct AlbumShelf<Header: View>: View {
     let layout: Layout
+    var order = AlbumOrder.artist
+    /// Only this artist's albums, by title (`order` doesn't apply).
     var artist: Artist?
     @ViewBuilder let header: () -> Header
     @Environment(AppDelegate.self) private var app
@@ -309,11 +366,11 @@ struct AlbumShelf<Header: View>: View {
             EmptyView()
         }
         .refreshable { await app.refresh() }
-        .task(id: app.libraryRevision) {
+        .task(id: "\(app.libraryRevision) \(order)") {
             guard let database = app.scanner?.database else { return }
             let loaded =
                 if let artist { (try? await database.albums(by: artist)) ?? [] } else {
-                    (try? await database.albums()) ?? []
+                    (try? await database.albums(order)) ?? []
                 }
             guard !Task.isCancelled else { return }
             albums = loaded
@@ -336,12 +393,15 @@ struct ArtistView: View {
 /// The folders at the top of Documents, then the files loose there.
 struct FolderShelf<Header: View>: View {
     let layout: Layout
+    let order: FolderOrder
     @ViewBuilder let header: () -> Header
     @Environment(AppDelegate.self) private var app
     @State private var contents: FolderContents?
 
     var body: some View {
-        CoverCollection(layout: layout, data: (contents?.folders ?? []).map(FolderName.init)) { folder in
+        let names = contents?.folders ?? []
+        CoverCollection(layout: layout, data: (order == .name ? names : names.reversed()).map(FolderName.init)) {
+            folder in
             FolderTile(path: folder.id, layout: layout)
         } header: {
             header()

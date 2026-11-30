@@ -37,6 +37,17 @@ struct AlbumsTests {
         #expect(albums.map(\.trackCount) == [4, 1, 2] && albums.map(\.duration) == [40, 10, 20])
     }
 
+    @Test func sortsByArtistOrTitleEitherWay() async throws {
+        func order(_ order: AlbumOrder) async throws -> [String] {
+            try await library.albums(order).map { "\($0.artist?.lowercased() ?? "")/\($0.title.lowercased())" }
+        }
+        #expect(try await order(.artist) == ["bob/éxitos", "cat/éxitos", "various/mix"])
+        #expect(try await order(.artistDescending) == ["various/mix", "cat/éxitos", "bob/éxitos"])
+        // Titles that differ only in case ("ÉXITOS", "Éxitos") aren't a tie: case decides before the artist does.
+        #expect(try await order(.title).map { $0.split(separator: "/").last } == ["éxitos", "éxitos", "mix"])
+        #expect(try await order(.titleDescending).first == "various/mix")
+    }
+
     @Test func anAlbumPlaysInDiscAndTrackOrder() async throws {
         let id = try #require(try await library.albums().first?.id)
         #expect(try await library.tracks(of: id).map(\.blobID) == ["b1", "b2", "b3", "bx"])
