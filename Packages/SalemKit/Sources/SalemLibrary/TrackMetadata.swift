@@ -79,7 +79,7 @@ extension TrackMetadata {
 
 extension Track {
     /// The columns the app sorts and shows, taken from the tags; every tag is kept in `tags` as well.
-    public init(blobID: String, metadata: TrackMetadata, artworkFile: String?) {
+    public init(blobID: String, metadata: TrackMetadata, artworkID: String?) {
         let tags = metadata.tags
         // "4/10" → 4; "1973-03-01" → 1973.
         func number(_ key: String) -> Int? {
@@ -96,7 +96,7 @@ extension Track {
             year: number("DATE") ?? number("YEAR"),
             duration: metadata.duration,
             tags: tags,
-            artworkFile: artworkFile
+            artworkID: artworkID
         )
     }
 }

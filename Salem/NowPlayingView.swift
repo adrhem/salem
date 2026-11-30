@@ -36,12 +36,12 @@ struct NowPlayingView: View {
                 .tint(.primary)
                 HStack {
                     Button("Shuffle", systemImage: "shuffle") { player.setShuffle(!player.rules.shuffle) }
-                        .tint(player.rules.shuffle ? .accentColor : .secondary)
+                        .foregroundStyle(player.rules.shuffle ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
                         .accessibilityValue(player.rules.shuffle ? "On" : "Off")
                     Spacer()
                     RepeatButton(player: player)
                 }
-                .labelStyle(.iconOnly)
+                .font(.subheadline)
             }
             .padding(24)
         } else {
@@ -59,27 +59,30 @@ struct RepeatButton: View {
         Button("Repeat", systemImage: mode == .one ? "repeat.1" : "repeat") {
             player.setRepeat(mode == .off ? .all : mode == .all ? .one : .off)
         }
-        .tint(mode == .off ? .secondary : .accentColor)
+        .foregroundStyle(mode == .off ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
         .accessibilityValue(mode == .off ? "Off" : mode == .all ? "All" : "One")
     }
 }
 
 /// Elapsed and remaining time, and a slider that seeks once you let go (zero-tolerance seeks are not free).
+///
+/// Letting go isn't always reported: in the Now Playing sheet, the end of a drag often never reaches
+/// `onEditingChanged` (the sheet's own drag gesture takes the touch), and the slider stayed where it was left without
+/// seeking. So a drag also seeks once it rests for a moment; a reported end seeks at once.
 struct ProgressBar: View {
     let player: PlaybackController
     let duration: TimeInterval
+    /// Where the slider was dragged to, until the seek.
     @State private var scrubbing: TimeInterval?
+    @State private var pendingSeek: Task<Void, Never>?
 
     var body: some View {
         // Redraws twice a second while playing, never while paused.
         TimelineView(.animation(minimumInterval: 0.5, paused: !player.isPlaying)) { _ in
             let time = min(scrubbing ?? player.elapsed, duration)
             VStack {
-                Slider(value: Binding(get: { time }, set: { scrubbing = $0 }), in: 0...max(duration, 1)) { editing in
-                    if !editing, let scrubbing {
-                        player.seek(to: scrubbing)
-                        self.scrubbing = nil
-                    }
+                Slider(value: Binding(get: { time }, set: drag), in: 0...max(duration, 1)) { editing in
+                    if !editing { seek() }
                 }
                 .accessibilityLabel("Position")
                 HStack {
@@ -94,12 +97,28 @@ struct ProgressBar: View {
         }
     }
 
+    private func drag(to time: TimeInterval) {
+        scrubbing = time
+        pendingSeek?.cancel()
+        pendingSeek = Task {
+            try? await Task.sleep(for: .milliseconds(300))
+            if !Task.isCancelled { seek() }
+        }
+    }
+
+    private func seek() {
+        pendingSeek?.cancel()
+        guard let scrubbing else { return }
+        player.seek(to: scrubbing)
+        self.scrubbing = nil
+    }
+
     private func format(_ seconds: TimeInterval) -> String {
         Duration.seconds(seconds.rounded(.down)).formatted(.time(pattern: .minuteSecond))
     }
 }
 
-/// The current track docked above the bottom edge; a tap opens Now Playing.
+/// The current track in the tab bar's accessory (the system draws its glass); a tap opens Now Playing.
 struct MiniPlayer: View {
     let player: PlaybackController
     let open: () -> Void
@@ -107,14 +126,14 @@ struct MiniPlayer: View {
 
     var body: some View {
         let track = player.queue?.current.flatMap(app.track)
-        HStack(spacing: 12) {
-            Cover(url: track.flatMap(app.coverURL), thumbnail: 44)
-                .frame(width: 44, height: 44)
+        HStack(spacing: 10) {
+            Cover(url: track.flatMap { app.coverURL(of: $0, thumbnail: true) }, thumbnail: 32)
+                .frame(width: 32, height: 32)
                 .clipShape(.rect(cornerRadius: 6))
-            VStack(alignment: .leading) {
-                Text(track?.title ?? "Untitled")
+            VStack(alignment: .leading, spacing: 0) {
+                Text(track?.title ?? "Untitled").font(.subheadline.weight(.medium))
                 if let artist = track?.artist {
-                    Text(artist).font(.subheadline).foregroundStyle(.secondary)
+                    Text(artist).font(.caption).foregroundStyle(.secondary)
                 }
             }
             .lineLimit(1)
@@ -122,25 +141,26 @@ struct MiniPlayer: View {
             Button(player.isPlaying ? "Pause" : "Play", systemImage: player.isPlaying ? "pause.fill" : "play.fill") {
                 player.togglePlayPause()
             }
-            .font(.title2)
+            .font(.title3)
             .labelStyle(.iconOnly)
             .tint(.primary)
         }
-        .padding(10)
+        .padding(.horizontal, 12)
         .contentShape(.rect)
         .onTapGesture(perform: open)
         .accessibilityAddTraits(.isButton)
         .accessibilityHint("Opens Now Playing")
-        .glassEffect(in: .rect(cornerRadius: 16))
-        .padding(.horizontal)
     }
 }
 
-/// A cover from the artwork store, decoded off the main thread: downscaled to `thumbnail` points when given (covers
-/// are often thousands of pixels wide), else prepared for display at full size.
+/// A cover from the artwork store, decoded off the main thread: downscaled to `thumbnail` points when given, else
+/// prepared for display at its stored size (at most 1,500 px, plan D16). Decoded when it appears and dropped when it
+/// disappears, so a long grid holds only the covers near the screen.
 struct Cover: View {
     let url: URL?
     var thumbnail: CGFloat?
+    /// The SF Symbol shown while there's no cover.
+    var placeholder = "music.note"
     @State private var image: UIImage?
     @Environment(\.displayScale) private var scale
 
@@ -151,22 +171,27 @@ struct Cover: View {
                 if let image {
                     Image(uiImage: image).resizable().scaledToFill()
                 } else {
-                    Image(systemName: "music.note").font(.largeTitle).foregroundStyle(.secondary)
+                    Image(systemName: placeholder).font(.largeTitle).foregroundStyle(.secondary)
                 }
             }
             .clipped()
             .accessibilityHidden(true)
+            .onDisappear { image = nil }
             .task(id: url) {
                 guard let url, let file = UIImage(contentsOfFile: url.path) else {
                     image = nil
                     return
                 }
-                if let thumbnail {
-                    image = await file.byPreparingThumbnail(
-                        ofSize: CGSize(width: thumbnail * scale, height: thumbnail * scale))
-                } else {
-                    image = await file.byPreparingForDisplay()
-                }
+                let decoded =
+                    if let thumbnail {
+                        await file.byPreparingThumbnail(
+                            ofSize: CGSize(width: thumbnail * scale, height: thumbnail * scale))
+                    } else {
+                        await file.byPreparingForDisplay()
+                    }
+                // The decode can't be cancelled: if the cell left the screen meanwhile, don't keep its image.
+                guard !Task.isCancelled else { return }
+                image = decoded
             }
     }
 }

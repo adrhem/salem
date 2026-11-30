@@ -23,6 +23,7 @@ extension FLACMetadata {
     func frames(in data: Data) throws -> [FLACFrame] {
         try data.withUnsafeBytes { bytes in
             let end = FLACMetadata.audioEnd(bytes, from: audioOffset)
+            guard let base = bytes.baseAddress else { throw FLACError.invalidFrame(offset: audioOffset) }
             var frames: [FLACFrame] = []
             var samples = 0
             var offset = audioOffset
@@ -37,9 +38,17 @@ extension FLACMetadata {
                 var crc = CRC16()
                 var position = offset
                 var next: FrameHeader?
+                // Past the size limit by one byte: reaching it fails the frame.
+                let limit = min(end, offset + maxSize + 1)
                 while position < end {
-                    crc.update(bytes[position])
-                    position += 1
+                    // A frame can only start on a 0xFF byte: the CRC runs in one go up to the next one, which memchr
+                    // finds with vector instructions. Compressed audio has one about every 256 bytes.
+                    var stop = limit
+                    if position + 1 < limit, let found = memchr(base + position + 1, 0xFF, limit - position - 1) {
+                        stop = base.distance(to: UnsafeRawPointer(found))
+                    }
+                    crc.update(UnsafeRawBufferPointer(rebasing: bytes[position..<stop]))
+                    position = stop
                     guard position - offset <= maxSize else { throw FLACError.invalidFrame(offset: offset) }
                     // Cheap tests first: a candidate needs a zero CRC and a sync byte.
                     guard crc.value == 0, position == end || bytes[position] == 0xFF else { continue }
@@ -183,14 +192,46 @@ private enum CRC8 {
 
 /// CRC-16 of whole frames: polynomial x^16 + x^15 + x^2 + 1, initial value 0. A frame's last two bytes are its
 /// CRC, so the CRC over the whole frame, footer included, is 0.
-private struct CRC16 {
-    static let table: [UInt16] = (0...255).map { byte in
-        (0..<8).reduce(UInt16(byte) << 8) { crc, _ in crc & 0x8000 != 0 ? crc << 1 ^ 0x8005 : crc << 1 }
-    }
+///
+/// Slicing-by-8: eight bytes per step through eight tables, instead of one byte per step through one. The CRC is
+/// linear, so a byte's effect after k more bytes is a table of its own (`tables[k * 256 + byte]`), and the eight
+/// lookups don't wait on each other.
+struct CRC16 {
+    static let tables: [UInt16] = {
+        var tables = (0...255).map { byte in
+            (0..<8).reduce(UInt16(byte) << 8) { crc, _ in crc & 0x8000 != 0 ? crc << 1 ^ 0x8005 : crc << 1 }
+        }
+        for k in 1..<8 {
+            for byte in 0..<256 {
+                let previous = tables[(k - 1) * 256 + byte]  // one more zero byte through the CRC
+                tables.append(previous << 8 ^ tables[Int(previous >> 8)])
+            }
+        }
+        return tables
+    }()
 
     private(set) var value: UInt16 = 0
 
-    mutating func update(_ byte: UInt8) {
-        value = value << 8 ^ Self.table[Int(value >> 8 ^ UInt16(byte))]
+    mutating func update(_ bytes: UnsafeRawBufferPointer) {
+        var crc = value
+        Self.tables.withUnsafeBufferPointer { t in
+            var i = 0
+            while i + 8 <= bytes.count {
+                // Only the first two bytes meet the CRC so far; the other six go in alone.
+                let first =
+                    t[7 * 256 + Int(UInt8(crc >> 8) ^ bytes[i])] ^ t[6 * 256 + Int(UInt8(crc & 0xFF) ^ bytes[i + 1])]
+                    ^ t[5 * 256 + Int(bytes[i + 2])] ^ t[4 * 256 + Int(bytes[i + 3])]
+                let second =
+                    t[3 * 256 + Int(bytes[i + 4])] ^ t[2 * 256 + Int(bytes[i + 5])] ^ t[256 + Int(bytes[i + 6])]
+                    ^ t[Int(bytes[i + 7])]
+                crc = first ^ second
+                i += 8
+            }
+            while i < bytes.count {
+                crc = crc << 8 ^ t[Int(UInt8(crc >> 8) ^ bytes[i])]
+                i += 1
+            }
+        }
+        value = crc
     }
 }

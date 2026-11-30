@@ -1,0 +1,92 @@
+import Foundation
+import GRDB
+import Testing
+
+@testable import SalemLibrary
+
+/// Plan D4: FTS5 over title, artist, album and album artist, by word prefix, ignoring case and accents.
+struct SearchTests {
+    let library: LibraryDatabase
+
+    init() throws {
+        library = try .inMemory()
+        let tracks = [
+            Track(blobID: "t1", title: "Time", artist: "Pink Floyd", album: "The Dark Side of the Moon", duration: 1),
+            Track(blobID: "t2", title: "Money", artist: "Pink Floyd", album: "The Dark Side of the Moon", duration: 1),
+            Track(blobID: "t3", title: "Corazón Espinado", artist: "Santana", album: "Supernatural", duration: 1),
+            Track(
+                blobID: "t4", title: "Dark Matter", artist: "Other", albumArtist: "Various", album: "Mix", duration: 1),
+        ]
+        try library.writer.write { db in
+            for track in tracks {
+                try Blob(id: track.blobID, size: 1, fileExtension: "m4a").insert(db)
+                try track.insert(db)
+            }
+        }
+    }
+
+    private func titles(_ text: String) async throws -> [String?] {
+        try await library.search(text).tracks.map(\.title).sorted { ($0 ?? "") < ($1 ?? "") }
+    }
+
+    @Test func matchesWordPrefixesInAnyFieldIgnoringCaseAndAccents() async throws {
+        #expect(try await titles("CORAZON") == ["Corazón Espinado"])
+        #expect(try await titles("espi") == ["Corazón Espinado"])
+        #expect(try await titles("pink ti") == ["Time"])  // artist and title, each a prefix
+        #expect(try await titles("pink zz").isEmpty)
+        #expect(try await titles("razon").isEmpty)  // inside a word, not a word start
+    }
+
+    @Test func albumsMatchOnTheirTitleOrArtistsNotOnSongTitles() async throws {
+        // "dark" is in one album's title and in the other album's song title only.
+        #expect(try await library.search("dark").albums.map(\.title) == ["The Dark Side of the Moon"])
+        #expect(try await library.search("floyd").albums.map(\.trackCount) == [2])
+        // Words in any order, skipping the ones in between.
+        for text in ["dark side moon", "moon dark", "da si mo"] {
+            #expect(try await library.search(text).albums.map(\.title) == ["The Dark Side of the Moon"])
+        }
+    }
+
+    /// An artist is the one on the album: "other" only plays on the "Various" compilation, so no artist comes up.
+    @Test func artistsAreAlbumArtistsWithTheirAlbums() async throws {
+        let floyd = try #require(try await library.search("floy").artists.first)
+        #expect(floyd.name == "Pink Floyd" && floyd.albumCount == 1)
+        #expect(try await library.albums(by: floyd).map(\.title) == ["The Dark Side of the Moon"])
+        #expect(try await library.search("other").artists.isEmpty)
+        #expect(try await library.search("vari").artists.map(\.name) == ["Various"])
+    }
+
+    @Test func namesOutsideTheIndexMatchTheSameWay() {
+        #expect("Pink Floyd - The Dark Side".matchesSearch("dark pink"))
+        #expect("Corazón Espinado".matchesSearch("CORAZON es"))
+        #expect(!"Corazón".matchesSearch("razon"))
+        #expect(!"Anything".matchesSearch(""))
+    }
+
+    @Test func everyFolderIsListedOnce() async throws {
+        try await library.writer.write { db in
+            var source = Source(kind: .documents, name: "Documents")
+            try source.insert(db)
+            for (path, blob) in [("A/B/1.m4a", "t1"), ("A/B/2.m4a", "t2"), ("A/C/1.m4a", "t3"), ("Loose.m4a", "t4")] {
+                try SyncEntry(sourceID: source.id!, path: path, size: 1, modified: .now, blobID: blob).insert(db)
+            }
+        }
+        #expect(try await library.allFolders() == ["A", "A/B", "A/C"])
+    }
+
+    @Test func whatTheUserTypesIsNeverSyntax() async throws {
+        for text in ["", "\"", "AND", "* (", "pink -floyd", "title:time"] {
+            _ = try await library.search(text)  // must not throw a malformed MATCH expression
+        }
+        #expect(try await titles("\"pink\"") == ["Money", "Time"])
+    }
+
+    @Test func theIndexFollowsTheLibrary() async throws {
+        try await library.writer.write { db in
+            _ = try Blob.deleteOne(db, id: "t1")  // the track goes with its blob
+            try Track(blobID: "t2", title: "Us and Them", artist: "Pink Floyd", duration: 1).update(db)
+        }
+        #expect(try await titles("pink") == ["Us and Them"])
+        #expect(try await titles("money").isEmpty)
+    }
+}

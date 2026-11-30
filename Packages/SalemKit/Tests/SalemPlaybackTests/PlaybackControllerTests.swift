@@ -147,6 +147,85 @@ extension PlaybackControllerTests {
         #expect(engine.playing == "a" && engine.elapsed == 0)
     }
 
+    /// The Shuffle button: shuffle on, then a new cycle, even on the playlist playing with `onReturn` resume.
+    @Test func aNewCycleStartsOverReshuffledWithoutTheLastTrackFirst() {
+        controller.play(tracks, in: album, startingAt: "c")
+        engine.elapsed = 30
+        controller.setShuffle(true)
+        controller.play(tracks, in: album, newCycle: true)
+        #expect(engine.playing != "c" && engine.elapsed == 0 && controller.queue?.position == 0)
+        #expect(controller.rules.onReturn == .resume)  // the saved rule is untouched
+    }
+
+    @Test func aTapOnAShuffledPlaylistThatHasntStartedSkipsNothing() throws {
+        _ = try database.playlist(for: album, rules: PlaybackRules(shuffle: true))
+        controller.play(tracks, in: album, startingAt: "c")
+        var played: [String?] = []
+        repeat {
+            played.append(engine.playing)
+            engine.finishTrack()
+        } while controller.isPlaying
+        #expect(played.first == "c" && played.compactMap { $0 }.sorted() == tracks)
+    }
+
+    @Test func aTrackPlayedForAWhileCountsAsPlayedWhenJumpingAway() throws {
+        _ = try database.playlist(for: album, rules: PlaybackRules(shuffle: true))
+        controller.play(tracks, in: album)
+        let other = try #require(tracks.first { $0 != engine.playing })
+        engine.elapsed = 30  // the queue itself still says 0: only the engine knows
+        controller.jump(to: other)
+        #expect(controller.queue?.position == 1)  // the first track stays behind it, as played
+    }
+
+    @Test func aRescanRequeuesWithoutInterruptingTheTrack() {
+        controller.play(tracks, in: album)
+        let loads = engine.loads
+        controller.reconcile(with: ["a", "c", "d"])  // "b", queued next, is gone
+        #expect(engine.playing == "a" && engine.queued == "c" && engine.loads == loads)
+    }
+
+    @Test func aRescanThatRemovedTheCurrentTrackMovesOn() {
+        controller.play(tracks, in: album, startingAt: "b")
+        controller.reconcile(with: ["a", "c", "d"])
+        #expect(engine.playing == "c" && controller.isPlaying && controller.queue?.current == "c")
+    }
+
+    @Test func aNewPlaylistStartsFromTheAppDefaults() throws {
+        controller.defaultRules = { PlaybackRules(repeatMode: .all) }
+        controller.play(tracks, in: album, startingAt: "d")
+        #expect(engine.queued == "a")  // repeat all wraps around
+        controller.defaultRules = { PlaybackRules() }  // existing playlists keep theirs
+        controller.play(["x"], in: .folder(path: "Other"))
+        #expect(try database.playlist(for: album).rules.repeatMode == .all)
+    }
+
+    @Test func rulesSetBeforeAPlaylistIsPlayedApplyWhenItIs() {
+        controller.setRules(PlaybackRules(repeatMode: .one), of: album)
+        #expect(controller.playlist == nil)  // nothing starts playing
+        controller.play(tracks, in: album)
+        #expect(engine.queued == "a")
+    }
+
+    @Test func rulesSetOnThePlayingPlaylistApplyAtOnce() {
+        controller.play(tracks, in: album, startingAt: "b")
+        controller.setRules(PlaybackRules(shuffle: true, repeatMode: .one), of: album)
+        #expect(controller.rules.shuffle && engine.queued == "b" && engine.playing == "b")
+        #expect(controller.queue?.current == "b" && controller.queue?.order.count == tracks.count)
+    }
+
+    /// Every way the track changes is saved, not only playing a playlist: a relaunch resumes the track you were on.
+    @Test func skipsJumpsAndRescansAreSaved() throws {
+        controller.play(tracks, in: album)
+        controller.next()
+        #expect(try database.lastPlayed()?.queue.current == "b")
+        controller.jump(to: "d")
+        #expect(try database.lastPlayed()?.queue.current == "d")
+        controller.previous()
+        #expect(try database.lastPlayed()?.queue.current == "c")
+        controller.reconcile(with: ["a", "b", "d"])  // "c" is gone
+        #expect(try database.lastPlayed()?.queue.current == "d")
+    }
+
     @Test func rulesArePerPlaylistAndSaved() throws {
         controller.play(tracks, in: album)
         controller.setShuffle(true)

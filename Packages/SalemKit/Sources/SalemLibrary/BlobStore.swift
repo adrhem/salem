@@ -44,9 +44,14 @@ public struct BlobStore: Sendable {
         let blob = Blob(id: id, size: Int64(size), fileExtension: "m4a")
         let destination = url(for: blob)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        // A leftover from a crash before the database commit; the content is the same, so replace it.
-        try? FileManager.default.removeItem(at: destination)
-        try FileManager.default.moveItem(at: temporary, to: destination)
+        // A file already there is the same original, stored and verified: by an import of the same content running
+        // in parallel, or before a crash ahead of the database commit. Files only get there by an atomic move after
+        // verification, so it's whole; keeping it means a file being played is never replaced.
+        if !FileManager.default.fileExists(atPath: destination.path) {
+            do {
+                try FileManager.default.moveItem(at: temporary, to: destination)
+            } catch CocoaError.fileWriteFileExists {}  // the parallel import got there between the check and the move
+        }
         return (blob, metadata)
     }
 }

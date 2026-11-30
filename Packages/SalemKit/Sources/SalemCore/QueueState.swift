@@ -88,6 +88,8 @@ public struct QueueState: Codable, Equatable, Sendable {
     ///
     /// Without shuffle it moves to the track, like tapping a row in an album. With shuffle it moves the track to
     /// right after the current one and plays it, so the cycle stays a full permutation: no unplayed track is skipped.
+    /// A cycle that hasn't started (on its first track, at 0 s: a new queue, a new cycle) gets the track first
+    /// instead, so its first track hasn't been skipped either.
     public func jump(to track: TrackID, rules: PlaybackRules) -> QueueState? {
         guard let trackIndex = trackIDs.firstIndex(of: track), let from = order.firstIndex(of: trackIndex) else {
             return nil
@@ -97,8 +99,9 @@ public struct QueueState: Codable, Equatable, Sendable {
             state.position = from
         } else if from != position {
             state.order.remove(at: from)
+            let hasStarted = position > 0 || elapsed > 0
             // After the removal, the current track sits at `position - 1` if the jumped-to track was before it.
-            let to = from < position ? position : position + 1
+            let to = !hasStarted ? 0 : from < position ? position : position + 1
             state.order.insert(trackIndex, at: to)
             state.position = to
         }

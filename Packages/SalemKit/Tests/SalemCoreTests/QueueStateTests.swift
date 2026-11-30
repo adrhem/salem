@@ -122,6 +122,20 @@ private func remaining(_ state: QueueState) -> [TrackID] {
         #expect(Array(jumped.order[..<jumped.position]) == played)
     }
 
+    @Test(arguments: 0..<50 as Range<UInt64>)
+    func jumpWithShuffleIntoACycleThatHasntStartedStillPlaysEveryTrack(seed: UInt64) throws {
+        var rng = SplitMix64(seed: seed)
+        let state = QueueState(trackIDs: ids(10), rules: shuffled, using: &rng)
+        let target = state.trackIDs[state.order[1 + Int(seed) % 9]]  // any track but the first
+        var queue = state.jump(to: target, rules: shuffled)
+        var played: [TrackID] = []
+        while let current = queue?.current {
+            played.append(current)
+            queue = queue?.next(rules: shuffled, using: &rng)
+        }
+        #expect(played.first == target && played.sorted() == ids(10).sorted())
+    }
+
     @Test func reenterWithResumeKeepsEverything() throws {
         let rules = PlaybackRules(shuffle: true, onReturn: .resume)
         var rng = SplitMix64(seed: 3)

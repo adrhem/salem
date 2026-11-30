@@ -41,6 +41,31 @@ struct FolderContentsTests {
         #expect(album.tracks.map(\.title) == ["C", "A"] && album.playlist == ["c", "a"])
     }
 
+    @Test func aDecomposedAccentKeepsTheFolderItsOwnFiles() async throws {
+        let folder = "Cafe\u{301}"  // "é" as e + combining accent: one Character, two Unicode scalars
+        try await database.writer.write { db in
+            let sourceID = try #require(try Source.fetchOne(db)?.id)
+            for path in ["\(folder)/01.m4a", "\(folder)/Disc 2/01.m4a"] {
+                try SyncEntry(sourceID: sourceID, path: path, size: 1, modified: .now, blobID: "a").insert(db)
+            }
+        }
+        let cafe = try await database.contents(of: folder)
+        #expect(cafe.folders == ["Disc 2"] && cafe.tracks.map(\.path) == ["\(folder)/01.m4a"])
+    }
+
+    @Test func withoutSubfoldersAFolderPlaysOnlyItsOwnTracks() async throws {
+        let top = try await database.contents(of: "")
+        #expect(top.trackIDs(includeSubfolders: false) == ["d"])
+        #expect(top.trackIDs(includeSubfolders: true) == top.playlist)
+        #expect(try await database.trackIDs(of: .folder(path: "Artist"), includeSubfolders: false) == [])
+    }
+
+    @Test func aTrackIsInTheFirstFolderThatHasIt() async throws {
+        #expect(try await database.folder(of: "a") == "Artist/Album 1")
+        #expect(try await database.folder(of: "d") == "")
+        #expect(try await database.folder(of: "z") == nil)
+    }
+
     @Test func aFolderNameThatPrefixesAnotherIsNotMixedUp() async throws {
         #expect(try await database.contents(of: "Artist/Album").playlist.isEmpty)
     }

@@ -23,6 +23,9 @@ public final class PlaybackController {
 
     /// Called after anything the system's Now Playing shows changed: the track, playing or paused, a seek.
     @ObservationIgnored public var onChange: (() -> Void)?
+    /// The rules a playlist starts with, read when it's first played: the app's defaults (plan D15). Changing them
+    /// later leaves existing playlists as they are.
+    @ObservationIgnored public var defaultRules: () -> PlaybackRules = { PlaybackRules() }
 
     @ObservationIgnored private var upcoming: QueueState?
     /// False from a load until the engine played or jumped: until then its `elapsed` may not be the loaded second yet,
@@ -61,15 +64,23 @@ public final class PlaybackController {
     public var elapsed: TimeInterval { engine.elapsed }
 
     /// Plays the playlist of `source`, whose tracks are now `trackIDs` (natural order): from `track` if given, else
-    /// where its `onReturn` rule says (where it was left, by default; from the top the first time).
-    public func play(_ trackIDs: [TrackID], in source: PlaylistSource, startingAt track: TrackID? = nil) {
+    /// where its `onReturn` rule says (where it was left, by default; from the top the first time). `newCycle` starts
+    /// a new cycle whatever `onReturn` says, as the Shuffle button does: reshuffled with shuffle on, never starting with
+    /// the last track played.
+    public func play(
+        _ trackIDs: [TrackID], in source: PlaylistSource, startingAt track: TrackID? = nil, newCycle: Bool = false
+    ) {
         save()
-        guard let playlist = attempt({ try database.playlist(for: source) }), let id = playlist.id else { return }
-        let rules = playlist.rules
+        guard let playlist = attempt({ try database.playlist(for: source, rules: defaultRules()) }),
+            let id = playlist.id
+        else { return }
+        var rules = playlist.rules
+        if newCycle { rules.onReturn = .newCycle }  // only for `reenter` below: the saved rule doesn't change
         var state: QueueState
-        if id == self.playlist?.id, let queue {
-            guard track != nil else { return play() }  // already the current playlist
+        if id == self.playlist?.id, let queue = liveQueue {
+            guard track != nil || newCycle else { return play() }  // already the current playlist
             state = queue.reconcile(with: trackIDs, rules: rules, using: &rng)
+            if newCycle { state = state.reenter(rules: rules, using: &rng) }
         } else if let saved = attempt({ try database.savedQueue(of: id) }) ?? nil {
             // The folder may have changed since: reconcile first (D10).
             state = saved.reconcile(with: trackIDs, rules: rules, using: &rng).reenter(rules: rules, using: &rng)
@@ -97,8 +108,24 @@ public final class PlaybackController {
 
     /// Plays `track` from the current queue now (D10 `jump`: with shuffle, nothing unplayed is skipped).
     public func jump(to track: TrackID) {
-        guard let state = queue?.jump(to: track, rules: rules) else { return }
+        guard let state = liveQueue?.jump(to: track, rules: rules) else { return }
         load(state, playing: true)
+    }
+
+    /// After a rescan: the playing playlist's tracks are now `trackIDs`, in natural order (plan D10 reconcile). If the
+    /// current track is gone, the next survivor takes its place at once; otherwise the music goes on and only what
+    /// comes after it changes.
+    public func reconcile(with trackIDs: [TrackID]) {
+        guard let queue = liveQueue, let id = playlist?.id else { return }
+        let state = queue.reconcile(with: trackIDs, rules: rules, using: &rng)
+        guard state.current != nil else { return engine.pause() }  // nothing left to play
+        if state.current != queue.current {
+            return load(state, playing: engine.isPlaying)
+        }
+        self.queue = state
+        persist(state, of: id)
+        upcoming = state.next(rules: rules, using: &rng)
+        engine.refreshUpcoming()
     }
 
     public func play() {
@@ -137,22 +164,44 @@ public final class PlaybackController {
     }
 
     public func setShuffle(_ on: Bool) {
-        guard var playlist, on != playlist.rules.shuffle else { return }
-        playlist.rules.shuffle = on
-        queue = queue?.setShuffle(on, using: &rng)
-        update(playlist)
+        guard var rules = playlist?.rules else { return }
+        rules.shuffle = on
+        setRules(rules)
     }
 
     public func setRepeat(_ mode: RepeatMode) {
-        guard var playlist else { return }
-        playlist.rules.repeatMode = mode
+        guard var rules = playlist?.rules else { return }
+        rules.repeatMode = mode
+        setRules(rules)
+    }
+
+    /// New rules for the playlist of `source` (the playing one when nil), saved; a playlist never played is created
+    /// with them. On the playing one they apply at once: shuffle reorders what's left, as `setShuffle` does. A change
+    /// to `includeSubfolders` changes its tracks: follow it with `reconcile(with:)`.
+    public func setRules(_ rules: PlaybackRules, of source: PlaylistSource? = nil) {
+        guard var playlist, source == nil || source == playlist.source else {
+            guard let source, var other = attempt({ try database.playlist(for: source, rules: rules) }) else { return }
+            other.rules = rules
+            attempt { try database.update(other) }
+            return
+        }
+        if rules.shuffle != playlist.rules.shuffle {
+            queue = queue?.setShuffle(rules.shuffle, using: &rng)
+        }
+        playlist.rules = rules
         update(playlist)
     }
 
     // MARK: Internals
 
-    // ponytail: a track whose file left the library (rescan) can't load: playback stays where it was, or ends early
-    // when it's the upcoming one. Upgrade path: reconcile the queue with the library after each scan.
+    /// The queue with the engine's second in it. `queue.elapsed` only changes on a load, and a track played for a while
+    /// must not look unstarted to `jump`.
+    private var liveQueue: QueueState? {
+        guard var queue else { return nil }
+        if positionIsLive { queue.elapsed = engine.elapsed }
+        return queue
+    }
+
     /// Plays `state`, of `playlist` when it's another one. Changes nothing if its track can't be loaded, so the
     /// queue of one playlist is never saved under another.
     private func load(_ state: QueueState, in playlist: Playlist? = nil, playing: Bool) {
@@ -163,7 +212,8 @@ public final class PlaybackController {
         positionIsLive = false
         engine.load(url, at: state.elapsed)
         playing ? engine.play() : engine.pause()
-        if let id = playlist?.id { persist(state, of: id) }
+        // The property, not the parameter: that one is nil for a skip, a jump or a rescan within the playlist.
+        if let id = self.playlist?.id { persist(state, of: id) }
         onChange?()
     }
 
@@ -171,14 +221,15 @@ public final class PlaybackController {
     private func update(_ playlist: Playlist) {
         self.playlist = playlist
         attempt { try database.update(playlist) }
-        if var queue, let id = playlist.id {  // shuffle may have changed the order
-            if positionIsLive { queue.elapsed = engine.elapsed }
+        if let queue = liveQueue, let id = playlist.id {  // shuffle may have changed the order
             persist(queue, of: id)
         }
         upcoming = queue?.next(rules: rules, using: &rng)
         engine.refreshUpcoming()
     }
 
+    // ponytail: the whole queue is encoded and written on the main thread at each track change: 6 ms for 20,000
+    // tracks (`make bench`, release, on a Mac). If it ever shows as a hitch on a phone, write it off the main thread.
     private func persist(_ queue: QueueState, of playlistID: Int64) {
         attempt { try database.save(queue, of: playlistID, at: .now) }
     }

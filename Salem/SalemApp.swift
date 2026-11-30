@@ -7,7 +7,7 @@ struct SalemApp: App {
 
     var body: some Scene {
         WindowGroup {
-            LibraryView()
+            RootView()
                 .environment(appDelegate)
         }
         .onChange(of: scenePhase, initial: true) { _, phase in

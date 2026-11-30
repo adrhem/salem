@@ -1,5 +1,6 @@
 import Foundation
 import GRDB
+import SalemCore
 
 // SalemLibrary: GRDB database, scanner, tag readers (FLAC parser), artwork cache.
 
@@ -52,12 +53,13 @@ public struct LibraryDatabase: Sendable {
                 t.column("artist", .text)
                 t.column("albumArtist", .text)
                 t.column("album", .text)
+                t.column("albumKey", .text).indexed()
                 t.column("discNumber", .integer)
                 t.column("trackNumber", .integer)
                 t.column("year", .integer)
                 t.column("duration", .double).notNull()
                 t.column("tags", .jsonText).notNull()
-                t.column("artworkFile", .text)
+                t.column("artworkID", .text)
             }
             try db.create(table: "syncEntry") { t in
                 t.column("sourceID", .integer).notNull().references("source", onDelete: .cascade)
@@ -69,17 +71,28 @@ public struct LibraryDatabase: Sendable {
                 t.column("blobID", .text).notNull().indexed().references("blob")
                 t.primaryKey(["sourceID", "path"])
             }
-            // A file being imported right now. A row left at launch means that file stopped the app (a crash
-            // while parsing, remuxing or decoding it): the scanner skips it until it changes, so one bad file
-            // can't stop the app on every launch.
+            // Search (plan D4): an index over track's text columns, kept in sync by triggers on track. Case and
+            // accents are ignored ("corazon" finds "Corazón"); remove_diacritics 2 also handles letters with
+            // several accents.
+            try db.create(virtualTable: "trackFTS", using: FTS5()) { t in
+                t.synchronize(withTable: "track")
+                t.tokenizer = .unicode61(diacritics: .remove)
+                for column in ["title", "artist", "album", "albumArtist"] { t.column(column) }
+            }
+            // A file being imported right now (no reason), or one that failed (its reason). The scanner skips both
+            // until the file changes: a failed file isn't decoded again on every activation, and a row left without
+            // a reason at launch means that file stopped the app (a crash while parsing, remuxing or decoding it),
+            // so one bad file can't stop the app on every launch.
             try db.create(table: "importAttempt") { t in
                 t.column("sourceID", .integer).notNull().references("source", onDelete: .cascade)
                 t.column("path", .text).notNull()
                 t.column("size", .integer).notNull()
                 t.column("modified", .double).notNull()
+                t.column("reason", .text)
                 t.primaryKey(["sourceID", "path"])
             }
-            // Plan D10. A playlist exists once it has been played: its rules, then its queue (order, position).
+            // Plan D10. A playlist exists once it has been played or its rules edited: its rules, then its queue
+            // (order, position) once played.
             try db.create(table: "playlist") { t in
                 t.autoIncrementedPrimaryKey("id")
                 t.column("source", .jsonText).notNull().unique()
@@ -138,9 +151,12 @@ public struct Blob: Codable, Identifiable, Equatable, Sendable, FetchableRecord,
 public struct Track: Codable, Equatable, Sendable, FetchableRecord, PersistableRecord {
     public var blobID: String
     public var title: String?
-    public var artist: String?
-    public var albumArtist: String?
-    public var album: String?
+    public var artist: String? { didSet { updateAlbumKey() } }
+    public var albumArtist: String? { didSet { updateAlbumKey() } }
+    public var album: String? { didSet { updateAlbumKey() } }
+    /// The album this track belongs to (plan D14), nil without an album tag. Derived from the tags above and kept
+    /// as a column, indexed, so albums group and filter in SQL.
+    public private(set) var albumKey: AlbumID?
     public var discNumber: Int?
     public var trackNumber: Int?
     public var year: Int?
@@ -149,8 +165,8 @@ public struct Track: Codable, Equatable, Sendable, FetchableRecord, PersistableR
     /// Every tag as read, uppercase keys (Vorbis comment names; M4A atoms mapped to them), in file order.
     /// Keeps ReplayGain and MusicBrainz IDs for later phases without rescanning.
     public var tags: [String: [String]]
-    /// The cover's file name in the `ArtworkStore`; many tracks share one.
-    public var artworkFile: String?
+    /// The cover's id in the `ArtworkStore`; many tracks share one.
+    public var artworkID: String?
 
     public init(
         blobID: String,
@@ -163,7 +179,7 @@ public struct Track: Codable, Equatable, Sendable, FetchableRecord, PersistableR
         year: Int? = nil,
         duration: Double,
         tags: [String: [String]] = [:],
-        artworkFile: String? = nil
+        artworkID: String? = nil
     ) {
         self.blobID = blobID
         self.title = title
@@ -175,7 +191,18 @@ public struct Track: Codable, Equatable, Sendable, FetchableRecord, PersistableR
         self.year = year
         self.duration = duration
         self.tags = tags
-        self.artworkFile = artworkFile
+        self.artworkID = artworkID
+        updateAlbumKey()  // property observers don't run inside init
+    }
+
+    /// Plan D14: the album artist (else the artist) plus the album title, trimmed and lowercased in Swift, which
+    /// folds every script's case: SQLite's `lower()` and `NOCASE` only fold ASCII, so "Éxitos" and "éxitos" would split.
+    /// Discs aren't part of it, so they join in one album.
+    private mutating func updateAlbumKey() {
+        func clean(_ tag: String?) -> String? {
+            tag.map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.flatMap { $0.isEmpty ? nil : $0 }
+        }
+        albumKey = clean(album).map { (clean(albumArtist) ?? clean(artist) ?? "") + "\u{1F}" + $0 }
     }
 }
 

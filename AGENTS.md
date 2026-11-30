@@ -60,8 +60,11 @@ make test FILTER=SalemCoreTests  # one test target, suite or test
 make build                       # regenerate the project (xcodegen) and build the app for the simulator
 make test-sim                    # SalemKit tests on the iOS simulator (the Salem scheme's test action)
 make run                         # build, then install and launch on the simulator
+make run-synthetic               # like run, on a made-up 20,000-track library (own folder, Documents not scanned)
+make bench                       # time the library's key queries on 20,000 made-up tracks (release build)
 make sim-music MUSIC=<folder>    # copy a folder into the app's Documents on the simulator (after make run)
 make device                      # build, install and launch on a connected iPhone (needs Config/Local.xcconfig, see README)
+make device-synthetic            # like device, on the made-up 20,000-track library
 make device-music MUSIC=<folder> # copy a folder into the app's Documents on the iPhone (after make device)
 make fixtures                    # regenerate the tiny test fixtures (needs ffmpeg and flac from Homebrew)
 make format                      # swift format in place
@@ -102,3 +105,6 @@ Adding a module: create `Sources/<Name>/` and `Tests/<Name>Tests/` with at least
 | D11 | CarPlay entitlement only in simulator builds until approved | Approved | Device signing fails with an unapproved entitlement. |
 | D12 | ReplayGain from existing tags, no ffmpeg | Approved | Tags are computed upstream (e.g. rsgain). |
 | D13 | Swift Testing; XcodeBuildMCP for agent builds | Approved | Modern test framework; no Xcode GUI needed. |
+| D14 | An album is album artist (else artist) + album title, case-insensitive; discs join one album | Approved | Works with partial tags; a MusicBrainz ID would split an album when only some tracks carry it (plan D14). |
+| D15 | App-wide defaults and view preferences in `UserDefaults` | Approved | They are preferences, not library data. |
+| D16 | Covers stored as JPEG, downsampled (max 1,500 px) plus a 600 px thumbnail; only JPEG, PNG or HEIC in; the original is not kept | Approved | Bounded disk and decode cost; the original stays in Documents or on the server (plan D16). |

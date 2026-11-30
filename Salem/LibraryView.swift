@@ -1,99 +1,506 @@
+import SalemCore
 import SalemLibrary
 import SwiftUI
 
-/// The folders in Documents, then a folder's tracks, with the player docked at the bottom.
+/// The Library tab: playlists played, albums and folders, and search over all of it. Every playlist screen is reached
+/// by its `PlaylistSource`, an artist's by its `Artist`.
 struct LibraryView: View {
-    @Environment(AppDelegate.self) private var app
-    @State private var showsNowPlaying = false
-
     var body: some View {
         NavigationStack {
-            FolderView(path: "")
-                .navigationDestination(for: String.self) { FolderView(path: $0) }
-        }
-        .safeAreaInset(edge: .bottom) {
-            if let player = app.player, player.queue?.current != nil {
-                MiniPlayer(player: player) { showsNowPlaying = true }
-            }
-        }
-        .sheet(isPresented: $showsNowPlaying) {
-            NowPlayingView()
+            LibraryHome()
+                .navigationDestination(for: PlaylistSource.self) { source in
+                    switch source {
+                    case .folder(let path): FolderView(path: path)
+                    case .album(let id): AlbumView(id: id)
+                    case .custom: EmptyView()  // Phase 5
+                    }
+                }
+                .navigationDestination(for: Artist.self) { ArtistView(artist: $0) }
         }
     }
 }
 
-/// One folder: its subfolders, then its own tracks. A folder is a playlist (plan D10): Play starts it where it was
-/// left, and tapping a track plays the whole folder from that track.
-struct FolderView: View {
-    let path: String
-    @Environment(AppDelegate.self) private var app
-    @State private var contents = FolderContents()
+/// How a shelf shows its playlists, remembered per shelf (plan D15).
+enum Layout: String {
+    /// Rows, a small cover on the left.
+    case list
+    /// Large covers, two or more columns.
+    case grid
+}
+
+/// The library's three shelves.
+enum Shelf: String, CaseIterable {
+    case playlists = "Playlists"
+    case albums = "Albums"
+    case folders = "Folders"
+}
+
+/// The library's top: one of three shelves, picked at the top and remembered; search replaces it while typing.
+struct LibraryHome: View {
+    @AppStorage("librarySection") private var shelf = Shelf.playlists
+    @AppStorage("layout.playlists") private var playlistsLayout = Layout.grid
+    @AppStorage("layout.albums") private var albumsLayout = Layout.grid
+    @AppStorage("layout.folders") private var foldersLayout = Layout.list
+    @State private var query = ""
 
     var body: some View {
-        List {
-            Section {
-                ForEach(contents.folders, id: \.self) { name in
-                    NavigationLink(value: path.isEmpty ? name : "\(path)/\(name)") {
-                        Label(name, systemImage: "folder")
-                    }
-                }
-            }
-            Section {
-                ForEach(contents.tracks) { entry in
-                    Button {
-                        app.player?.play(contents.playlist, in: .folder(path: path), startingAt: entry.track.blobID)
-                    } label: {
-                        TrackRow(entry: entry, isCurrent: app.player?.queue?.current == entry.track.blobID)
-                    }
-                    .tint(.primary)
+        Group {
+            if !query.isEmpty {
+                SearchResultsList(query: query, first: shelf)
+            } else {
+                // The picker is the shelf's pinned header, inside its scroll view: it follows a pull to refresh, and
+                // stays at the top while scrolling. A bar outside the scroll view changed the safe area whenever the
+                // large title collapsed, which moved the content, which expanded the title: on a slow pull it shook.
+                switch shelf {
+                case .playlists: RecentlyPlayedShelf(layout: playlistsLayout) { picker }
+                case .albums: AlbumShelf(layout: albumsLayout) { picker }
+                case .folders: FolderShelf(layout: foldersLayout) { picker }
                 }
             }
         }
-        .overlay {
-            if path.isEmpty, contents.folders.isEmpty, contents.tracks.isEmpty {
+        .navigationTitle("Library")
+        .searchable(
+            text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Titles, artists, albums"
+        )
+        .toolbar {
+            if query.isEmpty {
+                let layout = layout
+                Button(
+                    layout.wrappedValue == .grid ? "Show as List" : "Show as Grid",
+                    systemImage: layout.wrappedValue == .grid ? "list.bullet" : "square.grid.2x2"
+                ) {
+                    withAnimation { layout.wrappedValue = layout.wrappedValue == .grid ? .list : .grid }
+                }
+            }
+        }
+    }
+
+    private var picker: some View {
+        Picker("Show", selection: $shelf) {
+            ForEach(Shelf.allCases, id: \.self) { Text($0.rawValue) }
+        }
+        .pickerStyle(.segmented)
+    }
+
+    /// The layout of the shelf showing.
+    private var layout: Binding<Layout> {
+        switch shelf {
+        case .playlists: $playlistsLayout
+        case .albums: $albumsLayout
+        case .folders: $foldersLayout
+        }
+    }
+}
+
+/// Playlists as a list or a grid of covers, under a header pinned to the top while scrolling. Both are lazy: a row
+/// or cell is built when it scrolls near the screen, and its cover is decoded then, off the main thread, and dropped
+/// when it leaves (`Cover`), so scrolling costs the same with 20 albums or 2,000 (plan D16).
+struct CoverCollection<Data: RandomAccessCollection, Tile: View, Header: View, Footer: View>: View
+where Data.Element: Identifiable {
+    let layout: Layout
+    let data: Data
+    @ViewBuilder let tile: (Data.Element) -> Tile
+    @ViewBuilder var header: () -> Header
+    /// Below the playlists: loose tracks, or what to show when there's nothing.
+    @ViewBuilder var footer: () -> Footer
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(spacing: 16, pinnedViews: [.sectionHeaders]) {
+                Section {
+                    switch layout {
+                    case .grid:
+                        LazyVGrid(
+                            columns: [GridItem(.adaptive(minimum: 150), spacing: 16, alignment: .top)], spacing: 20
+                        ) {
+                            ForEach(data, content: tile)
+                        }
+                        .padding(.horizontal)
+                    case .list:
+                        if !data.isEmpty {
+                            LazyVStack(spacing: 0) {
+                                ForEach(data) { item in
+                                    tile(item).padding(.horizontal).padding(.vertical, 8)
+                                    if item.id != data.last?.id { Divider().padding(.leading, 76) }
+                                }
+                            }
+                            .card()
+                        }
+                    }
+                    footer()
+                } header: {
+                    header()
+                        .padding(.horizontal)
+                        .padding(.vertical, 8)
+                        .background(Color(.systemGroupedBackground))
+                }
+            }
+            .padding(.bottom)
+        }
+        .background(Color(.systemGroupedBackground))
+    }
+}
+
+extension View {
+    /// Rows grouped on a rounded card, as an inset grouped list draws them.
+    func card() -> some View {
+        background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 24))
+            .padding(.horizontal)
+    }
+}
+
+/// A playlist as a row or as a cell, opening its screen. The one playing has its name in the accent color.
+struct PlaylistTile: View {
+    let summary: PlaylistSummary
+    let layout: Layout
+    /// The cover's stand-in while there's none.
+    var placeholder = "music.note"
+    /// In a `List`, which draws the row's chevron and highlight itself; on a shelf's card, the tile draws them.
+    var inList = false
+    @Environment(AppDelegate.self) private var app
+
+    var body: some View {
+        let link = NavigationLink(value: summary.source) {
+            switch layout {
+            case .list: row
+            case .grid: cell
+            }
+        }
+        if inList { link } else { link.buttonStyle(.plain) }
+    }
+
+    private var isPlaying: Bool { app.player?.playlist?.source == summary.source }
+
+    private var row: some View {
+        HStack(spacing: 12) {
+            Cover(url: app.coverURL(summary.artworkID, thumbnail: true), thumbnail: 48, placeholder: placeholder)
+                .frame(width: 48, height: 48)
+                .clipShape(.rect(cornerRadius: 6))
+            VStack(alignment: .leading) {
+                Text(summary.title).foregroundStyle(isPlaying ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+                if let subtitle = summary.subtitle {
+                    Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+            .lineLimit(1)
+            Spacer()
+            if isPlaying { PlayingIndicator() }
+            if !inList { Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary) }
+        }
+        .contentShape(.rect)
+    }
+
+    private var cell: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Cover(url: app.coverURL(summary.artworkID, thumbnail: true), thumbnail: 200, placeholder: placeholder)
+                .clipShape(.rect(cornerRadius: 10))
+                .overlay(alignment: .bottomTrailing) {
+                    if isPlaying {
+                        PlayingIndicator().padding(6).background(.regularMaterial, in: .circle).padding(6)
+                    }
+                }
+                .padding(.bottom, 6)
+            Text(summary.title).font(.subheadline.weight(.semibold))
+                .foregroundStyle(isPlaying ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+            Text(summary.subtitle ?? " ").font(.footnote).foregroundStyle(.secondary)
+        }
+        .lineLimit(1)
+        .contentShape(.rect)
+    }
+}
+
+/// Marks what's playing: animated while it plays. The accent is read directly, not from `.tint`: track rows are
+/// buttons tinted `.primary` so their text isn't all in the accent.
+struct PlayingIndicator: View {
+    @Environment(AppDelegate.self) private var app
+    @AppStorage(Accent.key) private var accent = Accent.red
+
+    var body: some View {
+        Image(systemName: "waveform")
+            .foregroundStyle(accent.color)
+            .symbolEffect(.variableColor.iterative, isActive: app.player?.isPlaying ?? false)
+            .accessibilityLabel("Now playing")
+    }
+}
+
+/// The playlists played, the latest first.
+struct RecentlyPlayedShelf<Header: View>: View {
+    let layout: Layout
+    @ViewBuilder let header: () -> Header
+    @Environment(AppDelegate.self) private var app
+    @State private var playlists: [PlaylistSummary]?
+
+    var body: some View {
+        CoverCollection(layout: layout, data: playlists ?? []) {
+            PlaylistTile(summary: $0, layout: layout)
+        } header: {
+            header()
+        } footer: {
+            if playlists?.isEmpty == true {
+                ContentUnavailableView(
+                    "Nothing played yet", systemImage: "music.note.list",
+                    description: Text("Folders and albums you play show up here, the latest first.")
+                )
+                .padding(.top, 60)
+            }
+        }
+        .refreshable { await app.refresh() }
+        // Again when a scan changed the library or another playlist starts playing.
+        .task(id: [app.libraryRevision, app.player?.playlist?.id.map(Int.init) ?? -1]) {
+            let loaded = (try? await app.scanner?.database.recentlyPlayed()) ?? []
+            guard !Task.isCancelled else { return }  // a newer load replaces this one: keep what's shown
+            playlists = loaded
+        }
+    }
+}
+
+/// Every album, or an artist's.
+struct AlbumShelf<Header: View>: View {
+    let layout: Layout
+    var artist: Artist?
+    @ViewBuilder let header: () -> Header
+    @Environment(AppDelegate.self) private var app
+    @State private var albums: [Album] = []
+
+    var body: some View {
+        CoverCollection(layout: layout, data: albums) {
+            PlaylistTile(summary: PlaylistSummary($0), layout: layout)
+        } header: {
+            header()
+        } footer: {
+            EmptyView()
+        }
+        .refreshable { await app.refresh() }
+        .task(id: app.libraryRevision) {
+            guard let database = app.scanner?.database else { return }
+            let loaded =
+                if let artist { (try? await database.albums(by: artist)) ?? [] } else {
+                    (try? await database.albums()) ?? []
+                }
+            guard !Task.isCancelled else { return }
+            albums = loaded
+        }
+    }
+}
+
+/// An artist's albums, shown as the Albums shelf is (list or grid).
+struct ArtistView: View {
+    let artist: Artist
+    @AppStorage("layout.albums") private var layout = Layout.grid
+
+    var body: some View {
+        AlbumShelf(layout: layout, artist: artist) { EmptyView() }
+            .navigationTitle(artist.name)
+            .toolbar {
+                Button(
+                    layout == .grid ? "Show as List" : "Show as Grid",
+                    systemImage: layout == .grid ? "list.bullet" : "square.grid.2x2"
+                ) {
+                    withAnimation { layout = layout == .grid ? .list : .grid }
+                }
+            }
+    }
+}
+
+/// The folders at the top of Documents, then the files loose there.
+struct FolderShelf<Header: View>: View {
+    let layout: Layout
+    @ViewBuilder let header: () -> Header
+    @Environment(AppDelegate.self) private var app
+    @State private var contents: FolderContents?
+
+    var body: some View {
+        CoverCollection(layout: layout, data: (contents?.folders ?? []).map(FolderName.init)) { folder in
+            FolderTile(path: folder.id, layout: layout)
+        } header: {
+            header()
+        } footer: {
+            if let contents, !contents.tracks.isEmpty {
+                LazyVStack(alignment: .leading, spacing: 14) { TrackList(folder: "", entries: contents.tracks) }
+                    .padding()
+                    .card()
+            } else if let contents, contents.folders.isEmpty {
                 ContentUnavailableView(
                     "No music yet", systemImage: "music.note",
-                    description: Text(
-                        "Copy album folders into Salem with Finder or the Files app, then pull to refresh."))
-            }
-        }
-        .navigationTitle(path.isEmpty ? "Salem" : URL(filePath: path).lastPathComponent)
-        .toolbar {
-            if !contents.playlist.isEmpty {
-                Button("Play", systemImage: "play.fill") {
-                    app.player?.play(contents.playlist, in: .folder(path: path))
-                }
+                    description: Text("Copy album folders into Salem (see Sources), then pull to refresh.")
+                )
+                .padding(.top, 60)
             }
         }
         .refreshable { await app.refresh() }
         .task(id: app.libraryRevision) {
-            contents = (try? await app.scanner?.database.contents(of: path)) ?? FolderContents()
+            let loaded = (try? await app.scanner?.database.contents(of: "")) ?? FolderContents()
+            guard !Task.isCancelled else { return }
+            contents = loaded
+        }
+    }
+
+    struct FolderName: Identifiable {
+        let id: String
+    }
+}
+
+/// A folder's tile, its cover looked up only once it's near the screen.
+struct FolderTile: View {
+    let path: String
+    let layout: Layout
+    var inList = false
+    @Environment(AppDelegate.self) private var app
+    @State private var summary: PlaylistSummary?
+
+    var body: some View {
+        PlaylistTile(
+            summary: summary
+                ?? PlaylistSummary(source: .folder(path: path), title: URL(filePath: path).lastPathComponent),
+            layout: layout, placeholder: "folder", inList: inList
+        )
+        .task(id: app.libraryRevision) {
+            let found = try? await app.scanner?.database.summary(of: .folder(path: path))
+            guard !Task.isCancelled else { return }
+            summary = found
         }
     }
 }
 
-struct TrackRow: View {
-    let entry: FolderContents.Entry
-    let isCurrent: Bool
+/// Tracks loose in a folder: a tap plays the folder from that track.
+struct TrackList: View {
+    let folder: String
+    let entries: [FolderContents.Entry]
+    @Environment(AppDelegate.self) private var app
 
     var body: some View {
-        HStack {
-            VStack(alignment: .leading) {
-                Text(entry.title)
-                if let artist = entry.track.artist {
-                    Text(artist).font(.subheadline).foregroundStyle(.secondary)
+        Section {
+            ForEach(entries) { entry in
+                Button {
+                    Task { await app.play(.folder(path: folder), startingAt: entry.track.blobID) }
+                } label: {
+                    TrackRow(
+                        title: entry.title, artist: entry.track.artist, duration: entry.track.duration,
+                        isCurrent: app.player?.queue?.current == entry.track.blobID)
+                }
+                .tint(.primary)
+            }
+        }
+    }
+}
+
+/// What a search finds as you type: artists, albums, playlists played, folders and songs, with the kind of the shelf
+/// it was typed on first. A song plays in its album.
+struct SearchResultsList: View {
+    let query: String
+    let first: Shelf
+    @Environment(AppDelegate.self) private var app
+    @State private var results: SearchResults?
+    /// Loaded once per library change, then filtered per keystroke: neither is in the FTS index.
+    @State private var playlists: [PlaylistSummary] = []
+    @State private var folders: [String] = []
+
+    private enum Kind { case artists, albums, playlists, folders, songs }
+
+    var body: some View {
+        let matchingPlaylists = playlists.filter { "\($0.title) \($0.subtitle ?? "")".matchesSearch(query) }
+        // Lazily: stops at the 50th match instead of folding every folder name on each keystroke.
+        let matchingFolders = Array(
+            folders.lazy.filter { URL(filePath: $0).lastPathComponent.matchesSearch(query) }.prefix(50))
+        let found =
+            (results.map { !$0.artists.isEmpty || !$0.albums.isEmpty || !$0.tracks.isEmpty } ?? false)
+            || !matchingPlaylists.isEmpty || !matchingFolders.isEmpty
+        List {
+            ForEach(order, id: \.self) { kind in
+                switch kind {
+                case .artists:
+                    if let artists = results?.artists, !artists.isEmpty {
+                        Section("Artists") { ForEach(artists) { ArtistRow(artist: $0) } }
+                    }
+                case .albums:
+                    if let albums = results?.albums, !albums.isEmpty {
+                        Section("Albums") {
+                            ForEach(albums) { PlaylistTile(summary: PlaylistSummary($0), layout: .list, inList: true) }
+                        }
+                    }
+                case .playlists:
+                    if !matchingPlaylists.isEmpty {
+                        Section("Playlists") {
+                            ForEach(matchingPlaylists) { PlaylistTile(summary: $0, layout: .list, inList: true) }
+                        }
+                    }
+                case .folders:
+                    if !matchingFolders.isEmpty {
+                        Section("Folders") {
+                            ForEach(matchingFolders, id: \.self) { FolderTile(path: $0, layout: .list, inList: true) }
+                        }
+                    }
+                case .songs:
+                    if let tracks = results?.tracks, !tracks.isEmpty {
+                        Section("Songs") { ForEach(tracks, id: \.blobID) { SongRow(track: $0) } }
+                    }
                 }
             }
-            Spacer()
-            if isCurrent {
-                Image(systemName: "speaker.wave.2.fill")
-                    .foregroundStyle(.tint)
-                    .accessibilityLabel("Now playing")
-            }
-            Text(Duration.seconds(entry.track.duration).formatted(.time(pattern: .minuteSecond)))
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
         }
-        .lineLimit(1)
+        .overlay {
+            if results != nil, !found { ContentUnavailableView.search(text: query) }
+        }
+        // A new search per keystroke cancels the last one's task: each is a few milliseconds (`make bench`).
+        .task(id: query) {
+            let found = try? await app.scanner?.database.search(query)
+            guard !Task.isCancelled else { return }  // the next keystroke's search replaces this one
+            results = found
+        }
+        .task(id: app.libraryRevision) {
+            guard let database = app.scanner?.database else { return }
+            let (played, all) = ((try? await database.recentlyPlayed()) ?? [], (try? await database.allFolders()) ?? [])
+            guard !Task.isCancelled else { return }
+            (playlists, folders) = (played, all)
+        }
+    }
+
+    /// Artists, albums, playlists, folders, songs; the kind of the shelf searched from first.
+    private var order: [Kind] {
+        let top: Kind =
+            switch first {
+            case .playlists: .playlists
+            case .albums: .albums
+            case .folders: .folders
+            }
+        return [top] + [Kind.artists, .albums, .playlists, .folders, .songs].filter { $0 != top }
+    }
+}
+
+struct ArtistRow: View {
+    let artist: Artist
+    @Environment(AppDelegate.self) private var app
+
+    var body: some View {
+        NavigationLink(value: artist) {
+            HStack(spacing: 12) {
+                Cover(url: app.coverURL(artist.artworkID, thumbnail: true), thumbnail: 48, placeholder: "person")
+                    .frame(width: 48, height: 48)
+                    .clipShape(.circle)
+                VStack(alignment: .leading) {
+                    Text(artist.name)
+                    Text(artist.albumCount == 1 ? "1 album" : "\(artist.albumCount) albums")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+                .lineLimit(1)
+            }
+        }
+    }
+}
+
+/// A song found by search: plays in its album, from it.
+struct SongRow: View {
+    let track: Track
+    @Environment(AppDelegate.self) private var app
+
+    var body: some View {
+        Button {
+            Task { await app.play(found: track) }
+        } label: {
+            TrackRow(
+                title: track.title ?? "Untitled",
+                artist: [track.artist, track.album].compactMap(\.self).joined(separator: " · "),
+                duration: track.duration, isCurrent: app.player?.queue?.current == track.blobID)
+        }
+        .tint(.primary)
     }
 }

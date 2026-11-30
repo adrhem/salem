@@ -1,6 +1,6 @@
 # Salem: plan and decisions
 
-Status: **Phases 0 (scaffolding), 1 (engine spike + queue logic) and 2 (local playback) done, Phase 3 next.** The short version of each decision lives in the Decision log in [AGENTS.md](../AGENTS.md); this file keeps the reasoning.
+Status: **Phases 0 (scaffolding), 1 (engine spike + queue logic), 2 (local playback) and 3 (library and playlists) done, Phase 4 (WebDAV sync) next.** The short version of each decision lives in the Decision log in [AGENTS.md](../AGENTS.md); this file keeps the reasoning.
 
 Reference toolchain: Xcode 27.2, Swift 6.4, iOS 27.2.
 
@@ -75,9 +75,9 @@ Either way, the engine sits behind a small `PlaybackEngine` protocol (load curre
 Draft schema:
 - `source`: a configured server.
 - `blob`: one row per unique file content: SHA-256, size, local file name. This is the track identity (D8 dedup).
-- `track`: tags read from a blob: title, artist, album artist, album, disc, track number, year, duration, every tag as JSON (ReplayGain, MusicBrainz IDs), and the cover's file name in the artwork store (covers are files named by their SHA-256, shared by an album's tracks). One per blob.
+- `track`: tags read from a blob: title, artist, album artist, album, the album key (D14), disc, track number, year, duration, every tag as JSON (ReplayGain, MusicBrainz IDs), and the cover's file name in the artwork store (covers are files named by their SHA-256, shared by an album's tracks). One per blob.
 - `sync_entry`: one row per remote path `(source, relative path)` with its remote size, mtime, ETag and the blob it points to. Many paths can point to one blob.
-- `playlist`: one per source (folder or album), created the first time it's played, with its rules as JSON (D10).
+- `playlist`: one per source (folder or album), created the first time it's played or its rules are edited, with its rules as JSON (D10).
 - `playlist_state`: one per playlist, its queue as JSON (order, position, second) and when it was last played; the latest is what launch restores.
 - `track_fts` (FTS5).
 
@@ -217,6 +217,23 @@ Rules are edited in a per-playlist settings screen (Phase 3). New playlists star
 - One test target per module in `Packages/SalemKit/Tests/<Module>Tests`. Pure modules run with `swift test` on macOS. Anything that needs iOS (audio session, CarPlay) is verified in the Simulator or on a device, with documented steps.
 - `swift format` ships with the toolchain. Swift 6 with complete strict concurrency from day one.
 
+### D14. Album identity ✅
+
+- An album is the album artist (the artist when that tag is missing) plus the album title, trimmed and compared without case. Discs join one album.
+- The key is computed in Swift (`Track.albumKey`) and stored as an indexed column: SQLite's `lower()` and `NOCASE` only fold ASCII, so "Éxitos" and "éxitos" would split. It is also the `AlbumID` an album playlist is saved under.
+- The MusicBrainz album ID would be more exact, but it splits an album when only some of its tracks carry it. Two different albums with the same artist and title merge; that is accepted.
+
+### D15. Preferences in `UserDefaults` ✅
+
+- App-wide defaults for new playlists (the D10 rules) and view preferences (list or grid, the accent color) are preferences, not library data, so they live in `UserDefaults` (`@AppStorage` in views). A new playlist copies the defaults when it is created; changing them later doesn't change existing playlists.
+
+### D16. Covers ✅
+
+- At import, only JPEG, PNG and HEIC are accepted, with a pixel limit. Two copies are stored: one downsampled to at most 1,500 px (Now Playing, the lock screen) and a 600 px thumbnail (lists and the grid: a two-column grid cell is ~190 pt, ~570 px at 3×). The original is not kept: it stays in Documents or on the server.
+- Both copies are JPEG (quality 0.85), re-encoded even when the original is a small JPEG: that drops its metadata (EXIF can carry a location) and CMYK color. ImageIO writes JPEG everywhere and decodes it fastest. WebP and JPEG XL can be read but not written without a library. HEIC and AVIF would be smaller, but covers are a rounding error next to the audio, and HEIC encoding isn't dependable in the Simulator.
+- Files: `artwork/<id>.jpg` and `artwork/<id>-thumb.jpg`, where the id (`track.artworkID`) is the SHA-256 of the embedded image, so each cover is converted once per album.
+- Cells decode the thumbnail at their display size, off the main thread, only while on screen (lazy containers), so scrolling doesn't depend on library size.
+
 ---
 
 ## 3. Phases
@@ -246,10 +263,18 @@ Ordered by dependency. Every step ends with something verifiable and a proposed 
 - **Verify:** plays in the background and responds to the lock screen and Control Center (on a device). Force-quit and relaunch: same track, same second. A remuxed FLAC seeks exactly and plays gapless (D2 method).
 
 ### Phase 3: Library and playlists
-- [ ] Folder playlists, an albums view, FTS5 search, thumbnails.
-- [ ] Per-playlist settings screen (rules from D10) and app-wide defaults.
-- [ ] Performance check with a synthetic 20,000-track database.
-- [ ] Left from the Phase 2 review: limit cover formats and pixel size at import (store a downsampled copy, with the thumbnails); remember files that failed so they aren't decoded again on every activation; `jump` with shuffle on a queue that hasn't started must not skip its first track; a faster CRC-16 and two or three imports in parallel; delete vanished paths in chunks (SQLite's variable limit); native FLAC with neither length nor MD5 (verify against an AudioToolbox decode).
+- [x] Folder playlists, an albums view (D14), FTS5 search, thumbnails (D16).
+- [x] Library screens as a list (small cover on the left) or a grid (large covers), remembered per screen (D15). Tabs: Library (Playlists, Albums, Folders, and search), Sources (how to copy music in, until Phase 4), Settings. The mini player sits above the tab bar.
+- [x] Per-playlist settings screen (rules from D10, `includeSubfolders` included) and app-wide defaults (D15). Play says Resume when the playlist picks up where it was left.
+- [x] Performance check with a synthetic 20,000-track database (`make bench`, `make run-synthetic`, `make device-synthetic`, which also writes a cover per album). On an iPhone, scrolling 1,578 albums as a grid of covers is smooth and search keeps up with typing; in release on a Mac, the worst search takes 29 ms and the album list 19 ms. In the Simulator, memory stays flat after the first pass through the grid: covers are released off screen.
+- Left from the Phase 2 review:
+  - [x] Limit cover formats and pixel size at import; store a downsampled copy with the thumbnails (D16).
+  - [x] `jump` with shuffle on a queue that hasn't started doesn't skip its first track.
+  - [x] Reconcile the playing queue with the library after each scan.
+  - [x] Remember files that failed, so they aren't decoded again on every activation (pull to refresh retries them).
+  - [x] Delete vanished paths in chunks: not needed. Apple's SQLite allows 500,000 variables (measured on macOS and the iOS Simulator, SQLite 3.54), far above any library.
+  - [x] A faster CRC-16 (slicing-by-8 between 0xFF bytes found with memchr: about 4× faster) and three imports in parallel (3× faster for M4A; FLAC gains little, as AVFoundation decodes one file at a time per process). A file in flight when the app stopped is retried alone, so a second stop names the culprit.
+  - [x] Native FLAC with neither length nor MD5: the original is decoded with AudioToolbox (`ExtAudioFile`), which opens it sample-exact where AVFoundation can't (-12780). The remux is still decoded with AVFoundation, the reader that plays it.
 - **Verify:** smooth scrolling and instant search with 20,000 tracks; changing a playlist's `onReturn` changes what happens when you come back to it.
 
 ### Phase 4: WebDAV sync (MVP part 2)

@@ -3,7 +3,7 @@
 /// A track's identity: the SHA-256 of its file (plan D8), so a file present in two folders is one track.
 public typealias TrackID = String
 
-/// An album's identity in the library. Its exact shape is settled with the database (Phase 2).
+/// An album's identity in the library: `Track.albumKey`, album artist (else artist) + title, lowercased (plan D14).
 public typealias AlbumID = String
 
 /// Where a playlist's tracks come from (plan D10).
