@@ -64,6 +64,7 @@ make run-synthetic               # like run, on a made-up 20,000-track library (
 make bench                       # time the library's key queries on 20,000 made-up tracks (release build)
 make sim-music MUSIC=<folder>    # copy a folder into the app's Documents on the simulator (after make run)
 make device                      # build, install and launch on a connected iPhone (needs Config/Local.xcconfig, see README)
+make device-synthetic            # like device, on the made-up 20,000-track library
 make device-music MUSIC=<folder> # copy a folder into the app's Documents on the iPhone (after make device)
 make fixtures                    # regenerate the tiny test fixtures (needs ffmpeg and flac from Homebrew)
 make format                      # swift format in place

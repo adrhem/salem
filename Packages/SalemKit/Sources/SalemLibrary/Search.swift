@@ -1,7 +1,10 @@
+import Foundation
 import GRDB
 
 /// What a search finds (plan D4).
 public struct SearchResults: Sendable {
+    /// Album artists (else artists) whose name matches, by name.
+    public var artists: [Artist] = []
     /// Albums whose title or artists match.
     public var albums: [Album] = []
     /// Tracks matching on any field, best match first.
@@ -27,6 +30,20 @@ extension LibraryDatabase {
                         albumKey IN (SELECT albumKey FROM track JOIN trackFTS ON trackFTS.rowid = track.rowid
                           WHERE trackFTS MATCH '{album albumArtist artist} : (' || ? || ')')
                         """), arguments: [pattern])
+            // Grouped as albums are (plan D14), so an artist is the one on the album. A track's own artist can match
+            // on a compilation ("Various"): the name check drops those groups.
+            results.artists = try Artist.fetchAll(
+                db,
+                sql: """
+                    SELECT substr(albumKey, 1, instr(albumKey, char(31)) - 1) AS id,
+                      coalesce(min(albumArtist), min(artist)) AS name, count(DISTINCT albumKey) AS albumCount,
+                      min(artworkID) AS artworkID
+                    FROM track WHERE albumKey IS NOT NULL AND rowid IN (
+                      SELECT rowid FROM trackFTS WHERE trackFTS MATCH '{albumArtist artist} : (' || ? || ')')
+                    GROUP BY id
+                    """, arguments: [pattern]
+            ).filter { $0.name.matchesSearch(text) }
+                .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
             results.tracks = try Track.fetchAll(
                 db,
                 sql: """
@@ -35,5 +52,57 @@ extension LibraryDatabase {
                     """, arguments: [pattern, limit])
             return results
         }
+    }
+}
+
+/// An artist: the album artist (else the artist) of one or more albums, the first half of `Track.albumKey`.
+public struct Artist: Decodable, Identifiable, Hashable, Sendable, FetchableRecord {
+    /// Lowercased and trimmed, as in `Track.albumKey`.
+    public var id: String
+    public var name: String
+    public var albumCount: Int
+    /// One of its albums' covers.
+    public var artworkID: String?
+}
+
+extension LibraryDatabase {
+    /// An artist's albums, by title: those whose `Track.albumKey` starts with `artist`'s id.
+    public func albums(by artist: Artist) async throws -> [Album] {
+        // A range on the indexed key: every key of the artist sorts between "<id>\u{1F}" and "<id>\u{20}".
+        try await writer.read { db in
+            try Album.fetchAll(
+                db, sql: Album.sql(where: "albumKey >= ? AND albumKey < ?"),
+                arguments: [artist.id + "\u{1F}", artist.id + "\u{20}"])
+        }
+    }
+
+    /// Every folder in Documents, as paths ("Artist", "Artist/Album"), sorted: what search matches folder names
+    /// against. One pass over the paths; the app keeps the result until the library changes.
+    public func allFolders() async throws -> [String] {
+        try await writer.read { db in
+            var folders = Set<String>()
+            let paths = try String.fetchCursor(db, sql: "SELECT path FROM syncEntry WHERE \(Self.inDocuments)")
+            while let path = try paths.next() {
+                var end = path.lastIndex(of: "/")
+                while let slash = end, folders.insert(String(path[..<slash])).inserted {
+                    end = path[..<slash].lastIndex(of: "/")
+                }
+            }
+            return folders.sorted()
+        }
+    }
+}
+
+extension String {
+    /// Whether every word of `query` starts a word of this string, ignoring case and accents: what `search` does
+    /// with FTS5, for names outside its index (folders, playlists).
+    public func matchesSearch(_ query: String) -> Bool {
+        func words(_ text: String) -> [Substring] {
+            text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+                .split { !$0.isLetter && !$0.isNumber }
+        }
+        let own = words(self)
+        let wanted = words(query)
+        return !wanted.isEmpty && wanted.allSatisfy { word in own.contains { $0.hasPrefix(word) } }
     }
 }

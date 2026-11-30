@@ -65,21 +65,24 @@ struct RepeatButton: View {
 }
 
 /// Elapsed and remaining time, and a slider that seeks once you let go (zero-tolerance seeks are not free).
+///
+/// Letting go isn't always reported: in the Now Playing sheet, the end of a drag often never reaches
+/// `onEditingChanged` (the sheet's own drag gesture takes the touch), and the slider stayed where it was left without
+/// seeking. So a drag also seeks once it rests for a moment; a reported end seeks at once.
 struct ProgressBar: View {
     let player: PlaybackController
     let duration: TimeInterval
+    /// Where the slider was dragged to, until the seek.
     @State private var scrubbing: TimeInterval?
+    @State private var pendingSeek: Task<Void, Never>?
 
     var body: some View {
         // Redraws twice a second while playing, never while paused.
         TimelineView(.animation(minimumInterval: 0.5, paused: !player.isPlaying)) { _ in
             let time = min(scrubbing ?? player.elapsed, duration)
             VStack {
-                Slider(value: Binding(get: { time }, set: { scrubbing = $0 }), in: 0...max(duration, 1)) { editing in
-                    if !editing, let scrubbing {
-                        player.seek(to: scrubbing)
-                        self.scrubbing = nil
-                    }
+                Slider(value: Binding(get: { time }, set: drag), in: 0...max(duration, 1)) { editing in
+                    if !editing { seek() }
                 }
                 .accessibilityLabel("Position")
                 HStack {
@@ -92,6 +95,22 @@ struct ProgressBar: View {
                 .foregroundStyle(.secondary)
             }
         }
+    }
+
+    private func drag(to time: TimeInterval) {
+        scrubbing = time
+        pendingSeek?.cancel()
+        pendingSeek = Task {
+            try? await Task.sleep(for: .milliseconds(300))
+            if !Task.isCancelled { seek() }
+        }
+    }
+
+    private func seek() {
+        pendingSeek?.cancel()
+        guard let scrubbing else { return }
+        player.seek(to: scrubbing)
+        self.scrubbing = nil
     }
 
     private func format(_ seconds: TimeInterval) -> String {

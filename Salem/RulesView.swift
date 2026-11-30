@@ -33,7 +33,6 @@ struct RulesForm: View {
     var body: some View {
         Toggle(isOn: $rules.shuffle) {
             Text("Shuffle")
-            Text("Plays the tracks in a random order.")
         }
         Choice(title: "Repeat", explanation: "What happens when the last track ends.", selection: $rules.repeatMode) {
             Text("Off").tag(RepeatMode.off)
@@ -53,7 +52,7 @@ struct RulesForm: View {
         if showsSubfolders {
             Toggle(isOn: $rules.includeSubfolders) {
                 Text("Include Subfolders")
-                Text("Also plays the folders inside, so an artist's folder plays every album.")
+                Text("Also plays the folders inside (e.g., an artist's folder plays every album).")
             }
         }
     }

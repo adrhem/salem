@@ -47,6 +47,33 @@ struct SearchTests {
         }
     }
 
+    /// An artist is the one on the album: "other" only plays on the "Various" compilation, so no artist comes up.
+    @Test func artistsAreAlbumArtistsWithTheirAlbums() async throws {
+        let floyd = try #require(try await library.search("floy").artists.first)
+        #expect(floyd.name == "Pink Floyd" && floyd.albumCount == 1)
+        #expect(try await library.albums(by: floyd).map(\.title) == ["The Dark Side of the Moon"])
+        #expect(try await library.search("other").artists.isEmpty)
+        #expect(try await library.search("vari").artists.map(\.name) == ["Various"])
+    }
+
+    @Test func namesOutsideTheIndexMatchTheSameWay() {
+        #expect("Pink Floyd - The Dark Side".matchesSearch("dark pink"))
+        #expect("Corazón Espinado".matchesSearch("CORAZON es"))
+        #expect(!"Corazón".matchesSearch("razon"))
+        #expect(!"Anything".matchesSearch(""))
+    }
+
+    @Test func everyFolderIsListedOnce() async throws {
+        try await library.writer.write { db in
+            var source = Source(kind: .documents, name: "Documents")
+            try source.insert(db)
+            for (path, blob) in [("A/B/1.m4a", "t1"), ("A/B/2.m4a", "t2"), ("A/C/1.m4a", "t3"), ("Loose.m4a", "t4")] {
+                try SyncEntry(sourceID: source.id!, path: path, size: 1, modified: .now, blobID: blob).insert(db)
+            }
+        }
+        #expect(try await library.allFolders() == ["A", "A/B", "A/C"])
+    }
+
     @Test func whatTheUserTypesIsNeverSyntax() async throws {
         for text in ["", "\"", "AND", "* (", "pink -floyd", "title:time"] {
             _ = try await library.search(text)  // must not throw a malformed MATCH expression

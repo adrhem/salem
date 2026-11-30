@@ -22,7 +22,7 @@ struct FolderView: View {
             }
             Section {
                 ForEach(contents.folders, id: \.self) { name in
-                    FolderTile(path: "\(path)/\(name)", layout: .list)
+                    FolderTile(path: "\(path)/\(name)", layout: .list, inList: true)
                 }
             }
             TrackList(folder: path, entries: contents.tracks)

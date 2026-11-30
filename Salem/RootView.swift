@@ -18,7 +18,9 @@ struct RootView: View {
             }
         }
         .sheet(isPresented: $showsNowPlaying) {
-            NowPlayingView().tint(accent.color)
+            NowPlayingView()
+                .tint(accent.color)
+                .presentationDragIndicator(.visible)  // the grabber: swipe down to close
         }
         .tint(accent.color)
     }

@@ -266,7 +266,7 @@ Ordered by dependency. Every step ends with something verifiable and a proposed 
 - [x] Folder playlists, an albums view (D14), FTS5 search, thumbnails (D16).
 - [x] Library screens as a list (small cover on the left) or a grid (large covers), remembered per screen (D15). Tabs: Library (Playlists, Albums, Folders, and search), Sources (how to copy music in, until Phase 4), Settings. The mini player sits above the tab bar.
 - [x] Per-playlist settings screen (rules from D10, `includeSubfolders` included) and app-wide defaults (D15). Play says Resume when the playlist picks up where it was left.
-- [ ] Performance check with a synthetic 20,000-track database.
+- [x] Performance check with a synthetic 20,000-track database (`make bench`, `make run-synthetic`, `make device-synthetic`, which also writes a cover per album). On an iPhone, scrolling 1,578 albums as a grid of covers is smooth and search keeps up with typing; in release on a Mac, the worst search takes 29 ms and the album list 19 ms. In the Simulator, memory stays flat after the first pass through the grid: covers are released off screen.
 - Left from the Phase 2 review:
   - [x] Limit cover formats and pixel size at import; store a downsampled copy with the thumbnails (D16).
   - [x] `jump` with shuffle on a queue that hasn't started doesn't skip its first track.

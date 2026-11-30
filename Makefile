@@ -4,7 +4,7 @@
 SIM ?= iPhone 18 Pro
 FILTER ?=
 MUSIC ?=
-# Extra launch arguments for `make run`.
+# Extra launch arguments for `make run` and `make device`.
 ARGS ?=
 FIXTURES = Packages/SalemKit/Tests/SalemLibraryTests/Fixtures
 # UDID of the first physical device CoreDevice knows about (USB or Wi-Fi); `xcrun devicectl list devices` lists them.
@@ -16,7 +16,7 @@ DEVICE_APP = build/Build/Products/Debug-iphoneos/Salem.app
 BUNDLE_ID = /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier'
 
 .DEFAULT_GOAL := help
-.PHONY: help generate test bench build test-sim run run-synthetic sim-music fixtures device device-music hooks format lint check lsp clean
+.PHONY: help generate test bench build test-sim run run-synthetic sim-music fixtures device device-synthetic device-music hooks format lint check lsp clean
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-12s %s\n", $$1, $$2}'
@@ -80,7 +80,10 @@ device: generate ## Build, install and launch on a connected iPhone (DEVICE=<UDI
 # With the Xcode account, xcodebuild registers the device and creates the certificate and profile on first use.
 	$(XCODEBUILD_BASE) -destination 'platform=iOS,id=$(DEVICE)' -allowProvisioningUpdates -allowProvisioningDeviceRegistration build
 	xcrun devicectl device install app --device '$(DEVICE)' $(DEVICE_APP)
-	xcrun devicectl device process launch --device '$(DEVICE)' "$$($(BUNDLE_ID) $(DEVICE_APP)/Info.plist)"
+	xcrun devicectl device process launch --device '$(DEVICE)' "$$($(BUNDLE_ID) $(DEVICE_APP)/Info.plist)" $(ARGS)
+
+device-synthetic: ## Like device, on the made-up 20,000-track library (debug builds only)
+	$(MAKE) device ARGS=--synthetic-library
 
 device-music: ## Copy a folder into the app's Documents on the iPhone; needs `make device` first (MUSIC=<folder>)
 	@test -n "$(DEVICE)" || { echo 'No physical device found: connect and unlock the iPhone, or pass DEVICE=<UDID>.'; exit 1; }
