@@ -3,6 +3,8 @@
 
 SIM ?= iPhone 18 Pro
 FILTER ?=
+MUSIC ?=
+FIXTURES = Packages/SalemKit/Tests/SalemLibraryTests/Fixtures
 # UDID of the first physical device CoreDevice knows about (USB or Wi-Fi); `xcrun devicectl list devices` lists them.
 DEVICE ?= $(shell xcrun devicectl list devices --filter "Reality = 'physical'" --hide-default-columns --columns Identifier --hide-headers 2>/dev/null | awk 'NR == 1 {print $$1}')
 XCODEBUILD_BASE = xcodebuild -project Salem.xcodeproj -scheme Salem -derivedDataPath build
@@ -12,10 +14,10 @@ DEVICE_APP = build/Build/Products/Debug-iphoneos/Salem.app
 BUNDLE_ID = /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier'
 
 .DEFAULT_GOAL := help
-.PHONY: help generate test build test-sim run device hooks format lint check lsp clean
+.PHONY: help generate test build test-sim run sim-music fixtures device device-music hooks format lint check lsp clean
 
 help: ## List the targets
-	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-9s %s\n", $$1, $$2}'
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-12s %s\n", $$1, $$2}'
 
 generate: ## Regenerate Salem.xcodeproj from project.yml
 	xcodegen --quiet
@@ -36,12 +38,50 @@ run: build ## Build, then install and launch on the simulator
 	xcrun simctl install '$(SIM)' $(APP)
 	xcrun simctl launch '$(SIM)' "$$($(BUNDLE_ID) $(APP)/Info.plist)"
 
+sim-music: ## Copy a folder into the app's Documents on the simulator; needs `make run` first (MUSIC=<folder>)
+# A quoted ~ reaches make unexpanded, so expand a leading ~/ here. Strip a trailing slash: BSD cp would copy
+# the folder's contents instead of the folder.
+	@src="$(MUSIC)"; case "$$src" in "~/"*) src="$$HOME/$${src#??}" ;; esac; src="$${src%/}"; \
+	test -d "$$src" || { echo "Not a folder: '$$src'. Pass MUSIC=<folder>, e.g. MUSIC=\"\$$HOME/Music/Some Album\""; exit 1; }; \
+	docs="$$(xcrun simctl get_app_container '$(SIM)' "$$($(BUNDLE_ID) $(APP)/Info.plist)" data)/Documents" && \
+	cp -R "$$src" "$$docs/" && echo "Copied '$$src' into $$docs"
+
+fixtures: ## Regenerate the tiny FLAC test fixtures (needs `brew install ffmpeg flac`)
+# tagged.flac: 16-bit mono, 4,410 samples in 4,096-sample blocks, so two frames, the last one shorter. Tags cover
+# multiple values, UTF-8 and a lowercase key; the cover is a 2x2 PNG.
+# stereo24.flac: 24-bit stereo at 96 kHz (above MP4's 16-bit rate field), 5,760 samples in three frames.
+# tagged.m4a: ALAC with the usual iTunes atoms (track and disc as number/total) and a 2x2 PNG cover.
+	@tmp="$$(mktemp -d)"; trap 'rm -rf "$$tmp"' EXIT; set -e; mkdir -p '$(FIXTURES)'; \
+	ffmpeg -v error -f lavfi -i 'sine=frequency=440:sample_rate=44100' -t 0.1 -ac 1 -c:a pcm_s16le -bitexact "$$tmp/tone.wav"; \
+	ffmpeg -v error -f lavfi -i 'color=red:size=2x2' -frames:v 1 "$$tmp/cover.png"; \
+	flac -s -f --blocksize=4096 --padding=64 -o '$(FIXTURES)/tagged.flac' "$$tmp/tone.wav"; \
+	metaflac --set-tag='TITLE=Tíme ✓' --set-tag=ARTIST=One --set-tag=ARTIST=Two --set-tag=ALBUM=Fixtures \
+		--set-tag=TRACKNUMBER=4 --set-tag=DATE=1973-03-01 --set-tag='REPLAYGAIN_TRACK_GAIN=-7.20 dB' \
+		--set-tag=musicbrainz_albumid=f5093c06-23e3-404f-aeaa-40f72885ee3a \
+		--import-picture-from="3||Front|2x2x24|$$tmp/cover.png" '$(FIXTURES)/tagged.flac'; \
+	ffmpeg -v error -f lavfi -i 'sine=frequency=440:sample_rate=96000' -t 0.06 -ac 2 -c:a pcm_s24le -bitexact "$$tmp/hi.wav"; \
+	flac -s -f --blocksize=2048 --padding=0 -o '$(FIXTURES)/stereo24.flac' "$$tmp/hi.wav"; \
+	ffmpeg -v error -y -i "$$tmp/tone.wav" -i "$$tmp/cover.png" -map 0 -map 1 -c:a alac -c:v copy \
+		-disposition:v attached_pic -metadata 'title=Tíme ✓' -metadata artist=One -metadata album_artist=Various \
+		-metadata album=Fixtures -metadata track=4/10 -metadata disc=1/2 -metadata date=1973 -metadata genre=Rock \
+		-bitexact '$(FIXTURES)/tagged.m4a'; \
+	ls -l '$(FIXTURES)'
+
 device: generate ## Build, install and launch on a connected iPhone (DEVICE=<UDID>)
 	@test -n "$(DEVICE)" || { echo 'No physical device found: connect and unlock the iPhone, or pass DEVICE=<UDID>.'; exit 1; }
 # With the Xcode account, xcodebuild registers the device and creates the certificate and profile on first use.
 	$(XCODEBUILD_BASE) -destination 'platform=iOS,id=$(DEVICE)' -allowProvisioningUpdates -allowProvisioningDeviceRegistration build
 	xcrun devicectl device install app --device '$(DEVICE)' $(DEVICE_APP)
 	xcrun devicectl device process launch --device '$(DEVICE)' "$$($(BUNDLE_ID) $(DEVICE_APP)/Info.plist)"
+
+device-music: ## Copy a folder into the app's Documents on the iPhone; needs `make device` first (MUSIC=<folder>)
+	@test -n "$(DEVICE)" || { echo 'No physical device found: connect and unlock the iPhone, or pass DEVICE=<UDID>.'; exit 1; }
+# Same MUSIC handling as sim-music. devicectl skips files already there unchanged, so a repeat copy is cheap.
+	@src="$(MUSIC)"; case "$$src" in "~/"*) src="$$HOME/$${src#??}" ;; esac; src="$${src%/}"; \
+	test -d "$$src" || { echo "Not a folder: '$$src'. Pass MUSIC=<folder>, e.g. MUSIC=\"\$$HOME/Music/Some Album\""; exit 1; }; \
+	xcrun devicectl device copy to --device '$(DEVICE)' --domain-type appDataContainer \
+		--domain-identifier "$$($(BUNDLE_ID) $(DEVICE_APP)/Info.plist)" \
+		--source "$$src" --destination "Documents/$$(basename "$$src")"
 
 hooks: ## Use the repo's git hooks (.githooks: lint + test before every push)
 	git config core.hooksPath .githooks

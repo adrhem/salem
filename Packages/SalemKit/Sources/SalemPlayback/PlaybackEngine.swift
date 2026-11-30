@@ -1,0 +1,134 @@
+import AVFoundation
+
+/// What an engine reports to its owner.
+public enum PlaybackEvent: Equatable, Sendable {
+    /// The current track ended and the upcoming one is now current.
+    case advanced
+    /// The current track ended with nothing queued after it. The engine is empty until the next `load`.
+    case ended
+    /// Playing or paused changed, by us or by the system (an interruption, headphones unplugged).
+    case playingChanged
+    /// The position inside the current track jumped: a seek, or the start position of a `load` reached.
+    case timeJumped
+}
+
+/// The player behind `PlaybackController` (plan D2): it holds only the current track and the upcoming one, and the
+/// real queue lives in `QueueState`. A protocol so the controller can be tested with a fake.
+///
+/// The engine *asks* for the upcoming track (`upcoming`) instead of being told: after `load`, after each advance and on
+/// `refreshUpcoming()`. So it never queues a URL computed from a state that an advance already made stale.
+@MainActor
+public protocol PlaybackEngine: AnyObject {
+    var onEvent: ((PlaybackEvent) -> Void)? { get set }
+    /// The track to queue after the current one, or nil for none.
+    var upcoming: (() -> URL?)? { get set }
+    /// True while playing or trying to (buffering); false when paused.
+    var isPlaying: Bool { get }
+    /// Seconds into the current track.
+    var elapsed: TimeInterval { get }
+    /// Replaces everything with `url`, positioned at `time`, then queues `upcoming`. Playing or paused stays as it was.
+    func load(_ url: URL, at time: TimeInterval)
+    /// Asks `upcoming` again and replaces the queued track, e.g. after shuffle or repeat changed.
+    func refreshUpcoming()
+    func play()
+    func pause()
+    func seek(to time: TimeInterval)
+}
+
+/// `PlaybackEngine` on AVQueuePlayer, with exact seeks: FLAC is stored as FLAC-in-MP4, so they're sample-exact (D2).
+@MainActor
+public final class AVQueuePlayerEngine: PlaybackEngine {
+    public var onEvent: ((PlaybackEvent) -> Void)?
+    public var upcoming: (() -> URL?)?
+
+    let player = AVQueuePlayer()
+    private var current: AVPlayerItem?
+    private var next: AVPlayerItem?
+    private var observations: [NSKeyValueObservation] = []
+    private var timeJumps: (any NSObjectProtocol)?
+
+    public init() {
+        // KVO may call back on any thread: hop to the main actor. Each handler re-reads the player's state instead of
+        // trusting the change it was told about, so a late or repeated callback is harmless.
+        observations = [
+            player.observe(\.currentItem) { [weak self] _, _ in
+                Task { @MainActor in self?.syncCurrentItem() }
+            },
+            player.observe(\.rate) { [weak self] _, _ in
+                Task { @MainActor in self?.onEvent?(.playingChanged) }
+            },
+        ]
+        timeJumps = NotificationCenter.default.addObserver(
+            forName: AVPlayerItem.timeJumpedNotification, object: nil, queue: nil
+        ) { [weak self] note in
+            let item = note.object.map { ObjectIdentifier($0 as AnyObject) }
+            Task { @MainActor in
+                guard let self, let current = self.current, item == ObjectIdentifier(current) else { return }
+                self.onEvent?(.timeJumped)
+            }
+        }
+    }
+
+    isolated deinit {
+        timeJumps.map(NotificationCenter.default.removeObserver)
+    }
+
+    public var isPlaying: Bool { player.rate != 0 }
+
+    public var elapsed: TimeInterval {
+        let seconds = player.currentTime().seconds
+        return seconds.isFinite ? seconds : 0
+    }
+
+    public func load(_ url: URL, at time: TimeInterval) {
+        player.removeAllItems()
+        let item = AVPlayerItem(url: url)
+        player.insert(item, after: nil)
+        current = item
+        next = nil
+        if time > 0 { seek(to: time) }
+        queueUpcoming()
+    }
+
+    public func refreshUpcoming() {
+        // An advance not yet handled would make `next` the playing item: handle it first (it queues afresh).
+        if syncCurrentItem() { return }
+        if let next { player.remove(next) }
+        next = nil
+        queueUpcoming()
+    }
+
+    public func play() { player.play() }
+
+    public func pause() { player.pause() }
+
+    public func seek(to time: TimeInterval) {
+        player.seek(
+            to: CMTime(seconds: time, preferredTimescale: 1_000_000), toleranceBefore: .zero, toleranceAfter: .zero)
+    }
+
+    private func queueUpcoming() {
+        guard let current, let url = upcoming?() else { return }
+        let item = AVPlayerItem(url: url)
+        player.insert(item, after: current)
+        next = item
+    }
+
+    /// The current track comes from `currentItem` (D2: counting end-of-item notifications drifted in the spike).
+    /// Returns whether it changed.
+    @discardableResult
+    private func syncCurrentItem() -> Bool {
+        let item = player.currentItem
+        guard item !== current else { return false }
+        let advanced = item != nil && item === next
+        current = item
+        next = nil
+        if advanced {
+            onEvent?(.advanced)
+            queueUpcoming()
+        } else if item == nil {
+            onEvent?(.ended)
+        }
+        return true
+    }
+}

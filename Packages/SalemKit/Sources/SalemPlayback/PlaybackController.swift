@@ -1,0 +1,229 @@
+import Foundation
+import OSLog
+import Observation
+import SalemCore
+import SalemLibrary
+
+/// Plays one playlist's queue (`QueueState`, plan D10) through a `PlaybackEngine`. The UI and the system controls go
+/// through it.
+///
+/// Each playlist keeps its own queue in the database: saved on every track change, every 5 seconds while playing and
+/// whenever the app calls `save()` (going to the background, an interruption). Coming back to a playlist follows its
+/// `onReturn` rule, and `restore()` brings back the last one played, paused at the same second.
+///
+/// It keeps the state after the current track (`upcoming`), computed once, so the track the engine queued is exactly
+/// the one the queue moves to: at the end of a shuffled cycle, computing it twice would shuffle twice.
+@MainActor @Observable
+public final class PlaybackController {
+    /// The playlist being played; nil until something is played or restored.
+    public private(set) var playlist: Playlist?
+    /// Nil until something is played.
+    public private(set) var queue: QueueState?
+    public private(set) var isPlaying = false
+
+    /// Called after anything the system's Now Playing shows changed: the track, playing or paused, a seek.
+    @ObservationIgnored public var onChange: (() -> Void)?
+
+    @ObservationIgnored private var upcoming: QueueState?
+    /// False from a load until the engine played or jumped: until then its `elapsed` may not be the loaded second yet,
+    /// and saving it would overwrite the saved one with 0.
+    @ObservationIgnored private var positionIsLive = false
+    @ObservationIgnored private let engine: any PlaybackEngine
+    @ObservationIgnored private let database: LibraryDatabase
+    @ObservationIgnored private let trackURL: (TrackID) -> URL?
+    @ObservationIgnored private var rng: any RandomNumberGenerator
+    @ObservationIgnored private let log = Logger(
+        subsystem: Bundle.main.bundleIdentifier ?? "Salem", category: "playback")
+
+    /// `trackURL` finds a track's file; nil if it's gone from the library.
+    public init(
+        engine: any PlaybackEngine, database: LibraryDatabase, trackURL: @escaping (TrackID) -> URL?,
+        rng: any RandomNumberGenerator = SystemRandomNumberGenerator()
+    ) {
+        self.engine = engine
+        self.database = database
+        self.trackURL = trackURL
+        self.rng = rng
+        engine.upcoming = { [unowned self] in upcoming?.current.flatMap(trackURL) }
+        engine.onEvent = { [unowned self] in handle($0) }
+        Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(5))
+                guard let self else { return }  // strong only until the next sleep, so the controller can go away
+                if isPlaying { save() }
+            }
+        }
+    }
+
+    public var rules: PlaybackRules { playlist?.rules ?? PlaybackRules() }
+
+    /// Seconds into the current track. Not observed: a view that shows it refreshes on a timer.
+    public var elapsed: TimeInterval { engine.elapsed }
+
+    /// Plays the playlist of `source`, whose tracks are now `trackIDs` (natural order): from `track` if given, else
+    /// where its `onReturn` rule says (where it was left, by default; from the top the first time).
+    public func play(_ trackIDs: [TrackID], in source: PlaylistSource, startingAt track: TrackID? = nil) {
+        save()
+        guard let playlist = attempt({ try database.playlist(for: source) }), let id = playlist.id else { return }
+        let rules = playlist.rules
+        var state: QueueState
+        if id == self.playlist?.id, let queue {
+            guard track != nil else { return play() }  // already the current playlist
+            state = queue.reconcile(with: trackIDs, rules: rules, using: &rng)
+        } else if let saved = attempt({ try database.savedQueue(of: id) }) ?? nil {
+            // The folder may have changed since: reconcile first (D10).
+            state = saved.reconcile(with: trackIDs, rules: rules, using: &rng).reenter(rules: rules, using: &rng)
+        } else {
+            state = QueueState(trackIDs: trackIDs, rules: rules, using: &rng)
+        }
+        if let track, let jumped = state.jump(to: track, rules: rules) {
+            state = jumped
+        }
+        load(state, in: playlist, playing: true)
+    }
+
+    /// The last playlist played, paused where it was left. Call once, at launch.
+    public func restore() {
+        guard let (playlist, queue) = attempt({ try database.lastPlayed() }) ?? nil else { return }
+        load(queue, in: playlist, playing: false)
+    }
+
+    /// Saves the second inside the current track. The rest of the queue is saved whenever it changes, so this is a
+    /// one-number update, cheap enough for every 5 seconds even with a 10,000-track queue.
+    public func save() {
+        guard positionIsLive, let id = playlist?.id else { return }
+        attempt { try database.saveElapsed(engine.elapsed, of: id, at: .now) }
+    }
+
+    /// Plays `track` from the current queue now (D10 `jump`: with shuffle, nothing unplayed is skipped).
+    public func jump(to track: TrackID) {
+        guard let state = queue?.jump(to: track, rules: rules) else { return }
+        load(state, playing: true)
+    }
+
+    public func play() {
+        engine.play()
+    }
+
+    public func pause() {
+        engine.pause()
+    }
+
+    public func togglePlayPause() {
+        engine.isPlaying ? engine.pause() : engine.play()
+    }
+
+    /// Next track. Repeat one doesn't hold a manual skip: it moves on as repeat all would, and stays on. At the end of
+    /// the queue with repeat off it stops, as when the last track ends.
+    public func next() {
+        guard let queue else { return }
+        let state = rules.repeatMode == .one ? queue.next(rules: rules.repeat(.all), using: &rng) : upcoming
+        guard let state else { return stop() }
+        load(state, playing: engine.isPlaying)
+    }
+
+    /// Restarts the current track after its first 3 seconds (or at the top of the queue); before that, goes back one.
+    public func previous() {
+        guard let queue else { return }
+        if engine.elapsed > 3 || queue.position == 0 {
+            engine.seek(to: 0)
+        } else {
+            load(queue.previous(), playing: engine.isPlaying)
+        }
+    }
+
+    public func seek(to time: TimeInterval) {
+        engine.seek(to: time)
+    }
+
+    public func setShuffle(_ on: Bool) {
+        guard var playlist, on != playlist.rules.shuffle else { return }
+        playlist.rules.shuffle = on
+        queue = queue?.setShuffle(on, using: &rng)
+        update(playlist)
+    }
+
+    public func setRepeat(_ mode: RepeatMode) {
+        guard var playlist else { return }
+        playlist.rules.repeatMode = mode
+        update(playlist)
+    }
+
+    // MARK: Internals
+
+    // ponytail: a track whose file left the library (rescan) can't load: playback stays where it was, or ends early
+    // when it's the upcoming one. Upgrade path: reconcile the queue with the library after each scan.
+    /// Plays `state`, of `playlist` when it's another one. Changes nothing if its track can't be loaded, so the
+    /// queue of one playlist is never saved under another.
+    private func load(_ state: QueueState, in playlist: Playlist? = nil, playing: Bool) {
+        guard let track = state.current, let url = trackURL(track) else { return }
+        if let playlist { self.playlist = playlist }
+        queue = state
+        upcoming = state.next(rules: rules, using: &rng)
+        positionIsLive = false
+        engine.load(url, at: state.elapsed)
+        playing ? engine.play() : engine.pause()
+        if let id = playlist?.id { persist(state, of: id) }
+        onChange?()
+    }
+
+    /// New rules: saved, and the upcoming track recomputed with them.
+    private func update(_ playlist: Playlist) {
+        self.playlist = playlist
+        attempt { try database.update(playlist) }
+        if var queue, let id = playlist.id {  // shuffle may have changed the order
+            if positionIsLive { queue.elapsed = engine.elapsed }
+            persist(queue, of: id)
+        }
+        upcoming = queue?.next(rules: rules, using: &rng)
+        engine.refreshUpcoming()
+    }
+
+    private func persist(_ queue: QueueState, of playlistID: Int64) {
+        attempt { try database.save(queue, of: playlistID, at: .now) }
+    }
+
+    /// Runs a database call; a failure is logged, and playback goes on without that save or read.
+    @discardableResult
+    private func attempt<T>(_ body: () throws -> T) -> T? {
+        do {
+            return try body()
+        } catch {
+            log.error("Database: \(error)")
+            return nil
+        }
+    }
+
+    /// End of the queue: back to the start of a new cycle (reshuffled, not starting with the track just played), paused.
+    private func stop() {
+        guard let state = queue?.next(rules: rules.repeat(.all), using: &rng) else { return }
+        engine.pause()
+        load(state, playing: false)
+    }
+
+    private func handle(_ event: PlaybackEvent) {
+        switch event {
+        case .advanced:
+            queue = upcoming
+            upcoming = queue?.next(rules: rules, using: &rng)
+            positionIsLive = true
+            if let queue, let id = playlist?.id { persist(queue, of: id) }
+        case .ended:
+            return stop()
+        case .playingChanged:
+            isPlaying = engine.isPlaying
+            positionIsLive = positionIsLive || isPlaying
+        case .timeJumped:
+            positionIsLive = true
+        }
+        onChange?()
+    }
+}
+
+extension PlaybackRules {
+    fileprivate func `repeat`(_ mode: RepeatMode) -> PlaybackRules {
+        var rules = self
+        rules.repeatMode = mode
+        return rules
+    }
+}

@@ -1,6 +1,6 @@
 # Salem: plan and decisions
 
-Status: **Phases 0 (scaffolding) and 1 (engine spike + queue logic) done, Phase 2 next.** The short version of each decision lives in the Decision log in [AGENTS.md](../AGENTS.md); this file keeps the reasoning.
+Status: **Phases 0 (scaffolding), 1 (engine spike + queue logic) and 2 (local playback) done, Phase 3 next.** The short version of each decision lives in the Decision log in [AGENTS.md](../AGENTS.md); this file keeps the reasoning.
 
 Reference toolchain: Xcode 27.2, Swift 6.4, iOS 27.2.
 
@@ -50,18 +50,18 @@ Field reports on AVFoundation + FLAC are mixed: local FLAC playback has worked s
 - **How it was measured.** Seek: a 61 min file whose samples encode their own position, read back with an `MTAudioProcessingTap` right after each seek and compared with the time the player reports. The simulator gave the same picture (native FLAC off by whole FLAC frames, up to ~20 s; ALAC and FLAC-in-MP4 exact). Gapless: by ear, with a 440 Hz tone split mid-cycle at 44.1, 96 and 192 kHz. Stability: a log with a heartbeat every minute and every stall, error, interruption and route-change notification.
 - **Why (our reading).** A native FLAC file has no index of its frames, so AVFoundation's demuxer has to estimate where to land. MP4 carries a sample table (`stts`, `stsz`, `stco`) with the duration and position of every frame, so seeking and the end of the track are exact.
 - **Decision: keep AVQueuePlayer and store FLAC as FLAC-in-MP4.** FLAC files are remuxed into MP4 when they enter the library. This keeps what made AVQueuePlayer the choice (system-handled interruptions, route changes and AirPlay, no dependencies). SFBAudioEngine stays the fallback if a later format or feature needs it.
-- **The remux is lossless by construction.** The compressed FLAC frames are copied byte for byte; only the container changes. Decoded audio is bit-identical (checked with MD5 of the decoded samples), and the size stays about the same. Every remuxed file is verified by decoding it and comparing with the MD5 of the audio that FLAC stores in `STREAMINFO` (or with a decode of the original when the encoder left that MD5 empty); a mismatch keeps the file out of the library.
+- **The remux is lossless by construction.** The compressed FLAC frames are copied byte for byte; only the container changes. Decoded audio is bit-identical (checked with MD5 of the decoded samples), and the size stays about the same. Every remuxed file is verified by decoding it and comparing with the MD5 of the audio that FLAC stores in `STREAMINFO` (or with a decode of the original when the encoder left that MD5 empty, or for sample widths other than 16 and 24 bits); a mismatch keeps the file out of the library. AVFoundation decodes a native FLAC file with its last frame padded to full size, the same flaw behind the gapless failure, so that comparison only covers as many samples as the remuxed file has.
 - **Our own muxer, in Swift.** `AVAssetWriter` can't write FLAC in passthrough (error −12735). `AVAssetExportSession` with the passthrough preset writes the file but declares the last, shorter frame at full size (4,608 samples), which breaks the exact length and with it gapless. ffmpeg gets it right and is the reference while testing (dev only, never in the app). The muxer walks the FLAC frames, so the FLAC parser (D3) reads frame headers too, not only metadata. Output follows the FLAC-in-ISO-BMFF spec: `fLaC` sample entry with a `dfLa` box, plus a sample table whose last entry has the real length.
 - **Lesson for `PlaybackEngine`:** take the current track from `AVQueuePlayer.currentItem` (KVO), never by counting end-of-item notifications. The spike counted them and sometimes advanced twice for one track change, so its label drifted while the audio was correct.
 - The spike code is kept under the git tag `spike/d2-avqueueplayer`.
 
-Either way, the engine sits behind a small `PlaybackEngine` protocol (load current + next, play, pause, seek, events). We need that protocol anyway to test the playback controller with a fake. `AVQueuePlayer` only ever holds two items, the current and the next one. The real queue lives in our pure logic (D10), not in the player.
+Either way, the engine sits behind a small `PlaybackEngine` protocol (load current + next, play, pause, seek, events). The engine asks the controller for the next track instead of being told it, after a load and after every advance, so it never queues a track computed before an advance it hadn't reported yet. We need that protocol anyway to test the playback controller with a fake. `AVQueuePlayer` only ever holds two items, the current and the next one. The real queue lives in our pure logic (D10), not in the player.
 
 ### D3. Tags and artwork: AVFoundation for M4A, our own parser for FLAC ✅
 
 - **M4A:** `AVURLAsset.load(.metadata)` reads iTunes atoms, including freeform `----:com.apple.iTunes:*` atoms (ReplayGain).
 - **FLAC:** a pure-Swift metadata reader of about 150 lines. The format is simple and well documented: the `fLaC` marker, then metadata blocks. `STREAMINFO` (type 0) holds the duration and sample rate, `VORBIS_COMMENT` (type 4) holds UTF-8 `KEY=value` pairs, and `PICTURE` (type 6) holds the cover. It reads every key (ReplayGain, MusicBrainz IDs) deterministically, and it's tested with tiny fixtures.
-- FLAC files are stored remuxed into MP4 (D2), so the parser reads the FLAC before the remux. The muxer can also copy the `VORBIS_COMMENT` and `PICTURE` blocks into the MP4's `dfLa` box, so a rescan doesn't need the original; to confirm against the FLAC-in-ISO-BMFF spec in Phase 2.
+- FLAC files are stored remuxed into MP4 (D2), so the parser reads the FLAC before the remux. The MP4's `dfLa` box holds `STREAMINFO` only, as ffmpeg writes it. The spec asks to keep all the native metadata, but Apple's FLAC decoder refuses a `dfLa` box over 256 bytes (measured in Phase 2: 256 decodes, 257 fails), which any picture and most real tag sets exceed. So tags live only in the database and covers only in the artwork cache; a rescan needs the original file.
 - Rejected: TagLib (C++, LGPL/MPL), which is too much weight and license overhead for one small file.
 - Artwork is extracted once at scan time, deduplicated by hash, and stored as files rather than database blobs. Thumbnails come from ImageIO (`CGImageSourceCreateThumbnailAtIndex`), which lists with thousands of rows need.
 
@@ -75,9 +75,11 @@ Either way, the engine sits behind a small `PlaybackEngine` protocol (load curre
 Draft schema:
 - `source`: a configured server.
 - `blob`: one row per unique file content: SHA-256, size, local file name. This is the track identity (D8 dedup).
-- `track`: tags read from a blob: title, artist, album artist, album, disc, track number, year, duration, ReplayGain, artwork. One per blob.
+- `track`: tags read from a blob: title, artist, album artist, album, disc, track number, year, duration, every tag as JSON (ReplayGain, MusicBrainz IDs), and the cover's file name in the artwork store (covers are files named by their SHA-256, shared by an album's tracks). One per blob.
 - `sync_entry`: one row per remote path `(source, relative path)` with its remote size, mtime, ETag and the blob it points to. Many paths can point to one blob.
-- `artwork`, `track_fts` (FTS5), `playlist` + `playlist_rules` + `playlist_state` (D10).
+- `playlist`: one per source (folder or album), created the first time it's played, with its rules as JSON (D10).
+- `playlist_state`: one per playlist, its queue as JSON (order, position, second) and when it was last played; the latest is what launch restores.
+- `track_fts` (FTS5).
 
 Albums are derived with `GROUP BY` or a view. Because tracks are per blob, a song present in several synced folders shows up once in albums and search.
 
@@ -131,7 +133,7 @@ iOS only lets downloads continue while the app is suspended or terminated when t
 6. **Data-loss guard:** local files are deleted only after a complete, error-free remote listing. A partial listing never deletes anything.
 7. **Errors:** per-file retries with exponential backoff (3 attempts). An auth error stops the sync and asks for credentials. No network pauses it until `NWPathMonitor` reports a connection. A failed file is marked and the sync moves on. "Wi-Fi only" is on by default.
 8. **Background:** a background `URLSession` (D7). A nightly `BGProcessingTask` while charging can come later.
-9. **Storage:** excluded from iCloud backup (`isExcludedFromBackup`), with free space checked before planning. Files keep the default *complete until first user authentication* protection, so CarPlay and the locked screen can read music and the database.
+9. **Storage:** excluded from iCloud backup (`isExcludedFromBackup`), and so is Documents, where music is copied in by hand: music would eat the user's iCloud quota; with free space checked before planning. Files keep the default *complete until first user authentication* protection, so CarPlay and the locked screen can read music and the database.
 10. **Incremental scan:** only new blobs get their tags read.
 11. **Credentials:** stored in the Keychain (`kSecClassInternetPassword`, accessible after first unlock) behind a thin wrapper over `Security.framework`.
 
@@ -185,11 +187,11 @@ Rules:
 - **Turning shuffle on:** Fisher–Yates over all indices, with the current track moved to position 0 so the music doesn't jump.
 - **End of a cycle with shuffle + repeat all:** a **new** random order, never a return to index 0 of the old one. If its first track is the one that just played, swap it with a random position in `1..<n`. With `n == 1` a repeat is unavoidable.
 - **End of a cycle without shuffle, with repeat all:** back to the start. Here that's correct.
-- **Repeat one:** the same track when it ends. (Whether a manual skip with repeat one moves on is a Phase 2 controller decision.) **Repeat off:** stop at the end.
+- **Repeat one:** the same track when it ends. A manual skip moves on, as repeat all would, and repeat one stays on. **Repeat off:** stop at the end, paused at the start of a new cycle (reshuffled with shuffle on), so play starts the playlist over. A skip on the last track does the same.
 - **Jumping to a track** (tapping it): without shuffle, playback moves there. With shuffle, the track is moved to right after the current one and plays, so the cycle stays a full permutation and no unplayed track is skipped.
 - **`lastPlayed`** is the last track handed to playback. It equals the current track except after a sync removed it, which is why it's stored.
 - **Coming back to a playlist** follows `onReturn`. `.resume` keeps its order and position. `.newCycle` reshuffles, and the new cycle never starts with that playlist's `lastPlayed`.
-- **Persistence:** saved on every track change. The elapsed time is saved every ~5 s, on going to the background and on interruptions. On launch, including a CarPlay-only launch, the state is restored paused at the exact second.
+- **Persistence:** saved on every track change. The elapsed time is saved every ~5 s, on going to the background and when the audio session is interrupted. On launch, including a CarPlay-only launch, the last playlist played is restored paused at the exact second. Coming back to a playlist reconciles its saved queue with its current tracks before applying `onReturn`.
 - **Reconcile after a sync:** removed tracks leave `order`, with `position` adjusted. New tracks join in natural order, or at random positions in the not-yet-played part when shuffle is on.
 - **Tests:** an injected seeded RNG. The standard library has none, so we add a ~10-line SplitMix64. Property tests run 1,000 consecutive cycles and check that each is a full permutation whose first track differs from the previous cycle's last.
 
@@ -236,17 +238,18 @@ Ordered by dependency. Every step ends with something verifiable and a proposed 
 - **Verify:** spike results written into D2; `swift test` green.
 
 ### Phase 2: Local playback (MVP part 1)
-- [ ] Getting music in before sync exists: `UIFileSharingEnabled` + `LSSupportsOpeningDocumentsInPlace`, so you copy folders with Finder or the Files app, or drag them into the Simulator.
-- [ ] `SalemLibrary`: GRDB schema and migrations, FLAC metadata parser + fixtures, M4A via AVFoundation, artwork cache, scanner.
-- [ ] FLAC → MP4 muxer (D2): walk the FLAC frames, write `ftyp` + `moov` (`fLaC`/`dfLa`, exact sample table) + `mdat`; verify against `STREAMINFO`'s MD5. Tests with tiny generated fixtures, including a last frame shorter than the rest. Imported FLAC files are remuxed by the scanner.
-- [ ] `SalemPlayback`: `AVAudioSession(.playback)`, `PlaybackEngine` (AVQueuePlayer, or the fallback per the spike), `MPNowPlayingInfoCenter`, `MPRemoteCommandCenter`, persistence and restore from the `AppDelegate`.
-- [ ] Minimal UI: folders → tracks → Now Playing.
+- [x] Getting music in before sync exists: `UIFileSharingEnabled` + `LSSupportsOpeningDocumentsInPlace`, so you copy folders with Finder or the Files app; on the Simulator, `make sim-music MUSIC=<folder>`.
+- [x] `SalemLibrary`: GRDB schema and migrations, FLAC metadata parser + fixtures, M4A via AVFoundation, artwork cache, scanner. The scanner mirrors Documents: a file deleted there leaves the library. M4A files are cloned into the blob store (APFS clones share disk blocks); FLAC files take twice their size while the original stays in Documents.
+- [x] FLAC → MP4 muxer (D2): walk the FLAC frames, write `ftyp` + `moov` (`fLaC`/`dfLa`, exact sample table) + `mdat`; verify against `STREAMINFO`'s MD5. Tests with tiny generated fixtures, including a last frame shorter than the rest. Imported FLAC files are remuxed by the scanner.
+- [x] `SalemPlayback`: `AVAudioSession(.playback)`, `PlaybackEngine` (AVQueuePlayer, or the fallback per the spike), `MPNowPlayingInfoCenter`, `MPRemoteCommandCenter`, persistence and restore from the `AppDelegate`. Each folder played becomes a playlist with its own rules and saved queue (D10).
+- [x] Minimal UI: folders → tracks → Now Playing, with a mini player and pull to refresh (rescans Documents). Tapping a track plays its whole folder (subfolders included) from that track.
 - **Verify:** plays in the background and responds to the lock screen and Control Center (on a device). Force-quit and relaunch: same track, same second. A remuxed FLAC seeks exactly and plays gapless (D2 method).
 
 ### Phase 3: Library and playlists
 - [ ] Folder playlists, an albums view, FTS5 search, thumbnails.
 - [ ] Per-playlist settings screen (rules from D10) and app-wide defaults.
 - [ ] Performance check with a synthetic 20,000-track database.
+- [ ] Left from the Phase 2 review: limit cover formats and pixel size at import (store a downsampled copy, with the thumbnails); remember files that failed so they aren't decoded again on every activation; `jump` with shuffle on a queue that hasn't started must not skip its first track; a faster CRC-16 and two or three imports in parallel; delete vanished paths in chunks (SQLite's variable limit); native FLAC with neither length nor MD5 (verify against an AudioToolbox decode).
 - **Verify:** smooth scrolling and instant search with 20,000 tracks; changing a playlist's `onReturn` changes what happens when you come back to it.
 
 ### Phase 4: WebDAV sync (MVP part 2)
@@ -283,6 +286,7 @@ Ideas worth keeping, not commitments. Each one starts with a proposal (options, 
   - **MP3:** AVFoundation plays it and reads ID3 tags, but VBR files (e.g. LAME V0) may seek approximately, and gapless depends on the encoder delay and padding being read. A mini-spike with the D2 tools (seek tap, split tones) decides. If seeking fails, remuxing into MP4 (as D2 does for FLAC) is the first thing to try.
   - **WAV/AIFF:** they play natively and seek exactly, but take about twice FLAC's space, and WAV tags are poorly standardized. Option: encode them losslessly to ALAC at sync time. Unlike a remux, this is a re-encode: CPU per file, verified by comparing the decoded audio. The server file's SHA-256 stays the identity.
   - Out of scope: Ogg Vorbis, which iOS doesn't play natively.
+- **Import and remove originals ("inbox" mode).** Files copied into Documents are imported, verified and then deleted, so a local FLAC isn't stored twice; tracks stay in the library until removed in the app. Needs a way to delete tracks in the app and a setting to choose between mirror and inbox. Synced files already keep only the stored copy (D8).
 - **Free space by evicting playlists.** When a new playlist (folder, album, artist, custom) doesn't fit, offer to remove the local copies of the playlists played least recently. The user confirms, and a playlist can be pinned so it's never offered. A blob is freed only when no kept playlist references it (D8 reference counting). An evicted playlist stays in the library as "not downloaded" and downloads again on demand. The server copy is never touched. Needs a per-playlist last-played date from an injected clock.
 - **Listen without downloading.** Stream from WebDAV first, then SMB once its backend exists (Phase 9). Spike first. The D2 remux needs the whole file, so a remote native FLAC would take the inaccurate seek path that D2 measured. Options to compare: progressive download into a cache with the remux at the end, accepting approximate seeks while streaming; serving MP4 from the server; an `AVAssetResourceLoaderDelegate` serving byte ranges (also the way to stream over SMB, which AVFoundation can't open). The cache shares its size limit with playlist eviction.
 

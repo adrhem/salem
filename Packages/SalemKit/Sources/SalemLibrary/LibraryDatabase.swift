@@ -1,0 +1,211 @@
+import Foundation
+import GRDB
+
+// SalemLibrary: GRDB database, scanner, tag readers (FLAC parser), artwork cache.
+
+/// The library database (plan D4): which files are stored locally, where they came from, and their tags.
+///
+/// Every read and write goes through `writer`: a `DatabasePool` on disk in the app, an in-memory
+/// `DatabaseQueue` in tests. GRDB turns on SQLite foreign keys, so the references below are enforced.
+public struct LibraryDatabase: Sendable {
+    public let writer: any DatabaseWriter
+
+    /// Wraps `writer` and brings its schema up to date.
+    public init(_ writer: any DatabaseWriter) throws {
+        self.writer = writer
+        try Self.migrator.migrate(writer)
+    }
+
+    /// The database file at `url`, created with its folder if missing. A `DatabasePool` (WAL mode): reads don't
+    /// wait for writes, so the UI keeps reading while a scan writes.
+    public static func open(at url: URL) throws -> LibraryDatabase {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        return try LibraryDatabase(DatabasePool(path: url.path))
+    }
+
+    /// An empty database in memory, for tests and previews.
+    public static func inMemory() throws -> LibraryDatabase {
+        try LibraryDatabase(DatabaseQueue())
+    }
+
+    static var migrator: DatabaseMigrator {
+        var migrator = DatabaseMigrator()
+        #if DEBUG
+            // ponytail: until the first release, "v1" is edited in place and a changed schema wipes the database
+            // (it is rebuilt by scanning). From the first release on, delete this line and only append migrations.
+            migrator.eraseDatabaseOnSchemaChange = true
+        #endif
+        migrator.registerMigration("v1") { db in
+            try db.create(table: "source") { t in
+                t.autoIncrementedPrimaryKey("id")
+                t.column("kind", .text).notNull()
+                t.column("name", .text).notNull()
+            }
+            try db.create(table: "blob") { t in
+                t.primaryKey("id", .text)
+                t.column("size", .integer).notNull()
+                t.column("fileExtension", .text).notNull()
+            }
+            try db.create(table: "track") { t in
+                t.primaryKey("blobID", .text).references("blob", onDelete: .cascade)
+                t.column("title", .text)
+                t.column("artist", .text)
+                t.column("albumArtist", .text)
+                t.column("album", .text)
+                t.column("discNumber", .integer)
+                t.column("trackNumber", .integer)
+                t.column("year", .integer)
+                t.column("duration", .double).notNull()
+                t.column("tags", .jsonText).notNull()
+                t.column("artworkFile", .text)
+            }
+            try db.create(table: "syncEntry") { t in
+                t.column("sourceID", .integer).notNull().references("source", onDelete: .cascade)
+                t.column("path", .text).notNull()
+                t.column("size", .integer).notNull()
+                t.column("modified", .double).notNull()
+                t.column("etag", .text)
+                // No ON DELETE: a blob that a path still points to can't be deleted (D8 reference counting).
+                t.column("blobID", .text).notNull().indexed().references("blob")
+                t.primaryKey(["sourceID", "path"])
+            }
+            // A file being imported right now. A row left at launch means that file stopped the app (a crash
+            // while parsing, remuxing or decoding it): the scanner skips it until it changes, so one bad file
+            // can't stop the app on every launch.
+            try db.create(table: "importAttempt") { t in
+                t.column("sourceID", .integer).notNull().references("source", onDelete: .cascade)
+                t.column("path", .text).notNull()
+                t.column("size", .integer).notNull()
+                t.column("modified", .double).notNull()
+                t.primaryKey(["sourceID", "path"])
+            }
+            // Plan D10. A playlist exists once it has been played: its rules, then its queue (order, position).
+            try db.create(table: "playlist") { t in
+                t.autoIncrementedPrimaryKey("id")
+                t.column("source", .jsonText).notNull().unique()
+                t.column("rules", .jsonText).notNull()
+            }
+            try db.create(table: "playlistState") { t in
+                t.primaryKey("playlistID", .integer).references("playlist", onDelete: .cascade)
+                t.column("queue", .jsonText).notNull()
+                t.column("playedAt", .double).notNull().indexed()
+            }
+        }
+        return migrator
+    }
+}
+
+/// Where files come from: the app's Documents folder (copied in by hand, before sync) or a server (Phase 4).
+public struct Source: Codable, Identifiable, Equatable, Sendable, FetchableRecord, MutablePersistableRecord {
+    public enum Kind: String, Codable, Sendable {
+        case documents, webdav
+    }
+
+    /// Nil until inserted; SQLite assigns it.
+    public var id: Int64?
+    public var kind: Kind
+    public var name: String
+
+    public init(id: Int64? = nil, kind: Kind, name: String) {
+        self.id = id
+        self.kind = kind
+        self.name = name
+    }
+
+    public mutating func didInsert(_ inserted: InsertionSuccess) {
+        id = inserted.rowID
+    }
+}
+
+/// One unique file content, stored once as `blobs/<id>.<fileExtension>` (plan D8).
+public struct Blob: Codable, Identifiable, Equatable, Sendable, FetchableRecord, PersistableRecord {
+    /// SHA-256 of the original file (the server's or the copied-in one), lowercase hex. It stays the identity
+    /// when the stored file differs, e.g. a FLAC remuxed into `.m4a`.
+    public var id: String
+    /// Size in bytes of the original file.
+    public var size: Int64
+    /// Extension of the stored file, so AVFoundation can infer its format: "m4a" for remuxed FLAC.
+    public var fileExtension: String
+
+    public init(id: String, size: Int64, fileExtension: String) {
+        self.id = id
+        self.size = size
+        self.fileExtension = fileExtension
+    }
+}
+
+/// The tags read from one blob. Deleted with its blob.
+public struct Track: Codable, Equatable, Sendable, FetchableRecord, PersistableRecord {
+    public var blobID: String
+    public var title: String?
+    public var artist: String?
+    public var albumArtist: String?
+    public var album: String?
+    public var discNumber: Int?
+    public var trackNumber: Int?
+    public var year: Int?
+    /// Seconds.
+    public var duration: Double
+    /// Every tag as read, uppercase keys (Vorbis comment names; M4A atoms mapped to them), in file order.
+    /// Keeps ReplayGain and MusicBrainz IDs for later phases without rescanning.
+    public var tags: [String: [String]]
+    /// The cover's file name in the `ArtworkStore`; many tracks share one.
+    public var artworkFile: String?
+
+    public init(
+        blobID: String,
+        title: String? = nil,
+        artist: String? = nil,
+        albumArtist: String? = nil,
+        album: String? = nil,
+        discNumber: Int? = nil,
+        trackNumber: Int? = nil,
+        year: Int? = nil,
+        duration: Double,
+        tags: [String: [String]] = [:],
+        artworkFile: String? = nil
+    ) {
+        self.blobID = blobID
+        self.title = title
+        self.artist = artist
+        self.albumArtist = albumArtist
+        self.album = album
+        self.discNumber = discNumber
+        self.trackNumber = trackNumber
+        self.year = year
+        self.duration = duration
+        self.tags = tags
+        self.artworkFile = artworkFile
+    }
+}
+
+/// One file path in a source and the blob its content is stored as. Many paths can share a blob (plan D8).
+public struct SyncEntry: Codable, Equatable, Sendable, FetchableRecord, PersistableRecord {
+    public var sourceID: Int64
+    /// Relative to the source's root, "/"-separated, no leading slash: "Artist/Album/01 Song.flac".
+    public var path: String
+    /// Size in bytes when it was stored; with `modified` (and `etag`), how a rescan spots a changed file.
+    public var size: Int64
+    public var modified: Date
+    public var etag: String?
+    public var blobID: String
+
+    public init(sourceID: Int64, path: String, size: Int64, modified: Date, etag: String? = nil, blobID: String) {
+        self.sourceID = sourceID
+        self.path = path
+        self.size = size
+        self.modified = modified
+        self.etag = etag
+        self.blobID = blobID
+    }
+
+    // Stored as Date's own Double, so a date reads back exactly equal: GRDB's default text format keeps only
+    // milliseconds, and every rescan would see the file as changed.
+    public static func databaseDateEncodingStrategy(for column: String) -> DatabaseDateEncodingStrategy {
+        .timeIntervalSinceReferenceDate
+    }
+
+    public static func databaseDateDecodingStrategy(for column: String) -> DatabaseDateDecodingStrategy {
+        .timeIntervalSinceReferenceDate
+    }
+}

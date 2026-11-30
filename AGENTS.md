@@ -60,7 +60,10 @@ make test FILTER=SalemCoreTests  # one test target, suite or test
 make build                       # regenerate the project (xcodegen) and build the app for the simulator
 make test-sim                    # SalemKit tests on the iOS simulator (the Salem scheme's test action)
 make run                         # build, then install and launch on the simulator
+make sim-music MUSIC=<folder>    # copy a folder into the app's Documents on the simulator (after make run)
 make device                      # build, install and launch on a connected iPhone (needs Config/Local.xcconfig, see README)
+make device-music MUSIC=<folder> # copy a folder into the app's Documents on the iPhone (after make device)
+make fixtures                    # regenerate the tiny test fixtures (needs ffmpeg and flac from Homebrew)
 make format                      # swift format in place
 make lint                        # swift format lint; fails on any warning
 make check                       # lint + test + test-sim: run before proposing a commit (CI runs the same)
