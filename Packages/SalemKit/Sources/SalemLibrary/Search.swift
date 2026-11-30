@@ -1,5 +1,6 @@
 import Foundation
 import GRDB
+import SalemCore
 
 /// What a search finds (plan D4).
 public struct SearchResults: Sendable {
@@ -73,6 +74,21 @@ extension LibraryDatabase {
             try Album.fetchAll(
                 db, sql: Album.sql(where: "albumKey >= ? AND albumKey < ?"),
                 arguments: [artist.id + "\u{1F}", artist.id + "\u{20}"])
+        }
+    }
+
+    /// The artist of the album `id` (the first half of its key), nil when the album has no artist tag or is gone.
+    public func artist(of id: AlbumID) async throws -> Artist? {
+        guard let end = id.firstIndex(of: "\u{1F}"), end != id.startIndex else { return nil }
+        let artist = String(id[..<end])
+        return try await writer.read { db in
+            try Artist.fetchOne(
+                db,
+                sql: """
+                    SELECT ? AS id, coalesce(min(albumArtist), min(artist)) AS name,
+                      count(DISTINCT albumKey) AS albumCount, min(artworkID) AS artworkID
+                    FROM track WHERE albumKey >= ? AND albumKey < ? HAVING count(*) > 0
+                    """, arguments: [artist, artist + "\u{1F}", artist + "\u{20}"])
         }
     }
 

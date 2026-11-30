@@ -56,6 +56,14 @@ struct SearchTests {
         #expect(try await library.search("vari").artists.map(\.name) == ["Various"])
     }
 
+    @Test func anAlbumLeadsToItsArtist() async throws {
+        let floyd = try #require(try await library.search("floy").artists.first)
+        let album = try #require(try await library.search("dark side").albums.first)
+        #expect(try await library.artist(of: album.id) == floyd)
+        #expect(try await library.artist(of: "\u{1F}untagged") == nil)
+        #expect(try await library.artist(of: "gone\u{1F}album") == nil)
+    }
+
     @Test func namesOutsideTheIndexMatchTheSameWay() {
         #expect("Pink Floyd - The Dark Side".matchesSearch("dark pink"))
         #expect("Corazón Espinado".matchesSearch("CORAZON es"))

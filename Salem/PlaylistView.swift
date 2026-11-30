@@ -47,6 +47,7 @@ struct AlbumView: View {
     let id: AlbumID
     @Environment(AppDelegate.self) private var app
     @State private var album: Album?
+    @State private var artist: Artist?
     @State private var tracks: [Track] = []
 
     var body: some View {
@@ -54,8 +55,8 @@ struct AlbumView: View {
             if let album {
                 Section {
                     PlaylistHeader(
-                        source: .album(id: id), title: album.title, subtitle: album.artist, details: details(album),
-                        artworkID: album.artworkID, canPlay: !tracks.isEmpty)
+                        source: .album(id: id), title: album.title, subtitle: album.artist, artist: artist,
+                        details: details(album), artworkID: album.artworkID, canPlay: !tracks.isEmpty)
                 }
             }
             Section {
@@ -77,9 +78,10 @@ struct AlbumView: View {
         .toolbar { RulesButton(source: .album(id: id), title: album?.title ?? "") }
         .task(id: app.libraryRevision) {
             let found = try? await app.scanner?.database.album(id)
+            let foundArtist = try? await app.scanner?.database.artist(of: id)
             let loaded = (try? await app.scanner?.database.tracks(of: id)) ?? []
             guard !Task.isCancelled else { return }
-            (album, tracks) = (found, loaded)
+            (album, artist, tracks) = (found, foundArtist, loaded)
         }
     }
 
@@ -98,12 +100,15 @@ struct PlaylistHeader: View {
     let source: PlaylistSource
     let title: String
     let subtitle: String?
+    /// Where the subtitle leads: an album's artist opens their albums.
+    var artist: Artist?
     let details: String
     let artworkID: String?
     var placeholder = "music.note"
     let canPlay: Bool
     @Environment(AppDelegate.self) private var app
     @State private var resumes = false
+    @State private var showsArtist = false
 
     var body: some View {
         VStack(spacing: 6) {
@@ -113,7 +118,16 @@ struct PlaylistHeader: View {
                 .shadow(color: .black.opacity(0.2), radius: 12, y: 6)
                 .padding(.bottom, 10)
             Text(title).font(.title2.bold())
-            if let subtitle { Text(subtitle).font(.title3).foregroundStyle(.tint) }
+            if let subtitle, let artist {
+                // A button, not a link: a NavigationLink in a List row turns the whole row into the link.
+                Button(subtitle) { showsArtist = true }
+                    .font(.title3)
+                    .buttonStyle(.borderless)
+                    .accessibilityHint("Shows their albums")
+                    .navigationDestination(isPresented: $showsArtist) { ArtistView(artist: artist) }
+            } else if let subtitle {
+                Text(subtitle).font(.title3).foregroundStyle(.tint)
+            }
             Text(details).font(.footnote).foregroundStyle(.secondary)
             if canPlay {
                 HStack(spacing: 12) {
