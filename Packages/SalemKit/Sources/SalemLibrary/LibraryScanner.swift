@@ -22,8 +22,8 @@ public struct LibraryScanner: Sendable {
         public var added = 0
         public var unchanged = 0
         public var removed = 0
-        /// Files that couldn't be stored (unreadable, not valid FLAC, failed verification). They stay out of the
-        /// library and are tried again on the next scan.
+        /// Files that couldn't be stored (unreadable, not valid FLAC, failed verification), this time or before.
+        /// They stay out of the library and are skipped until they change, or `retryingFailures` is set.
         public var failures: [Failure] = []
         /// False when some folder couldn't be listed; nothing was removed then.
         public var listingComplete = true
@@ -36,8 +36,11 @@ public struct LibraryScanner: Sendable {
 
     /// Scans `root` as the `documents` source. `@concurrent`: hashing, remuxing and decoding never run on the
     /// caller's actor (the main thread, from the app).
+    ///
+    /// A file that failed before is skipped until it changes, unless `retryingFailures` (pull to refresh: the cause
+    /// may have passed, a full disk say). One that stopped the app is never retried unchanged.
     @concurrent
-    public func scan(_ root: URL) async throws -> Report {
+    public func scan(_ root: URL, retryingFailures: Bool = false) async throws -> Report {
         var report = Report()
         let sourceID = try await documentsSourceID()
         let (files, listingComplete) = listAudioFiles(in: root)
@@ -46,38 +49,42 @@ public struct LibraryScanner: Sendable {
             try SyncEntry.filter(Column("sourceID") == sourceID).fetchAll(db)
         }
         let entries = Dictionary(uniqueKeysWithValues: known.map { ($0.path, $0) })
-        let crashed = try await database.writer.read { db in
+        let previous = try await database.writer.read { db in
             try ImportAttempt.filter(Column("sourceID") == sourceID).fetchAll(db)
         }
-        let crashedPaths = Dictionary(uniqueKeysWithValues: crashed.map { ($0.path, $0) })
+        let attempts = Dictionary(uniqueKeysWithValues: previous.map { ($0.path, $0) })
 
-        // ponytail: one file at a time, and a failed file is retried on every scan. Upgrade path: a few files in
-        // parallel (TaskGroup), and remembering (path, size, date) of failures to skip them until they change.
+        // ponytail: one file at a time. Upgrade path: a few files in parallel (TaskGroup).
         for file in files {
             if let entry = entries[file.path], entry.size == file.size, entry.modified == file.modified {
                 report.unchanged += 1
                 continue
             }
-            let attempt = ImportAttempt(sourceID: sourceID, path: file.path, size: file.size, modified: file.modified)
-            if crashedPaths[file.path] == attempt {
-                report.failures.append(Failure(path: file.path, reason: Self.crashedReason))
+            if let attempt = attempts[file.path], attempt.size == file.size, attempt.modified == file.modified,
+                attempt.reason == nil || !retryingFailures
+            {
+                report.failures.append(Failure(path: file.path, reason: attempt.reason ?? Self.crashedReason))
                 continue
             }
+            let attempt = ImportAttempt(sourceID: sourceID, path: file.path, size: file.size, modified: file.modified)
             try await database.writer.write { try attempt.save($0) }
             do {
                 try await add(file, sourceID: sourceID)
                 report.added += 1
+                try await database.writer.write { _ = try attempt.delete($0) }
             } catch {
-                report.failures.append(Failure(path: file.path, reason: String(describing: error)))
+                var failed = attempt
+                failed.reason = String(describing: error)
+                report.failures.append(Failure(path: file.path, reason: failed.reason ?? ""))
+                try await database.writer.write { [failed] in try failed.save($0) }
             }
-            try await database.writer.write { _ = try attempt.delete($0) }
         }
 
         if listingComplete {
             let present = Set(files.map(\.path))
             let gone = entries.keys.filter { !present.contains($0) }
             report.removed = gone.count
-            let goneAttempts = crashedPaths.keys.filter { !present.contains($0) }
+            let goneAttempts = attempts.keys.filter { !present.contains($0) }
             try await database.writer.write { db in
                 _ = try SyncEntry.filter(Column("sourceID") == sourceID && gone.contains(Column("path"))).deleteAll(db)
                 _ = try ImportAttempt.filter(Column("sourceID") == sourceID && goneAttempts.contains(Column("path")))
@@ -90,12 +97,14 @@ public struct LibraryScanner: Sendable {
 
     static let crashedReason = "The app stopped while importing this file; it's skipped until the file changes."
 
-    /// A file being imported (see the `importAttempt` table).
+    /// A file being imported, or one that failed (see the `importAttempt` table).
     struct ImportAttempt: Codable, Equatable, FetchableRecord, PersistableRecord {
         var sourceID: Int64
         var path: String
         var size: Int64
         var modified: Date
+        /// Why it failed; nil while it's being imported, or if the app stopped on it.
+        var reason: String?
 
         static func databaseDateEncodingStrategy(for column: String) -> DatabaseDateEncodingStrategy {
             .timeIntervalSinceReferenceDate

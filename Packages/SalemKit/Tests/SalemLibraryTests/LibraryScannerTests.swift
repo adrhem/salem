@@ -94,6 +94,27 @@ struct LibraryScannerTests {
         #expect(try files(in: scanner.blobs.directory).count == 1)
     }
 
+    /// A failed file isn't decoded again on every scan: skipped, and still reported, until it changes or a retry is
+    /// asked for (pull to refresh).
+    @Test func aFailedFileIsSkippedUntilItChangesOrIsRetried() async throws {
+        let original = try Data(contentsOf: fixture("tagged.flac"))
+        var corrupt = original
+        corrupt[corrupt.count - 100] ^= 0x01
+        let url = documents.appending(path: "bad.flac")
+        // Whole seconds: setting a date back keeps only microseconds of what the file system stores.
+        let modified = Date(timeIntervalSinceReferenceDate: 700_000_000)
+        try corrupt.write(to: url)
+        try FileManager.default.setAttributes([.modificationDate: modified], ofItemAtPath: url.path)
+        let first = try await scanner.scan(documents)
+        #expect(first.failures.count == 1)
+
+        // Fixed in place with the same size and date: a scan can't tell, so it skips it with the same reason.
+        try original.write(to: url)
+        try FileManager.default.setAttributes([.modificationDate: modified], ofItemAtPath: url.path)
+        #expect(try await scanner.scan(documents).failures == first.failures)
+        #expect(try await scanner.scan(documents, retryingFailures: true).added == 1)
+    }
+
     @Test func anIncompleteListingRemovesNothing() async throws {
         try put("tagged.flac", at: "Locked/a.flac")
         try put("tagged.m4a", at: "b.m4a")
@@ -126,6 +147,7 @@ struct LibraryScannerTests {
 
         let report = try await scanner.scan(documents)
         #expect(report.added == 1 && report.failures == [.init(path: "bad.flac", reason: LibraryScanner.crashedReason)])
+        #expect(try await scanner.scan(documents, retryingFailures: true).failures == report.failures)  // never retried
 
         try put("stereo24.flac", at: "bad.flac")  // replaced: a new size and date
         #expect(try await scanner.scan(documents).added == 1)

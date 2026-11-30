@@ -66,13 +66,14 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 
     /// Brings the library in line with Documents (files copied in with Finder or the Files app).
     /// A scan already running is left to finish: it will pick up what changed only on the next call.
-    func scanDocuments() {
+    /// Files that failed before are skipped until they change, unless `retryingFailures`.
+    func scanDocuments(retryingFailures: Bool = false) {
         guard let scanner, scan == nil, !isSynthetic else { return }
         // Utility: it runs on every return to the foreground, and the music playing matters more.
         scan = Task(priority: .utility) {
             defer { scan = nil }
             do {
-                let report = try await scanner.scan(.documentsDirectory)
+                let report = try await scanner.scan(.documentsDirectory, retryingFailures: retryingFailures)
                 // Views reload, and the queue playing follows its folder or album, only when something changed.
                 if report.added + report.removed > 0 {
                     libraryRevision += 1
@@ -96,7 +97,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 
     /// Scans now (or joins the scan running) and returns when it's done: pull to refresh.
     func refresh() async {
-        scanDocuments()
+        scanDocuments(retryingFailures: true)  // asked for: a file that failed gets another chance
         await scan?.value
     }
 

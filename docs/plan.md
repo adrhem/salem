@@ -267,7 +267,14 @@ Ordered by dependency. Every step ends with something verifiable and a proposed 
 - [ ] Library screens as a list (small cover on the left) or a grid (large covers), remembered per screen (D15).
 - [ ] Per-playlist settings screen (rules from D10) and app-wide defaults.
 - [ ] Performance check with a synthetic 20,000-track database.
-- [ ] Left from the Phase 2 review: limit cover formats and pixel size at import (store a downsampled copy, with the thumbnails); remember files that failed so they aren't decoded again on every activation; `jump` with shuffle on a queue that hasn't started must not skip its first track; a faster CRC-16 and two or three imports in parallel; delete vanished paths in chunks (SQLite's variable limit); native FLAC with neither length nor MD5 (verify against an AudioToolbox decode).
+- Left from the Phase 2 review:
+  - [x] Limit cover formats and pixel size at import; store a downsampled copy with the thumbnails (D16).
+  - [x] `jump` with shuffle on a queue that hasn't started doesn't skip its first track.
+  - [x] Reconcile the playing queue with the library after each scan.
+  - [x] Remember files that failed, so they aren't decoded again on every activation (pull to refresh retries them).
+  - [x] Delete vanished paths in chunks: not needed. Apple's SQLite allows 500,000 variables (measured on macOS and the iOS Simulator, SQLite 3.54), far above any library.
+  - [ ] A faster CRC-16 and two or three imports in parallel.
+  - [ ] Native FLAC with neither length nor MD5 (verify against an AudioToolbox decode).
 - **Verify:** smooth scrolling and instant search with 20,000 tracks; changing a playlist's `onReturn` changes what happens when you come back to it.
 
 ### Phase 4: WebDAV sync (MVP part 2)

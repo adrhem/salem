@@ -79,14 +79,16 @@ public struct LibraryDatabase: Sendable {
                 t.tokenizer = .unicode61(diacritics: .remove)
                 for column in ["title", "artist", "album", "albumArtist"] { t.column(column) }
             }
-            // A file being imported right now. A row left at launch means that file stopped the app (a crash
-            // while parsing, remuxing or decoding it): the scanner skips it until it changes, so one bad file
-            // can't stop the app on every launch.
+            // A file being imported right now (no reason), or one that failed (its reason). The scanner skips both
+            // until the file changes: a failed file isn't decoded again on every activation, and a row left without
+            // a reason at launch means that file stopped the app (a crash while parsing, remuxing or decoding it),
+            // so one bad file can't stop the app on every launch.
             try db.create(table: "importAttempt") { t in
                 t.column("sourceID", .integer).notNull().references("source", onDelete: .cascade)
                 t.column("path", .text).notNull()
                 t.column("size", .integer).notNull()
                 t.column("modified", .double).notNull()
+                t.column("reason", .text)
                 t.primaryKey(["sourceID", "path"])
             }
             // Plan D10. A playlist exists once it has been played: its rules, then its queue (order, position).
