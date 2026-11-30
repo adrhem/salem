@@ -61,7 +61,7 @@ Either way, the engine sits behind a small `PlaybackEngine` protocol (load curre
 
 - **M4A:** `AVURLAsset.load(.metadata)` reads iTunes atoms, including freeform `----:com.apple.iTunes:*` atoms (ReplayGain).
 - **FLAC:** a pure-Swift metadata reader of about 150 lines. The format is simple and well documented: the `fLaC` marker, then metadata blocks. `STREAMINFO` (type 0) holds the duration and sample rate, `VORBIS_COMMENT` (type 4) holds UTF-8 `KEY=value` pairs, and `PICTURE` (type 6) holds the cover. It reads every key (ReplayGain, MusicBrainz IDs) deterministically, and it's tested with tiny fixtures.
-- FLAC files are stored remuxed into MP4 (D2), so the parser reads the FLAC before the remux. The muxer can also copy the `VORBIS_COMMENT` and `PICTURE` blocks into the MP4's `dfLa` box, so a rescan doesn't need the original; to confirm against the FLAC-in-ISO-BMFF spec in Phase 2.
+- FLAC files are stored remuxed into MP4 (D2), so the parser reads the FLAC before the remux. The MP4's `dfLa` box holds `STREAMINFO` only, as ffmpeg writes it. The spec asks to keep all the native metadata, but Apple's FLAC decoder refuses a `dfLa` box over 256 bytes (measured in Phase 2: 256 decodes, 257 fails), which any picture and most real tag sets exceed. So tags live only in the database and covers only in the artwork cache; a rescan needs the original file.
 - Rejected: TagLib (C++, LGPL/MPL), which is too much weight and license overhead for one small file.
 - Artwork is extracted once at scan time, deduplicated by hash, and stored as files rather than database blobs. Thumbnails come from ImageIO (`CGImageSourceCreateThumbnailAtIndex`), which lists with thousands of rows need.
 

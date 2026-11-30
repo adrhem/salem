@@ -12,6 +12,8 @@ public struct FLACMetadata: Equatable, Sendable {
     public var pictures: [Picture]
     /// Byte offset of the first audio frame.
     public var audioOffset: Int
+    /// Where STREAMINFO's 34-byte body sits in the file: the muxer copies it into `dfLa`.
+    var streamInfoBody = 0..<0
 
     public struct StreamInfo: Equatable, Sendable {
         /// Samples per frame (per channel). Every frame has `maxBlockSize` samples except possibly the last one.
@@ -49,6 +51,10 @@ public enum FLACError: Error, Equatable {
     case truncated
     /// The first block is not a valid STREAMINFO.
     case invalidStreamInfo
+    /// No valid frame starts at this byte offset, or the frame there fails its CRC.
+    case invalidFrame(offset: Int)
+    /// The frames add up to a different length than STREAMINFO declares.
+    case sampleCountMismatch
 }
 
 extension FLACMetadata {
@@ -65,14 +71,18 @@ extension FLACMetadata {
         var streamInfo: StreamInfo?
         var tags: [String: [String]] = [:]
         var pictures: [Picture] = []
+        var streamInfoBody = 0..<0
         var isLast = false
         while !isLast {
             let header = try reader.uint(1)
             isLast = header & 0x80 != 0
-            var block = ByteReader(try reader.bytes(Int(try reader.uint(3))))
+            let length = Int(try reader.uint(3))
+            let body = reader.offset..<reader.offset + length
+            var block = ByteReader(try reader.bytes(length))
             switch header & 0x7F {
             case 0:
                 streamInfo = try? StreamInfo(&block)
+                streamInfoBody = body
             // A malformed comment or picture block is skipped, not fatal: the audio still plays.
             case 4:
                 if let comments = try? Self.vorbisComments(&block) { tags.merge(comments) { $0 + $1 } }
@@ -83,7 +93,9 @@ extension FLACMetadata {
             }
         }
         guard let streamInfo, streamInfo.sampleRate > 0 else { throw FLACError.invalidStreamInfo }
-        self.init(streamInfo: streamInfo, tags: tags, pictures: pictures, audioOffset: reader.offset)
+        self.init(
+            streamInfo: streamInfo, tags: tags, pictures: pictures, audioOffset: reader.offset,
+            streamInfoBody: streamInfoBody)
     }
 
     /// Little-endian lengths, unlike the rest of FLAC: the block is a Vorbis comment header as Ogg Vorbis has it.

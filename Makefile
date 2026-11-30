@@ -47,8 +47,9 @@ sim-music: ## Copy a folder into the app's Documents on the simulator; needs `ma
 	cp -R "$$src" "$$docs/" && echo "Copied '$$src' into $$docs"
 
 fixtures: ## Regenerate the tiny FLAC test fixtures (needs `brew install ffmpeg flac`)
-# 4,410 samples with 4,096-sample blocks: two frames, the last one shorter. Tags cover multiple values,
-# UTF-8 and a lowercase key; the cover is a 2x2 PNG.
+# tagged.flac: 16-bit mono, 4,410 samples in 4,096-sample blocks, so two frames, the last one shorter. Tags cover
+# multiple values, UTF-8 and a lowercase key; the cover is a 2x2 PNG.
+# stereo24.flac: 24-bit stereo at 96 kHz (above MP4's 16-bit rate field), 5,760 samples in three frames.
 	@tmp="$$(mktemp -d)"; trap 'rm -rf "$$tmp"' EXIT; set -e; mkdir -p '$(FIXTURES)'; \
 	ffmpeg -v error -f lavfi -i 'sine=frequency=440:sample_rate=44100' -t 0.1 -ac 1 -c:a pcm_s16le -bitexact "$$tmp/tone.wav"; \
 	ffmpeg -v error -f lavfi -i 'color=red:size=2x2' -frames:v 1 "$$tmp/cover.png"; \
@@ -57,6 +58,8 @@ fixtures: ## Regenerate the tiny FLAC test fixtures (needs `brew install ffmpeg 
 		--set-tag=TRACKNUMBER=4 --set-tag=DATE=1973-03-01 --set-tag='REPLAYGAIN_TRACK_GAIN=-7.20 dB' \
 		--set-tag=musicbrainz_albumid=f5093c06-23e3-404f-aeaa-40f72885ee3a \
 		--import-picture-from="3||Front|2x2x24|$$tmp/cover.png" '$(FIXTURES)/tagged.flac'; \
+	ffmpeg -v error -f lavfi -i 'sine=frequency=440:sample_rate=96000' -t 0.06 -ac 2 -c:a pcm_s24le -bitexact "$$tmp/hi.wav"; \
+	flac -s -f --blocksize=2048 --padding=0 -o '$(FIXTURES)/stereo24.flac' "$$tmp/hi.wav"; \
 	ls -l '$(FIXTURES)'
 
 device: generate ## Build, install and launch on a connected iPhone (DEVICE=<UDID>)
