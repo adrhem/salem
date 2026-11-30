@@ -75,9 +75,9 @@ Either way, the engine sits behind a small `PlaybackEngine` protocol (load curre
 Draft schema:
 - `source`: a configured server.
 - `blob`: one row per unique file content: SHA-256, size, local file name. This is the track identity (D8 dedup).
-- `track`: tags read from a blob: title, artist, album artist, album, disc, track number, year, duration, ReplayGain, artwork. One per blob.
+- `track`: tags read from a blob: title, artist, album artist, album, disc, track number, year, duration, every tag as JSON (ReplayGain, MusicBrainz IDs), and the cover's file name in the artwork store (covers are files named by their SHA-256, shared by an album's tracks). One per blob.
 - `sync_entry`: one row per remote path `(source, relative path)` with its remote size, mtime, ETag and the blob it points to. Many paths can point to one blob.
-- `artwork`, `track_fts` (FTS5), `playlist` + `playlist_rules` + `playlist_state` (D10).
+- `track_fts` (FTS5), `playlist` + `playlist_rules` + `playlist_state` (D10).
 
 Albums are derived with `GROUP BY` or a view. Because tracks are per blob, a song present in several synced folders shows up once in albums and search.
 
