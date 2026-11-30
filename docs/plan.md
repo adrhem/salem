@@ -131,7 +131,7 @@ iOS only lets downloads continue while the app is suspended or terminated when t
 6. **Data-loss guard:** local files are deleted only after a complete, error-free remote listing. A partial listing never deletes anything.
 7. **Errors:** per-file retries with exponential backoff (3 attempts). An auth error stops the sync and asks for credentials. No network pauses it until `NWPathMonitor` reports a connection. A failed file is marked and the sync moves on. "Wi-Fi only" is on by default.
 8. **Background:** a background `URLSession` (D7). A nightly `BGProcessingTask` while charging can come later.
-9. **Storage:** excluded from iCloud backup (`isExcludedFromBackup`), with free space checked before planning. Files keep the default *complete until first user authentication* protection, so CarPlay and the locked screen can read music and the database.
+9. **Storage:** excluded from iCloud backup (`isExcludedFromBackup`), and so is Documents, where music is copied in by hand: music would eat the user's iCloud quota; with free space checked before planning. Files keep the default *complete until first user authentication* protection, so CarPlay and the locked screen can read music and the database.
 10. **Incremental scan:** only new blobs get their tags read.
 11. **Credentials:** stored in the Keychain (`kSecClassInternetPassword`, accessible after first unlock) behind a thin wrapper over `Security.framework`.
 
@@ -237,8 +237,8 @@ Ordered by dependency. Every step ends with something verifiable and a proposed 
 
 ### Phase 2: Local playback (MVP part 1)
 - [x] Getting music in before sync exists: `UIFileSharingEnabled` + `LSSupportsOpeningDocumentsInPlace`, so you copy folders with Finder or the Files app; on the Simulator, `make sim-music MUSIC=<folder>`.
-- [ ] `SalemLibrary`: GRDB schema and migrations, FLAC metadata parser + fixtures, M4A via AVFoundation, artwork cache, scanner.
-- [ ] FLAC → MP4 muxer (D2): walk the FLAC frames, write `ftyp` + `moov` (`fLaC`/`dfLa`, exact sample table) + `mdat`; verify against `STREAMINFO`'s MD5. Tests with tiny generated fixtures, including a last frame shorter than the rest. Imported FLAC files are remuxed by the scanner.
+- [x] `SalemLibrary`: GRDB schema and migrations, FLAC metadata parser + fixtures, M4A via AVFoundation, artwork cache, scanner. The scanner mirrors Documents: a file deleted there leaves the library. M4A files are cloned into the blob store (APFS clones share disk blocks); FLAC files take twice their size while the original stays in Documents.
+- [x] FLAC → MP4 muxer (D2): walk the FLAC frames, write `ftyp` + `moov` (`fLaC`/`dfLa`, exact sample table) + `mdat`; verify against `STREAMINFO`'s MD5. Tests with tiny generated fixtures, including a last frame shorter than the rest. Imported FLAC files are remuxed by the scanner.
 - [ ] `SalemPlayback`: `AVAudioSession(.playback)`, `PlaybackEngine` (AVQueuePlayer, or the fallback per the spike), `MPNowPlayingInfoCenter`, `MPRemoteCommandCenter`, persistence and restore from the `AppDelegate`.
 - [ ] Minimal UI: folders → tracks → Now Playing.
 - **Verify:** plays in the background and responds to the lock screen and Control Center (on a device). Force-quit and relaunch: same track, same second. A remuxed FLAC seeks exactly and plays gapless (D2 method).
@@ -283,6 +283,7 @@ Ideas worth keeping, not commitments. Each one starts with a proposal (options, 
   - **MP3:** AVFoundation plays it and reads ID3 tags, but VBR files (e.g. LAME V0) may seek approximately, and gapless depends on the encoder delay and padding being read. A mini-spike with the D2 tools (seek tap, split tones) decides. If seeking fails, remuxing into MP4 (as D2 does for FLAC) is the first thing to try.
   - **WAV/AIFF:** they play natively and seek exactly, but take about twice FLAC's space, and WAV tags are poorly standardized. Option: encode them losslessly to ALAC at sync time. Unlike a remux, this is a re-encode: CPU per file, verified by comparing the decoded audio. The server file's SHA-256 stays the identity.
   - Out of scope: Ogg Vorbis, which iOS doesn't play natively.
+- **Import and remove originals ("inbox" mode).** Files copied into Documents are imported, verified and then deleted, so a local FLAC isn't stored twice; tracks stay in the library until removed in the app. Needs a way to delete tracks in the app and a setting to choose between mirror and inbox. Synced files already keep only the stored copy (D8).
 - **Free space by evicting playlists.** When a new playlist (folder, album, artist, custom) doesn't fit, offer to remove the local copies of the playlists played least recently. The user confirms, and a playlist can be pinned so it's never offered. A blob is freed only when no kept playlist references it (D8 reference counting). An evicted playlist stays in the library as "not downloaded" and downloads again on demand. The server copy is never touched. Needs a per-playlist last-played date from an injected clock.
 - **Listen without downloading.** Stream from WebDAV first, then SMB once its backend exists (Phase 9). Spike first. The D2 remux needs the whole file, so a remote native FLAC would take the inaccurate seek path that D2 measured. Options to compare: progressive download into a cache with the remux at the end, accepting approximate seeks while streaming; serving MP4 from the server; an `AVAssetResourceLoaderDelegate` serving byte ranges (also the way to stream over SMB, which AVFoundation can't open). The cache shares its size limit with playlist eviction.
 

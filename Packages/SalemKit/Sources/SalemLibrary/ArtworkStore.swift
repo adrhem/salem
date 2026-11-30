@@ -18,7 +18,7 @@ public struct ArtworkStore: Sendable {
             let type = CGImageSourceGetType(source).flatMap({ UTType($0 as String) }),
             let fileExtension = type.preferredFilenameExtension
         else { return nil }
-        let name = SHA256.hash(data: image).map { String(format: "%02x", $0) }.joined() + "." + fileExtension
+        let name = SHA256.hash(data: image).hex + "." + fileExtension
         let url = url(for: name)
         if !FileManager.default.fileExists(atPath: url.path) {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

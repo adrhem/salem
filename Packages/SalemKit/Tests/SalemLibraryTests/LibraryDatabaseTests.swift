@@ -20,6 +20,12 @@ struct LibraryDatabaseTests {
         }
     }
 
+    @Test func aDatabaseOnDiskKeepsItsRows() throws {
+        let url = try temporaryDirectory().appending(path: "Library/library.sqlite")
+        try LibraryDatabase.open(at: url).writer.write { try Blob(id: "bb", size: 1, fileExtension: "m4a").insert($0) }
+        #expect(try LibraryDatabase.open(at: url).writer.read(Blob.fetchCount) == 1)
+    }
+
     @Test func roundTripsEveryRecord() throws {
         // A modification date with sub-millisecond digits, as file systems report them.
         let modified = Date(timeIntervalSinceReferenceDate: 786_000_000.123_456_7)

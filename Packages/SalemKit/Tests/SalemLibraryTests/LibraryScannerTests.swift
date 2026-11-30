@@ -1,0 +1,149 @@
+import Foundation
+import GRDB
+import Testing
+
+@testable import SalemLibrary
+
+/// Scans a temporary folder standing in for Documents, with an in-memory database.
+struct LibraryScannerTests {
+    let documents: URL
+    let scanner: LibraryScanner
+
+    init() throws {
+        let root = try temporaryDirectory()
+        documents = root.appending(path: "Documents")
+        try FileManager.default.createDirectory(at: documents, withIntermediateDirectories: true)
+        scanner = LibraryScanner(
+            database: try LibraryDatabase(DatabaseQueue()),
+            blobs: BlobStore(directory: root.appending(path: "Library/blobs")),
+            artwork: ArtworkStore(directory: root.appending(path: "Library/artwork")))
+    }
+
+    @Test func importsFLACAndM4A() async throws {
+        try put("tagged.flac", at: "Album/01.flac")
+        try put("tagged.m4a", at: "Album/02.m4a")
+        try put("stereo24.flac", at: "Other/x.FLAC")
+        try put("tagged.flac", at: "Album/notes.txt")  // not audio by its extension: ignored
+
+        let report = try await scanner.scan(documents)
+        #expect(report == LibraryScanner.Report(added: 3))
+        let (blobs, tracks, paths) = try await contents()
+        #expect(blobs.count == 3 && blobs.allSatisfy { $0.fileExtension == "m4a" })
+        #expect(paths == ["Album/01.flac", "Album/02.m4a", "Other/x.FLAC"])
+        for blob in blobs {
+            #expect(FileManager.default.fileExists(atPath: scanner.blobs.url(for: blob).path))
+        }
+        let flac = try #require(tracks.first { $0.blobID == blobs.first { $0.size == 1_850 }?.id })
+        #expect(flac.title == "Tíme ✓" && flac.trackNumber == 4 && flac.duration == 0.1)
+        // The FLAC and the M4A fixtures embed the same PNG (stereo24 has none): two tracks, one cover file.
+        #expect(tracks.compactMap(\.artworkFile).count == 2)
+        #expect(try files(in: scanner.artwork.directory).count == 1)
+    }
+
+    @Test func aSecondScanWithoutChangesDoesNothing() async throws {
+        try put("tagged.flac", at: "a.flac")
+        _ = try await scanner.scan(documents)
+        #expect(try await scanner.scan(documents) == LibraryScanner.Report(unchanged: 1))
+    }
+
+    @Test func theSameFileInTwoFoldersIsStoredOnce() async throws {
+        try put("tagged.flac", at: "A/song.flac")
+        try put("tagged.flac", at: "B/song.flac")
+        _ = try await scanner.scan(documents)
+        let (blobs, _, paths) = try await contents()
+        #expect(blobs.count == 1 && paths.count == 2)
+        #expect(try files(in: scanner.blobs.directory).count == 1)
+    }
+
+    @Test func removingAFileRemovesItsBlobAndCoverOnlyWhenNothingElseUsesThem() async throws {
+        try put("tagged.flac", at: "A/song.flac")
+        try put("tagged.flac", at: "B/song.flac")
+        _ = try await scanner.scan(documents)
+
+        try FileManager.default.removeItem(at: documents.appending(path: "A/song.flac"))
+        #expect(try await scanner.scan(documents) == LibraryScanner.Report(unchanged: 1, removed: 1))
+        #expect(try await contents().blobs.count == 1)
+
+        try FileManager.default.removeItem(at: documents.appending(path: "B/song.flac"))
+        #expect(try await scanner.scan(documents).removed == 1)
+        let (blobs, tracks, paths) = try await contents()
+        #expect(blobs.isEmpty && tracks.isEmpty && paths.isEmpty)
+        #expect(try files(in: scanner.blobs.directory).isEmpty)
+        #expect(try files(in: scanner.artwork.directory).isEmpty)
+    }
+
+    @Test func aChangedFileIsStoredAgain() async throws {
+        try put("tagged.flac", at: "song.flac")
+        _ = try await scanner.scan(documents)
+        let before = try await contents().blobs
+        try put("stereo24.flac", at: "song.flac")
+        #expect(try await scanner.scan(documents).added == 1)
+        let after = try await contents().blobs
+        #expect(after.count == 1 && after != before)  // the old blob was released and swept
+    }
+
+    @Test func aBadFileIsReportedAndTheRestIsImported() async throws {
+        var corrupt = try Data(contentsOf: fixture("tagged.flac"))
+        corrupt[corrupt.count - 100] ^= 0x01  // inside the last frame: its CRC-16 fails
+        try corrupt.write(to: documents.appending(path: "bad.flac"))
+        try put("tagged.m4a", at: "good.m4a")
+
+        let report = try await scanner.scan(documents)
+        #expect(report.added == 1 && report.failures.map(\.path) == ["bad.flac"])
+        #expect(try await contents().paths == ["good.m4a"])
+        #expect(try files(in: scanner.blobs.directory).count == 1)
+    }
+
+    @Test func anIncompleteListingRemovesNothing() async throws {
+        try put("tagged.flac", at: "Locked/a.flac")
+        try put("tagged.m4a", at: "b.m4a")
+        _ = try await scanner.scan(documents)
+
+        let locked = documents.appending(path: "Locked")
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: locked.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: locked.path) }
+        try FileManager.default.removeItem(at: documents.appending(path: "b.m4a"))
+
+        let report = try await scanner.scan(documents)
+        #expect(!report.listingComplete && report.removed == 0)
+        #expect(try await contents().paths == ["Locked/a.flac", "b.m4a"])
+    }
+
+    @Test func leftoverFilesFromACrashAreSwept() async throws {
+        try FileManager.default.createDirectory(at: scanner.blobs.directory, withIntermediateDirectories: true)
+        let leftover = scanner.blobs.directory.appending(path: String(repeating: "0", count: 64) + ".m4a")
+        try Data([1, 2, 3]).write(to: leftover)
+        _ = try await scanner.scan(documents)
+        #expect(!FileManager.default.fileExists(atPath: leftover.path))
+    }
+
+    // MARK: Helpers
+
+    /// A fixture by file name, e.g. "tagged.flac".
+    func fixture(_ name: String) throws -> URL {
+        let base = try #require(Bundle.module.resourceURL).appending(path: "Fixtures")
+        return base.appending(path: name)
+    }
+
+    /// Copies a fixture to `path` under Documents, replacing what's there.
+    func put(_ name: String, at path: String) throws {
+        let destination = documents.appending(path: path)
+        try FileManager.default.createDirectory(
+            at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? FileManager.default.removeItem(at: destination)
+        try FileManager.default.copyItem(at: fixture(name), to: destination)
+    }
+
+    func contents() async throws -> (blobs: [Blob], tracks: [Track], paths: [String]) {
+        try await scanner.database.writer.read { db in
+            (
+                try Blob.fetchAll(db), try Track.fetchAll(db),
+                try SyncEntry.order(Column("path")).fetchAll(db).map(\.path)
+            )
+        }
+    }
+
+    func files(in directory: URL) throws -> [String] {
+        (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+    }
+}

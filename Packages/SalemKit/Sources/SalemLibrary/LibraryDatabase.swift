@@ -16,6 +16,13 @@ public struct LibraryDatabase: Sendable {
         try Self.migrator.migrate(writer)
     }
 
+    /// The database file at `url`, created with its folder if missing. A `DatabasePool` (WAL mode): reads don't
+    /// wait for writes, so the UI keeps reading while a scan writes.
+    public static func open(at url: URL) throws -> LibraryDatabase {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        return try LibraryDatabase(DatabasePool(path: url.path))
+    }
+
     static var migrator: DatabaseMigrator {
         var migrator = DatabaseMigrator()
         #if DEBUG
