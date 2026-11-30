@@ -23,25 +23,25 @@ public struct Album: Decodable, Identifiable, Equatable, Sendable, FetchableReco
         case artist = "albumArtistOrArtist"
         case year, trackCount, duration, artworkID
     }
+
+    /// The albums of the tracks `filter` (SQL over `track`) keeps, by artist then title.
+    static func sql(where filter: String = "TRUE") -> String {
+        // The aggregates are named unlike any track column (albumTitle, not title): with the same name, ORDER BY
+        // could sort by the column of an arbitrary row in each group instead.
+        """
+        SELECT albumKey AS id, min(album) AS albumTitle, coalesce(min(albumArtist), min(artist)) AS albumArtistOrArtist,
+          min(year) AS year, count(*) AS trackCount, sum(duration) AS duration, min(artworkID) AS artworkID
+        FROM track WHERE albumKey IS NOT NULL AND (\(filter))
+        GROUP BY albumKey
+        ORDER BY albumArtistOrArtist COLLATE swiftLocalizedStandardCompare, albumTitle COLLATE swiftLocalizedStandardCompare
+        """
+    }
 }
 
 extension LibraryDatabase {
     /// Every album, by artist then title.
     public func albums() async throws -> [Album] {
-        // The aggregates are named unlike any track column (albumTitle, not title): with the same name, ORDER BY
-        // could sort by the column of an arbitrary row in each group instead.
-        try await writer.read { db in
-            try Album.fetchAll(
-                db,
-                sql: """
-                    SELECT albumKey AS id, min(album) AS albumTitle, coalesce(min(albumArtist), min(artist)) AS albumArtistOrArtist,
-                      min(year) AS year, count(*) AS trackCount, sum(duration) AS duration,
-                      min(artworkID) AS artworkID
-                    FROM track WHERE albumKey IS NOT NULL
-                    GROUP BY albumKey
-                    ORDER BY albumArtistOrArtist COLLATE swiftLocalizedStandardCompare, albumTitle COLLATE swiftLocalizedStandardCompare
-                    """)
-        }
+        try await writer.read { try Album.fetchAll($0, sql: Album.sql()) }
     }
 
     /// An album's tracks in disc and track order, tracks without a number last: its playlist, `.album(id:)`

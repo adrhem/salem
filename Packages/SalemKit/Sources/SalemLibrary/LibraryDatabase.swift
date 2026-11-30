@@ -71,6 +71,14 @@ public struct LibraryDatabase: Sendable {
                 t.column("blobID", .text).notNull().indexed().references("blob")
                 t.primaryKey(["sourceID", "path"])
             }
+            // Search (plan D4): an index over track's text columns, kept in sync by triggers on track. Case and
+            // accents are ignored ("corazon" finds "Corazón"); remove_diacritics 2 also handles letters with
+            // several accents.
+            try db.create(virtualTable: "trackFTS", using: FTS5()) { t in
+                t.synchronize(withTable: "track")
+                t.tokenizer = .unicode61(diacritics: .remove)
+                for column in ["title", "artist", "album", "albumArtist"] { t.column(column) }
+            }
             // A file being imported right now. A row left at launch means that file stopped the app (a crash
             // while parsing, remuxing or decoding it): the scanner skips it until it changes, so one bad file
             // can't stop the app on every launch.

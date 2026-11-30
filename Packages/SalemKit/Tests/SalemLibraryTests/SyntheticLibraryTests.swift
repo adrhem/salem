@@ -43,16 +43,11 @@ struct LibraryBenchmark {
         let albums = try await library.albums()
         await time("album list (\(albums.count) albums)") { _ = try? await library.albums() }
         await time("album tracks") { _ = try? await library.tracks(of: albums[albums.count / 2].id) }
-        // Baseline before FTS5 (step 4): a full scan with LIKE, which ignores ASCII case only.
-        await time("search, LIKE scan") {
-            _ = try? await library.writer.read { db in
-                try Row.fetchAll(
-                    db,
-                    sql: """
-                        SELECT blobID, title, artist, album FROM track
-                        WHERE title LIKE ?1 OR artist LIKE ?1 OR album LIKE ?1 OR albumArtist LIKE ?1
-                        """, arguments: ["%cor%"]
-                ).count
+        // As typed: one letter matches most of the library; then narrower, accent-free and two-word searches.
+        for text in ["c", "cora", "corazon", "corazon amb", "zzz"] {
+            let found = try await library.search(text)
+            await time("search \"\(text)\" (\(found.albums.count) albums, \(found.tracks.count) tracks)") {
+                _ = try? await library.search(text)
             }
         }
     }
