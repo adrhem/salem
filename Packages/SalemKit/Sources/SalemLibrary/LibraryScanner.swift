@@ -54,31 +54,48 @@ public struct LibraryScanner: Sendable {
         }
         let attempts = Dictionary(uniqueKeysWithValues: previous.map { ($0.path, $0) })
 
-        // ponytail: one file at a time. Upgrade path: a few files in parallel (TaskGroup).
+        var batch: [File] = []
+        // Files that were being imported when the app stopped: with several imports at once, any of them may be the
+        // one that stopped it. Each goes again alone, after the rest, so a second stop names exactly one file.
+        var suspects: [File] = []
         for file in files {
             if let entry = entries[file.path], entry.size == file.size, entry.modified == file.modified {
                 report.unchanged += 1
                 continue
             }
-            if let attempt = attempts[file.path], attempt.size == file.size, attempt.modified == file.modified,
-                attempt.reason == nil || !retryingFailures
-            {
-                report.failures.append(Failure(path: file.path, reason: attempt.reason ?? Self.crashedReason))
+            guard let attempt = attempts[file.path], attempt.size == file.size, attempt.modified == file.modified
+            else {
+                batch.append(file)
                 continue
             }
-            let attempt = ImportAttempt(sourceID: sourceID, path: file.path, size: file.size, modified: file.modified)
-            try await database.writer.write { try attempt.save($0) }
-            do {
-                try await add(file, sourceID: sourceID)
-                report.added += 1
-                try await database.writer.write { _ = try attempt.delete($0) }
-            } catch {
-                var failed = attempt
-                failed.reason = String(describing: error)
-                report.failures.append(Failure(path: file.path, reason: failed.reason ?? ""))
-                try await database.writer.write { [failed] in try failed.save($0) }
+            switch attempt.reason {
+            case nil: suspects.append(file)
+            case Self.importingAlone?:
+                report.failures.append(Failure(path: file.path, reason: Self.crashedReason))
+            case let reason? where !retryingFailures:
+                report.failures.append(Failure(path: file.path, reason: reason))
+            default: batch.append(file)
             }
         }
+
+        try await withThrowingTaskGroup(of: Failure?.self) { group in
+            var pending = batch.makeIterator()
+            for _ in 0..<Self.parallelImports {
+                if let file = pending.next() { group.addTask { try await importFile(file, sourceID: sourceID) } }
+            }
+            while let failure = try await group.next() {
+                if let failure { report.failures.append(failure) } else { report.added += 1 }
+                if let file = pending.next() { group.addTask { try await importFile(file, sourceID: sourceID) } }
+            }
+        }
+        for file in suspects {
+            if let failure = try await importFile(file, sourceID: sourceID, marker: Self.importingAlone) {
+                report.failures.append(failure)
+            } else {
+                report.added += 1
+            }
+        }
+        report.failures.sort { $0.path < $1.path }  // imports finish in any order
 
         if listingComplete {
             let present = Set(files.map(\.path))
@@ -97,13 +114,38 @@ public struct LibraryScanner: Sendable {
 
     static let crashedReason = "The app stopped while importing this file; it's skipped until the file changes."
 
+    /// Imports at once. Each one hashes, remuxes and decodes on its own core; a phone has six, and the UI and the
+    /// music playing need theirs.
+    static let parallelImports = 3
+
+    /// The `reason` of a file imported alone (see `suspects`): left behind, it stopped the app on its own.
+    static let importingAlone = "importing alone"
+
+    /// Imports `file`, marking it in `importAttempt` meanwhile (`marker` as the reason). Nil when it was added; its
+    /// failure otherwise, remembered so it's skipped until it changes. Throws only when the database does.
+    private func importFile(_ file: File, sourceID: Int64, marker: String? = nil) async throws -> Failure? {
+        let attempt = ImportAttempt(
+            sourceID: sourceID, path: file.path, size: file.size, modified: file.modified, reason: marker)
+        try await database.writer.write { try attempt.save($0) }
+        do {
+            try await add(file, sourceID: sourceID)
+            try await database.writer.write { _ = try attempt.delete($0) }
+            return nil
+        } catch {
+            var failed = attempt
+            failed.reason = String(describing: error)
+            try await database.writer.write { [failed] in try failed.save($0) }
+            return Failure(path: file.path, reason: failed.reason ?? "")
+        }
+    }
+
     /// A file being imported, or one that failed (see the `importAttempt` table).
     struct ImportAttempt: Codable, Equatable, FetchableRecord, PersistableRecord {
         var sourceID: Int64
         var path: String
         var size: Int64
         var modified: Date
-        /// Why it failed; nil while it's being imported, or if the app stopped on it.
+        /// Why it failed; nil while it's being imported (`importingAlone` when alone), or if the app stopped then.
         var reason: String?
 
         static func databaseDateEncodingStrategy(for column: String) -> DatabaseDateEncodingStrategy {
@@ -168,8 +210,11 @@ public struct LibraryScanner: Sendable {
         let artworkID = try metadata.cover.flatMap(artwork.store)
         let track = Track(blobID: id, metadata: metadata, artworkID: artworkID)
         try await database.writer.write { db in
-            try blob.insert(db)
-            try track.insert(db)
+            // The same content at another path may have been imported meanwhile (imports run in parallel).
+            if try !Blob.exists(db, id: id) {
+                try blob.insert(db)
+                try track.insert(db)
+            }
             try entry.save(db)
         }
     }

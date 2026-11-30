@@ -130,29 +130,43 @@ struct LibraryScannerTests {
         #expect(try await contents().paths == ["Locked/a.flac", "b.m4a"])
     }
 
-    /// A file the app stopped on (its attempt row survived) is skipped, so it can't stop the app on every launch,
-    /// until it changes.
-    @Test func aFileThatStoppedTheAppIsSkippedUntilItChanges() async throws {
-        try put("tagged.flac", at: "bad.flac")
+    /// A file being imported when the app stopped may not be the one that stopped it (imports run in parallel), so it
+    /// goes again, alone. Left behind from that, it stopped the app on its own: skipped until it changes, retry or not.
+    @Test func aFileThatStoppedTheAppIsRetriedAloneThenSkipped() async throws {
+        try put("tagged.flac", at: "suspect.flac")
+        try put("stereo24.flac", at: "culprit.flac")
         try put("tagged.m4a", at: "good.m4a")
-        let file = try #require(scanner.listAudioFiles(in: documents).files.first { $0.path == "bad.flac" })
-        let sourceID = try await scanner.database.writer.write { db in
+        let files = scanner.listAudioFiles(in: documents).files
+        try await scanner.database.writer.write { db in
             var source = Source(kind: .documents, name: "Documents")
             try source.insert(db)
-            try LibraryScanner.ImportAttempt(
-                sourceID: source.id!, path: file.path, size: file.size, modified: file.modified
-            ).insert(db)
-            return source.id!
+            for (path, reason) in [("suspect.flac", nil), ("culprit.flac", LibraryScanner.importingAlone)] {
+                let file = try #require(files.first { $0.path == path })
+                try LibraryScanner.ImportAttempt(
+                    sourceID: source.id!, path: path, size: file.size, modified: file.modified, reason: reason
+                ).insert(db)
+            }
         }
 
         let report = try await scanner.scan(documents)
-        #expect(report.added == 1 && report.failures == [.init(path: "bad.flac", reason: LibraryScanner.crashedReason)])
-        #expect(try await scanner.scan(documents, retryingFailures: true).failures == report.failures)  // never retried
+        #expect(report.added == 2)
+        #expect(report.failures == [.init(path: "culprit.flac", reason: LibraryScanner.crashedReason)])
+        #expect(try await scanner.scan(documents, retryingFailures: true).failures == report.failures)
 
-        try put("stereo24.flac", at: "bad.flac")  // replaced: a new size and date
+        try put("tagged.flac", at: "culprit.flac")  // replaced: a new size
         #expect(try await scanner.scan(documents).added == 1)
         let attempts = try await scanner.database.writer.read { try LibraryScanner.ImportAttempt.fetchCount($0) }
-        #expect(attempts == 0 && sourceID > 0)
+        #expect(attempts == 0)
+    }
+
+    /// Imports run in parallel: copies of one file are still stored once (plan D8), whichever finishes first.
+    @Test func copiesImportedAtOnceAreStoredOnce() async throws {
+        for path in ["A/x.flac", "B/x.flac", "C/x.flac"] { try put("tagged.flac", at: path) }
+        let report = try await scanner.scan(documents)
+        #expect(report.added == 3 && report.failures.isEmpty)
+        let (blobs, tracks, paths) = try await contents()
+        #expect(blobs.count == 1 && tracks.count == 1 && paths.count == 3)
+        #expect(try files(in: scanner.blobs.directory).count == 1)
     }
 
     @Test func leftoverFilesFromACrashAreSwept() async throws {
