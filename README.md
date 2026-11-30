@@ -2,7 +2,14 @@
 
 A native, simple and stable music player for iOS, built for large local libraries and organized around playlists.
 
-> **Status:** scaffolding done (Phase 0): the app builds and launches, with no features yet. See [docs/plan.md](docs/plan.md).
+> **Status:** local playback and the library are done (Phases 0–3); WebDAV sync is next (Phase 4). Music is copied in by hand until then. See [docs/plan.md](docs/plan.md).
+
+## What works today
+
+- **Playback:** FLAC, ALAC and AAC in the background, with the lock screen, Control Center and headphone controls. FLAC is stored remuxed into MP4 (lossless, verified bit for bit), so seeks are sample-exact and albums play gapless.
+- **Library:** playlists played (latest first), albums and folders, each as a list or a grid of covers; search as you type across artists, albums, folders and songs, ignoring case and accents. Smooth with 20,000 tracks.
+- **Playlists:** every folder (subfolders included, so an artist's folder plays every album) and every album is a playlist with its own rules: shuffle, repeat, and whether coming back resumes or starts a new cycle. New playlists start from defaults set in Settings.
+- **Queue:** a correct shuffle (every cycle a fresh order that never starts with the track just played), and each playlist's queue and position are remembered, across restarts too.
 
 ## Goals
 
@@ -37,6 +44,7 @@ make hooks    # once per clone: lint + test before every push
 make test     # package tests on macOS, no simulator
 make run      # generate the project, build, and launch on the iPhone 18 Pro simulator
 make run SIM="iPhone 18 Pro Max"   # another simulator
+make run-synthetic   # launch on a made-up 20,000-track library (no audio), to try the library at scale
 ```
 
 The full list is in [AGENTS.md](AGENTS.md#commands); each target's raw command is in the [Makefile](Makefile).
@@ -50,7 +58,7 @@ Until WebDAV sync lands, Salem reads music from its Documents folder, which is s
 - **Simulator:** `make run` once, then `make sim-music MUSIC="/path/to/Some Album"` copies that folder in. Run it again for more folders.
 - **Device:** in Finder, select the iPhone, open the *Files* tab and drag folders onto *Salem*. Or, on the iPhone, move them into *Files > On My iPhone > Salem*. From the command line: `make device` once, then `make device-music MUSIC="/path/to/Some Album"`.
 
-Salem scans that folder on launch and whenever it returns to the foreground. The library mirrors it: deleting a file there removes the track. FLAC files are stored remuxed into MP4 (see [docs/plan.md](docs/plan.md), D2), so while the original stays in the folder they take twice their size. Neither copy goes into iCloud backups.
+Salem scans that folder on launch, whenever it returns to the foreground, and on pull to refresh (which also retries files that failed to import). The library mirrors it: deleting a file there removes the track. FLAC files are stored remuxed into MP4 (see [docs/plan.md](docs/plan.md), D2), so while the original stays in the folder they take twice their size. Neither copy goes into iCloud backups.
 
 ### Signing for a device
 

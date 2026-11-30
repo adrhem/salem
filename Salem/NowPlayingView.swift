@@ -182,12 +182,16 @@ struct Cover: View {
                     image = nil
                     return
                 }
-                if let thumbnail {
-                    image = await file.byPreparingThumbnail(
-                        ofSize: CGSize(width: thumbnail * scale, height: thumbnail * scale))
-                } else {
-                    image = await file.byPreparingForDisplay()
-                }
+                let decoded =
+                    if let thumbnail {
+                        await file.byPreparingThumbnail(
+                            ofSize: CGSize(width: thumbnail * scale, height: thumbnail * scale))
+                    } else {
+                        await file.byPreparingForDisplay()
+                    }
+                // The decode can't be cancelled: if the cell left the screen meanwhile, don't keep its image.
+                guard !Task.isCancelled else { return }
+                image = decoded
             }
     }
 }

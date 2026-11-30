@@ -18,9 +18,16 @@ public enum RemuxVerifier {
         // FLAC hashes samples as signed little-endian integers, ceil(bits / 8) bytes each, right-aligned. Apple's
         // decoder writes the same bytes for 16 and 24 bits; 8-bit sign and 12- or 20-bit alignment differ.
         let hasMD5 = info.md5.contains { $0 != 0 }
-        let expected =
-            hasMD5 && [16, 24].contains(info.bitsPerSample)
-            ? info.md5 : try decodeWithAudioToolbox(original, info, limit: decoded.samples).md5
+        let expected: Data
+        if hasMD5 && [16, 24].contains(info.bitsPerSample) {
+            expected = info.md5
+        } else {
+            // Off Swift's cooperative pool, like `decode`: a whole file's decode would hold one of its few threads.
+            let samples = decoded.samples
+            expected = try await withTaskExecutorPreference(decoding) {
+                try decodeWithAudioToolbox(original, info, limit: samples).md5
+            }
+        }
         guard decoded.md5 == expected else { throw FLACError.audioMismatch }
     }
 

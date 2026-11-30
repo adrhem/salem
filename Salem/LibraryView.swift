@@ -247,7 +247,9 @@ struct RecentlyPlayedShelf<Header: View>: View {
         .refreshable { await app.refresh() }
         // Again when a scan changed the library or another playlist starts playing.
         .task(id: [app.libraryRevision, app.player?.playlist?.id.map(Int.init) ?? -1]) {
-            playlists = (try? await app.scanner?.database.recentlyPlayed()) ?? []
+            let loaded = (try? await app.scanner?.database.recentlyPlayed()) ?? []
+            guard !Task.isCancelled else { return }  // a newer load replaces this one: keep what's shown
+            playlists = loaded
         }
     }
 }
@@ -271,11 +273,12 @@ struct AlbumShelf<Header: View>: View {
         .refreshable { await app.refresh() }
         .task(id: app.libraryRevision) {
             guard let database = app.scanner?.database else { return }
-            if let artist {
-                albums = (try? await database.albums(by: artist)) ?? []
-            } else {
-                albums = (try? await database.albums()) ?? []
-            }
+            let loaded =
+                if let artist { (try? await database.albums(by: artist)) ?? [] } else {
+                    (try? await database.albums()) ?? []
+                }
+            guard !Task.isCancelled else { return }
+            albums = loaded
         }
     }
 }
@@ -326,7 +329,9 @@ struct FolderShelf<Header: View>: View {
         }
         .refreshable { await app.refresh() }
         .task(id: app.libraryRevision) {
-            contents = (try? await app.scanner?.database.contents(of: "")) ?? FolderContents()
+            let loaded = (try? await app.scanner?.database.contents(of: "")) ?? FolderContents()
+            guard !Task.isCancelled else { return }
+            contents = loaded
         }
     }
 
@@ -350,7 +355,9 @@ struct FolderTile: View {
             layout: layout, placeholder: "folder", inList: inList
         )
         .task(id: app.libraryRevision) {
-            summary = try? await app.scanner?.database.summary(of: .folder(path: path))
+            let found = try? await app.scanner?.database.summary(of: .folder(path: path))
+            guard !Task.isCancelled else { return }
+            summary = found
         }
     }
 }
@@ -392,7 +399,9 @@ struct SearchResultsList: View {
 
     var body: some View {
         let matchingPlaylists = playlists.filter { "\($0.title) \($0.subtitle ?? "")".matchesSearch(query) }
-        let matchingFolders = folders.filter { URL(filePath: $0).lastPathComponent.matchesSearch(query) }.prefix(50)
+        // Lazily: stops at the 50th match instead of folding every folder name on each keystroke.
+        let matchingFolders = Array(
+            folders.lazy.filter { URL(filePath: $0).lastPathComponent.matchesSearch(query) }.prefix(50))
         let found =
             (results.map { !$0.artists.isEmpty || !$0.albums.isEmpty || !$0.tracks.isEmpty } ?? false)
             || !matchingPlaylists.isEmpty || !matchingFolders.isEmpty
@@ -433,12 +442,15 @@ struct SearchResultsList: View {
         }
         // A new search per keystroke cancels the last one's task: each is a few milliseconds (`make bench`).
         .task(id: query) {
-            results = try? await app.scanner?.database.search(query)
+            let found = try? await app.scanner?.database.search(query)
+            guard !Task.isCancelled else { return }  // the next keystroke's search replaces this one
+            results = found
         }
         .task(id: app.libraryRevision) {
             guard let database = app.scanner?.database else { return }
-            playlists = (try? await database.recentlyPlayed()) ?? []
-            folders = (try? await database.allFolders()) ?? []
+            let (played, all) = ((try? await database.recentlyPlayed()) ?? [], (try? await database.allFolders()) ?? [])
+            guard !Task.isCancelled else { return }
+            (playlists, folders) = (played, all)
         }
     }
 

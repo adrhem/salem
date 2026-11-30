@@ -178,6 +178,11 @@ extension LibraryDatabase {
         try writer.read { try PlaylistState.fetchOne($0, key: playlistID)?.queue }
     }
 
+    /// Whether the playlist has a saved queue, without decoding it (a 20,000-track queue is ~1.4 MB of JSON).
+    public func hasSavedQueue(_ playlistID: Int64) throws -> Bool {
+        try writer.read { try PlaylistState.exists($0, key: playlistID) }
+    }
+
     public func save(_ queue: QueueState, of playlistID: Int64, at date: Date) throws {
         try writer.write { try PlaylistState(playlistID: playlistID, queue: queue, playedAt: date).save($0) }
     }

@@ -23,7 +23,8 @@ public struct LibraryScanner: Sendable {
         public var unchanged = 0
         public var removed = 0
         /// Files that couldn't be stored (unreadable, not valid FLAC, failed verification), this time or before.
-        /// They stay out of the library and are skipped until they change, or `retryingFailures` is set.
+        /// They stay out of the library and are skipped until they change, or `retryingFailures` is set; a file that
+        /// stopped the app, until it changes.
         public var failures: [Failure] = []
         /// False when some folder couldn't be listed; nothing was removed then.
         public var listingComplete = true

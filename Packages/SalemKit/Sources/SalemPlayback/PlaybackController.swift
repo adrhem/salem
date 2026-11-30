@@ -212,7 +212,8 @@ public final class PlaybackController {
         positionIsLive = false
         engine.load(url, at: state.elapsed)
         playing ? engine.play() : engine.pause()
-        if let id = playlist?.id { persist(state, of: id) }
+        // The property, not the parameter: that one is nil for a skip, a jump or a rescan within the playlist.
+        if let id = self.playlist?.id { persist(state, of: id) }
         onChange?()
     }
 
@@ -227,6 +228,8 @@ public final class PlaybackController {
         engine.refreshUpcoming()
     }
 
+    // ponytail: the whole queue is encoded and written on the main thread at each track change: 6 ms for 20,000
+    // tracks (`make bench`, release, on a Mac). If it ever shows as a hitch on a phone, write it off the main thread.
     private func persist(_ queue: QueueState, of playlistID: Int64) {
         attempt { try database.save(queue, of: playlistID, at: .now) }
     }

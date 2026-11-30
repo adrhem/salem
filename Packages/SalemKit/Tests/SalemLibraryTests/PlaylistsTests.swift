@@ -30,6 +30,7 @@ struct PlaylistsTests {
         try database.save(queue, of: first, at: Date(timeIntervalSinceReferenceDate: 10))
         try database.save(queue, of: second, at: Date(timeIntervalSinceReferenceDate: 20))
         #expect(try database.lastPlayed()?.playlist.id == second)
+        #expect(try database.hasSavedQueue(first) && !database.hasSavedQueue(first + 100))
 
         try database.save(queue, of: first, at: Date(timeIntervalSinceReferenceDate: 30))  // replaces its row
         let last = try #require(try database.lastPlayed())

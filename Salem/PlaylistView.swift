@@ -11,7 +11,7 @@ struct FolderView: View {
     @State private var rules = PlaybackRules.appDefaults
 
     var body: some View {
-        let title = URL(filePath: path).lastPathComponent
+        let title = summary?.title ?? URL(filePath: path).lastPathComponent  // "All Music" for the top
         let count = contents.trackIDs(includeSubfolders: rules.includeSubfolders).count
         List {
             Section {
@@ -22,7 +22,7 @@ struct FolderView: View {
             }
             Section {
                 ForEach(contents.folders, id: \.self) { name in
-                    FolderTile(path: "\(path)/\(name)", layout: .list, inList: true)
+                    FolderTile(path: path.isEmpty ? name : "\(path)/\(name)", layout: .list, inList: true)
                 }
             }
             TrackList(folder: path, entries: contents.tracks)
@@ -33,8 +33,10 @@ struct FolderView: View {
         .refreshable { await app.refresh() }
         .task(id: [app.libraryRevision, app.rulesRevision]) {
             guard let database = app.scanner?.database else { return }
-            contents = (try? await database.contents(of: path)) ?? FolderContents()
-            summary = try? await database.summary(of: .folder(path: path))
+            let loaded = (try? await database.contents(of: path)) ?? FolderContents()
+            let found = try? await database.summary(of: .folder(path: path))
+            guard !Task.isCancelled else { return }  // a newer load replaces this one: keep what's shown
+            (contents, summary) = (loaded, found)
             rules = (try? database.savedPlaylist(for: .folder(path: path)))?.rules ?? .appDefaults
         }
     }
@@ -74,8 +76,10 @@ struct AlbumView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { RulesButton(source: .album(id: id), title: album?.title ?? "") }
         .task(id: app.libraryRevision) {
-            album = try? await app.scanner?.database.album(id)
-            tracks = (try? await app.scanner?.database.tracks(of: id)) ?? []
+            let found = try? await app.scanner?.database.album(id)
+            let loaded = (try? await app.scanner?.database.tracks(of: id)) ?? []
+            guard !Task.isCancelled else { return }
+            (album, tracks) = (found, loaded)
         }
     }
 

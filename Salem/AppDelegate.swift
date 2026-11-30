@@ -22,6 +22,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     @ObservationIgnored private(set) var player: PlaybackController?
     @ObservationIgnored private var systemControls: SystemControls?
     @ObservationIgnored private var scan: Task<Void, Never>?
+    /// Keeps the app running while a scan finishes after it goes to the background. Suspended mid-import, the files
+    /// in flight would look like they stopped the app, and the one retried alone could be skipped for good.
+    @ObservationIgnored private var scanInBackground = UIBackgroundTaskIdentifier.invalid
     @ObservationIgnored private let log = Logger(
         subsystem: Bundle.main.bundleIdentifier ?? "Salem", category: "library")
     /// `make run-synthetic` (debug builds only): a made-up 20,000-track library, rows without audio, for performance
@@ -79,8 +82,14 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     func scanDocuments(retryingFailures: Bool = false) {
         guard let scanner, scan == nil, !isSynthetic else { return }
         // Utility: it runs on every return to the foreground, and the music playing matters more.
+        scanInBackground = UIApplication.shared.beginBackgroundTask(withName: "Library scan") { [weak self] in
+            self?.endScanInBackground()  // out of time: the files in flight are retried on the next scan
+        }
         scan = Task(priority: .utility) {
-            defer { scan = nil }
+            defer {
+                scan = nil
+                endScanInBackground()
+            }
             do {
                 let report = try await scanner.scan(.documentsDirectory, retryingFailures: retryingFailures)
                 // Views reload, and the queue playing follows its folder or album, only when something changed.
@@ -104,8 +113,15 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 
     /// Scans now (or joins the scan running) and returns when it's done: pull to refresh.
     func refresh() async {
+        await scan?.value  // a scan already running doesn't retry failures: let it finish, then scan again
         scanDocuments(retryingFailures: true)  // asked for: a file that failed gets another chance
         await scan?.value
+    }
+
+    private func endScanInBackground() {
+        guard scanInBackground != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(scanInBackground)
+        scanInBackground = .invalid
     }
 
     /// Plays the playlist of `source` with what it holds now, per its rules (subfolders or not, plan D10): from
@@ -161,7 +177,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         guard let database = scanner?.database, let playlist = try? database.savedPlaylist(for: source),
             playlist.rules.onReturn == .resume, let id = playlist.id
         else { return false }
-        return (try? database.savedQueue(of: id)) != nil
+        return (try? database.hasSavedQueue(id)) ?? false
     }
 
     func track(_ id: TrackID) -> Track? {

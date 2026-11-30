@@ -1,5 +1,6 @@
 import Foundation
 import GRDB
+import SalemCore
 import Testing
 
 @testable import SalemLibrary
@@ -66,6 +67,13 @@ struct LibraryBenchmark {
                 _ = try? await library.search(text)
             }
         }
+        // Playing the top folder ("All Music"): its queue is saved on every track change, on the main thread.
+        var rng = SplitMix64(seed: 1)
+        let queue = QueueState(trackIDs: top.playlist, rules: PlaybackRules(shuffle: true), using: &rng)
+        let id = try #require(try library.playlist(for: .folder(path: "")).id)
+        await time("save a 20,000-track queue") { try? library.save(queue, of: id, at: .now) }
+        await time("read it back") { _ = try? library.savedQueue(of: id) }
+        await time("check it's there") { _ = try? library.hasSavedQueue(id) }
     }
 
     /// Runs `body` once to warm up, then `runs` times, and prints the median.

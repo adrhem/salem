@@ -213,6 +213,19 @@ extension PlaybackControllerTests {
         #expect(controller.queue?.current == "b" && controller.queue?.order.count == tracks.count)
     }
 
+    /// Every way the track changes is saved, not only playing a playlist: a relaunch resumes the track you were on.
+    @Test func skipsJumpsAndRescansAreSaved() throws {
+        controller.play(tracks, in: album)
+        controller.next()
+        #expect(try database.lastPlayed()?.queue.current == "b")
+        controller.jump(to: "d")
+        #expect(try database.lastPlayed()?.queue.current == "d")
+        controller.previous()
+        #expect(try database.lastPlayed()?.queue.current == "c")
+        controller.reconcile(with: ["a", "b", "d"])  // "c" is gone
+        #expect(try database.lastPlayed()?.queue.current == "d")
+    }
+
     @Test func rulesArePerPlaylistAndSaved() throws {
         controller.play(tracks, in: album)
         controller.setShuffle(true)
