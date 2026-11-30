@@ -1,5 +1,6 @@
 import OSLog
 import SalemLibrary
+import SalemPlayback
 import UIKit
 
 /// Process-level composition root (plan D5).
@@ -10,6 +11,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "Salem", category: "library")
     /// Nil only if the library couldn't be opened at launch (logged).
     private(set) var scanner: LibraryScanner?
+    /// Nil like `scanner`. Restored at launch, paused where it was left (plan D10).
+    private(set) var player: PlaybackController?
+    private var systemControls: SystemControls?
     private var scan: Task<Void, Never>?
 
     func application(
@@ -25,10 +29,16 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
                 values.isExcludedFromBackup = true
                 try url.setResourceValues(values)
             }
-            scanner = LibraryScanner(
-                database: try .open(at: library.appending(path: "library.sqlite")),
-                blobs: BlobStore(directory: library.appending(path: "blobs")),
-                artwork: ArtworkStore(directory: library.appending(path: "artwork")))
+            let database = try LibraryDatabase.open(at: library.appending(path: "library.sqlite"))
+            let blobs = BlobStore(directory: library.appending(path: "blobs"))
+            let artwork = ArtworkStore(directory: library.appending(path: "artwork"))
+            scanner = LibraryScanner(database: database, blobs: blobs, artwork: artwork)
+            let player = PlaybackController(
+                engine: AVQueuePlayerEngine(), database: database,
+                trackURL: { try? database.blob($0).map(blobs.url(for:)) })
+            systemControls = SystemControls(controller: player, database: database, artwork: artwork)
+            player.restore()
+            self.player = player
         } catch {
             log.fault("Couldn't open the library: \(error)")
         }

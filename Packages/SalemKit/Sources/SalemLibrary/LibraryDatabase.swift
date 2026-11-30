@@ -23,6 +23,11 @@ public struct LibraryDatabase: Sendable {
         return try LibraryDatabase(DatabasePool(path: url.path))
     }
 
+    /// An empty database in memory, for tests and previews.
+    public static func inMemory() throws -> LibraryDatabase {
+        try LibraryDatabase(DatabaseQueue())
+    }
+
     static var migrator: DatabaseMigrator {
         var migrator = DatabaseMigrator()
         #if DEBUG
@@ -63,6 +68,17 @@ public struct LibraryDatabase: Sendable {
                 // No ON DELETE: a blob that a path still points to can't be deleted (D8 reference counting).
                 t.column("blobID", .text).notNull().indexed().references("blob")
                 t.primaryKey(["sourceID", "path"])
+            }
+            // Plan D10. A playlist exists once it has been played: its rules, then its queue (order, position).
+            try db.create(table: "playlist") { t in
+                t.autoIncrementedPrimaryKey("id")
+                t.column("source", .jsonText).notNull().unique()
+                t.column("rules", .jsonText).notNull()
+            }
+            try db.create(table: "playlistState") { t in
+                t.primaryKey("playlistID", .integer).references("playlist", onDelete: .cascade)
+                t.column("queue", .jsonText).notNull()
+                t.column("playedAt", .double).notNull().indexed()
             }
         }
         return migrator

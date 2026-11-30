@@ -1,35 +1,44 @@
 import Foundation
 import SalemCore
+import SalemLibrary
 import Testing
 
 @testable import SalemPlayback
 
-/// The controller against a fake engine: `finishTrack()` stands in for the end of the current track.
+/// The controller against a fake engine and an in-memory database: `finishTrack()` stands in for the end of the
+/// current track, and a second controller on the same database for a relaunch.
 @MainActor
 struct PlaybackControllerTests {
+    let database: LibraryDatabase
     let engine = FakeEngine()
     let controller: PlaybackController
     let tracks = ["a", "b", "c", "d"]
+    let album = PlaylistSource.folder(path: "Album")
 
-    init() {
-        controller = PlaybackController(
-            engine: engine, trackURL: { URL(filePath: "/\($0).m4a") }, rng: SplitMix64(seed: 7))
+    init() throws {
+        database = try .inMemory()
+        controller = Self.controller(engine, database)
+    }
+
+    static func controller(_ engine: FakeEngine, _ database: LibraryDatabase) -> PlaybackController {
+        PlaybackController(
+            engine: engine, database: database, trackURL: { URL(filePath: "/\($0).m4a") }, rng: SplitMix64(seed: 7))
     }
 
     @Test func playingFromATrackLoadsItAndQueuesTheNextOne() {
-        controller.play(tracks, from: .folder(path: "Album"), startingAt: "b")
+        controller.play(tracks, in: album, startingAt: "b")
         #expect(engine.playing == "b" && engine.queued == "c")
         #expect(controller.isPlaying && controller.queue?.current == "b")
     }
 
     @Test func eachEndMovesTheQueueToWhatTheEngineQueued() {
-        controller.play(tracks, from: .folder(path: "Album"))
+        controller.play(tracks, in: album)
         engine.finishTrack()
         #expect(controller.queue?.current == "b" && engine.queued == "c")
     }
 
     @Test func theEndOfTheQueueWithRepeatOffStopsAtTheTop() {
-        controller.play(tracks, from: .folder(path: "Album"), startingAt: "d")
+        controller.play(tracks, in: album, startingAt: "d")
         #expect(engine.queued == nil)
         engine.finishTrack()
         #expect(engine.playing == "a" && !controller.isPlaying && controller.queue?.current == "a")
@@ -38,9 +47,9 @@ struct PlaybackControllerTests {
     /// The invariant behind `upcoming`: with shuffle + repeat all, every cycle end reshuffles, and the engine must still
     /// play exactly what the queue says.
     @Test func withShuffleAndRepeatAllTheEngineAndTheQueueNeverDisagree() {
+        controller.play(tracks, in: album)
         controller.setShuffle(true)
         controller.setRepeat(.all)
-        controller.play(tracks, from: .folder(path: "Album"))
         var played: [String] = []
         for _ in 0..<(tracks.count * 25) {
             #expect(engine.playing == controller.queue?.current)
@@ -54,8 +63,8 @@ struct PlaybackControllerTests {
     }
 
     @Test func repeatOneRepeatsAtTheEndButNotOnASkip() {
+        controller.play(tracks, in: album)
         controller.setRepeat(.one)
-        controller.play(tracks, from: .folder(path: "Album"))
         #expect(engine.queued == "a")
         engine.finishTrack()
         #expect(engine.playing == "a" && engine.queued == "a")
@@ -64,13 +73,13 @@ struct PlaybackControllerTests {
     }
 
     @Test func aSkipOnTheLastTrackWithRepeatOffStops() {
-        controller.play(tracks, from: .folder(path: "Album"), startingAt: "d")
+        controller.play(tracks, in: album, startingAt: "d")
         controller.next()
         #expect(engine.playing == "a" && !controller.isPlaying)
     }
 
     @Test func previousRestartsAfterThreeSecondsAndGoesBackBefore() {
-        controller.play(tracks, from: .folder(path: "Album"), startingAt: "c")
+        controller.play(tracks, in: album, startingAt: "c")
         engine.elapsed = 10
         controller.previous()
         #expect(engine.playing == "c" && engine.elapsed == 0)
@@ -80,7 +89,7 @@ struct PlaybackControllerTests {
     }
 
     @Test func turningShuffleOnKeepsTheTrackAndRequeues() {
-        controller.play(tracks, from: .folder(path: "Album"))
+        controller.play(tracks, in: album)
         engine.elapsed = 42
         controller.setShuffle(true)
         #expect(engine.playing == "a" && engine.elapsed == 42 && engine.loads == 1)
@@ -88,9 +97,62 @@ struct PlaybackControllerTests {
     }
 
     @Test func aPauseFromTheSystemReachesTheController() {
-        controller.play(tracks, from: .folder(path: "Album"))
+        controller.play(tracks, in: album)
         engine.pause()  // e.g. a phone call
         #expect(!controller.isPlaying)
+    }
+}
+
+extension PlaybackControllerTests {
+    @Test func aRelaunchRestoresTheTrackAndSecondPaused() throws {
+        controller.play(tracks, in: album, startingAt: "c")
+        engine.elapsed = 83.5
+        controller.save()  // what going to the background does
+
+        let relaunched = FakeEngine()
+        Self.controller(relaunched, database).restore()
+        #expect(relaunched.playing == "c" && relaunched.elapsed == 83.5 && !relaunched.isPlaying)
+        #expect(relaunched.queued == "d")
+    }
+
+    @Test func aSaveBeforeTheEngineReachedTheRestoredSecondKeepsIt() throws {
+        controller.play(tracks, in: album, startingAt: "c")
+        engine.elapsed = 83.5
+        controller.save()
+
+        let relaunched = FakeEngine()
+        let restored = Self.controller(relaunched, database)
+        restored.restore()
+        relaunched.elapsed = 0  // AVPlayer before the item is ready
+        restored.save()
+        #expect(try database.lastPlayed()?.queue.elapsed == 83.5)
+    }
+
+    @Test func comingBackToAPlaylistResumesWhereItWasLeft() {
+        controller.play(tracks, in: album, startingAt: "c")
+        engine.elapsed = 30
+        controller.play(["x", "y"], in: .folder(path: "Other"))
+        #expect(engine.playing == "x")
+        controller.play(tracks, in: album)
+        #expect(engine.playing == "c" && engine.elapsed == 30)
+    }
+
+    @Test func withNewCycleComingBackStartsOver() throws {
+        controller.play(tracks, in: album, startingAt: "c")
+        var playlist = try #require(controller.playlist)
+        playlist.rules.onReturn = .newCycle  // the per-playlist settings screen (Phase 3)
+        try database.update(playlist)
+        controller.play(["x"], in: .folder(path: "Other"))
+        controller.play(tracks, in: album)
+        #expect(engine.playing == "a" && engine.elapsed == 0)
+    }
+
+    @Test func rulesArePerPlaylistAndSaved() throws {
+        controller.play(tracks, in: album)
+        controller.setShuffle(true)
+        controller.play(["x"], in: .folder(path: "Other"))
+        #expect(!controller.rules.shuffle)
+        #expect(try database.playlist(for: album).rules.shuffle)
     }
 }
 
@@ -129,6 +191,7 @@ final class FakeEngine: PlaybackEngine {
 
     func seek(to time: TimeInterval) {
         elapsed = time
+        onEvent?(.timeJumped)
     }
 
     func finishTrack() {

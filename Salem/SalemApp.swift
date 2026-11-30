@@ -9,9 +9,14 @@ struct SalemApp: App {
         WindowGroup {
             Text("Salem")
         }
-        // On launch and on every return to the foreground: files may have been copied in meanwhile.
         .onChange(of: scenePhase, initial: true) { _, phase in
-            if phase == .active { appDelegate.scanDocuments() }
+            switch phase {
+            // On launch and on every return to the foreground: files may have been copied in meanwhile.
+            case .active: appDelegate.scanDocuments()
+            // The app may be killed from here without notice: save the second (plan D10).
+            case .background: appDelegate.player?.save()
+            default: break
+            }
         }
     }
 }

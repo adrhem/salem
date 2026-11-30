@@ -14,7 +14,7 @@ struct AVQueuePlayerEngineTests {
         var upcoming: [URL] = [second]
         var events: [PlaybackEvent] = []
         engine.upcoming = { upcoming.isEmpty ? nil : upcoming.removeFirst() }
-        engine.onEvent = { if $0 != .playingChanged { events.append($0) } }
+        engine.onEvent = { if [.advanced, .ended].contains($0) { events.append($0) } }
 
         engine.load(first, at: 0)
         engine.play()

@@ -8,6 +8,8 @@ public enum PlaybackEvent: Equatable, Sendable {
     case ended
     /// Playing or paused changed, by us or by the system (an interruption, headphones unplugged).
     case playingChanged
+    /// The position inside the current track jumped: a seek, or the start position of a `load` reached.
+    case timeJumped
 }
 
 /// The player behind `PlaybackController` (plan D2): it holds only the current track and the upcoming one, and the
@@ -43,6 +45,7 @@ public final class AVQueuePlayerEngine: PlaybackEngine {
     private var current: AVPlayerItem?
     private var next: AVPlayerItem?
     private var observations: [NSKeyValueObservation] = []
+    private var timeJumps: (any NSObjectProtocol)?
 
     public init() {
         // KVO may call back on any thread: hop to the main actor. Each handler re-reads the player's state instead of
@@ -55,6 +58,19 @@ public final class AVQueuePlayerEngine: PlaybackEngine {
                 Task { @MainActor in self?.onEvent?(.playingChanged) }
             },
         ]
+        timeJumps = NotificationCenter.default.addObserver(
+            forName: AVPlayerItem.timeJumpedNotification, object: nil, queue: nil
+        ) { [weak self] note in
+            let item = note.object.map { ObjectIdentifier($0 as AnyObject) }
+            Task { @MainActor in
+                guard let self, let current = self.current, item == ObjectIdentifier(current) else { return }
+                self.onEvent?(.timeJumped)
+            }
+        }
+    }
+
+    isolated deinit {
+        timeJumps.map(NotificationCenter.default.removeObserver)
     }
 
     public var isPlaying: Bool { player.rate != 0 }

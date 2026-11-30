@@ -77,7 +77,9 @@ Draft schema:
 - `blob`: one row per unique file content: SHA-256, size, local file name. This is the track identity (D8 dedup).
 - `track`: tags read from a blob: title, artist, album artist, album, disc, track number, year, duration, every tag as JSON (ReplayGain, MusicBrainz IDs), and the cover's file name in the artwork store (covers are files named by their SHA-256, shared by an album's tracks). One per blob.
 - `sync_entry`: one row per remote path `(source, relative path)` with its remote size, mtime, ETag and the blob it points to. Many paths can point to one blob.
-- `track_fts` (FTS5), `playlist` + `playlist_rules` + `playlist_state` (D10).
+- `playlist`: one per source (folder or album), created the first time it's played, with its rules as JSON (D10).
+- `playlist_state`: one per playlist, its queue as JSON (order, position, second) and when it was last played; the latest is what launch restores.
+- `track_fts` (FTS5).
 
 Albums are derived with `GROUP BY` or a view. Because tracks are per blob, a song present in several synced folders shows up once in albums and search.
 
@@ -189,7 +191,7 @@ Rules:
 - **Jumping to a track** (tapping it): without shuffle, playback moves there. With shuffle, the track is moved to right after the current one and plays, so the cycle stays a full permutation and no unplayed track is skipped.
 - **`lastPlayed`** is the last track handed to playback. It equals the current track except after a sync removed it, which is why it's stored.
 - **Coming back to a playlist** follows `onReturn`. `.resume` keeps its order and position. `.newCycle` reshuffles, and the new cycle never starts with that playlist's `lastPlayed`.
-- **Persistence:** saved on every track change. The elapsed time is saved every ~5 s, on going to the background and on interruptions. On launch, including a CarPlay-only launch, the state is restored paused at the exact second.
+- **Persistence:** saved on every track change. The elapsed time is saved every ~5 s, on going to the background and when the audio session is interrupted. On launch, including a CarPlay-only launch, the last playlist played is restored paused at the exact second. Coming back to a playlist reconciles its saved queue with its current tracks before applying `onReturn`.
 - **Reconcile after a sync:** removed tracks leave `order`, with `position` adjusted. New tracks join in natural order, or at random positions in the not-yet-played part when shuffle is on.
 - **Tests:** an injected seeded RNG. The standard library has none, so we add a ~10-line SplitMix64. Property tests run 1,000 consecutive cycles and check that each is a full permutation whose first track differs from the previous cycle's last.
 
@@ -239,7 +241,7 @@ Ordered by dependency. Every step ends with something verifiable and a proposed 
 - [x] Getting music in before sync exists: `UIFileSharingEnabled` + `LSSupportsOpeningDocumentsInPlace`, so you copy folders with Finder or the Files app; on the Simulator, `make sim-music MUSIC=<folder>`.
 - [x] `SalemLibrary`: GRDB schema and migrations, FLAC metadata parser + fixtures, M4A via AVFoundation, artwork cache, scanner. The scanner mirrors Documents: a file deleted there leaves the library. M4A files are cloned into the blob store (APFS clones share disk blocks); FLAC files take twice their size while the original stays in Documents.
 - [x] FLAC → MP4 muxer (D2): walk the FLAC frames, write `ftyp` + `moov` (`fLaC`/`dfLa`, exact sample table) + `mdat`; verify against `STREAMINFO`'s MD5. Tests with tiny generated fixtures, including a last frame shorter than the rest. Imported FLAC files are remuxed by the scanner.
-- [ ] `SalemPlayback`: `AVAudioSession(.playback)`, `PlaybackEngine` (AVQueuePlayer, or the fallback per the spike), `MPNowPlayingInfoCenter`, `MPRemoteCommandCenter`, persistence and restore from the `AppDelegate`.
+- [x] `SalemPlayback`: `AVAudioSession(.playback)`, `PlaybackEngine` (AVQueuePlayer, or the fallback per the spike), `MPNowPlayingInfoCenter`, `MPRemoteCommandCenter`, persistence and restore from the `AppDelegate`. Each folder played becomes a playlist with its own rules and saved queue (D10).
 - [ ] Minimal UI: folders → tracks → Now Playing.
 - **Verify:** plays in the background and responds to the lock screen and Control Center (on a device). Force-quit and relaunch: same track, same second. A remuxed FLAC seeks exactly and plays gapless (D2 method).
 
