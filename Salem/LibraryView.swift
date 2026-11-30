@@ -28,6 +28,26 @@ enum Layout: String {
     case grid
 }
 
+/// List or grid, both in sight with the current one selected.
+struct LayoutPicker: View {
+    @Binding var layout: Layout
+
+    var body: some View {
+        Picker("Layout", selection: $layout.animation()) {
+            Label("List", systemImage: "list.bullet").tag(Layout.list)
+            Label("Grid", systemImage: "square.grid.2x2").tag(Layout.grid)
+        }
+        .pickerStyle(.segmented)
+        .labelStyle(.iconOnly)
+        .fixedSize()
+    }
+
+    /// In the toolbar, without the glass the toolbar would draw around the picker's own.
+    static func item(_ layout: Binding<Layout>) -> some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) { LayoutPicker(layout: layout) }.sharedBackgroundVisibility(.hidden)
+    }
+}
+
 /// The library's three shelves.
 enum Shelf: String, CaseIterable {
     case playlists = "Playlists"
@@ -63,15 +83,7 @@ struct LibraryHome: View {
             text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Titles, artists, albums"
         )
         .toolbar {
-            if query.isEmpty {
-                let layout = layout
-                Button(
-                    layout.wrappedValue == .grid ? "Show as List" : "Show as Grid",
-                    systemImage: layout.wrappedValue == .grid ? "list.bullet" : "square.grid.2x2"
-                ) {
-                    withAnimation { layout.wrappedValue = layout.wrappedValue == .grid ? .list : .grid }
-                }
-            }
+            if query.isEmpty { LayoutPicker.item(layout) }
         }
     }
 
@@ -291,14 +303,7 @@ struct ArtistView: View {
     var body: some View {
         AlbumShelf(layout: layout, artist: artist) { EmptyView() }
             .navigationTitle(artist.name)
-            .toolbar {
-                Button(
-                    layout == .grid ? "Show as List" : "Show as Grid",
-                    systemImage: layout == .grid ? "list.bullet" : "square.grid.2x2"
-                ) {
-                    withAnimation { layout = layout == .grid ? .list : .grid }
-                }
-            }
+            .toolbar { LayoutPicker.item($layout) }
     }
 }
 
