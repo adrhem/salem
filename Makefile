@@ -38,9 +38,12 @@ run: build ## Build, then install and launch on the simulator
 	xcrun simctl launch '$(SIM)' "$$($(BUNDLE_ID) $(APP)/Info.plist)"
 
 sim-music: ## Copy a folder into the app's Documents on the simulator; needs `make run` first (MUSIC=<folder>)
-	@test -d "$(MUSIC)" || { echo 'Pass MUSIC=<folder>, e.g. make sim-music MUSIC="$$HOME/Music/Some Album"'; exit 1; }
-# Strip a trailing slash: BSD cp would copy the folder's contents instead of the folder.
-	src="$(MUSIC)"; cp -R "$${src%/}" "$$(xcrun simctl get_app_container '$(SIM)' "$$($(BUNDLE_ID) $(APP)/Info.plist)" data)/Documents/"
+# A quoted ~ reaches make unexpanded, so expand a leading ~/ here. Strip a trailing slash: BSD cp would copy
+# the folder's contents instead of the folder.
+	@src="$(MUSIC)"; case "$$src" in "~/"*) src="$$HOME/$${src#??}" ;; esac; src="$${src%/}"; \
+	test -d "$$src" || { echo "Not a folder: '$$src'. Pass MUSIC=<folder>, e.g. MUSIC=\"\$$HOME/Music/Some Album\""; exit 1; }; \
+	docs="$$(xcrun simctl get_app_container '$(SIM)' "$$($(BUNDLE_ID) $(APP)/Info.plist)" data)/Documents" && \
+	cp -R "$$src" "$$docs/" && echo "Copied '$$src' into $$docs"
 
 device: generate ## Build, install and launch on a connected iPhone (DEVICE=<UDID>)
 	@test -n "$(DEVICE)" || { echo 'No physical device found: connect and unlock the iPhone, or pass DEVICE=<UDID>.'; exit 1; }
