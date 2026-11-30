@@ -178,7 +178,11 @@ struct PlaylistTile: View {
             case .grid: cell
             }
         }
-        if inList { link } else { link.buttonStyle(.plain) }
+        Group { if inList { link } else { link.buttonStyle(.plain) } }
+            .contextMenu {
+                Button("Play", systemImage: "play.fill") { Task { await app.play(summary.source) } }
+                Button("Shuffle", systemImage: "shuffle") { Task { await app.shuffle(summary.source) } }
+            }
     }
 
     private var isPlaying: Bool { app.player?.playlist?.source == summary.source }
@@ -196,7 +200,7 @@ struct PlaylistTile: View {
             }
             .lineLimit(1)
             Spacer()
-            if isPlaying { PlayingIndicator() }
+            PlayOrPlaying(isPlaying: isPlaying, title: summary.title) { await app.play(summary.source) }
             if !inList { Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary) }
         }
         .contentShape(.rect)
@@ -207,9 +211,9 @@ struct PlaylistTile: View {
             Cover(url: app.coverURL(summary.artworkID, thumbnail: true), thumbnail: 200, placeholder: placeholder)
                 .clipShape(.rect(cornerRadius: 10))
                 .overlay(alignment: .bottomTrailing) {
-                    if isPlaying {
-                        PlayingIndicator().padding(6).background(.regularMaterial, in: .circle).padding(6)
-                    }
+                    PlayOrPlaying(isPlaying: isPlaying, title: summary.title) { await app.play(summary.source) }
+                        .background(.regularMaterial, in: .circle)
+                        .padding(4)
                 }
                 .padding(.bottom, 6)
             Text(summary.title).font(.subheadline.weight(.semibold))
@@ -218,6 +222,28 @@ struct PlaylistTile: View {
         }
         .lineLimit(1)
         .contentShape(.rect)
+    }
+}
+
+/// On a tile: the playing mark on the one playing, a play button on the others, so a playlist starts (or resumes,
+/// per its rules) without opening it. A button inside the tile's link: the innermost control takes the tap.
+struct PlayOrPlaying: View {
+    let isPlaying: Bool
+    let title: String
+    let play: () async -> Void
+
+    var body: some View {
+        Group {
+            if isPlaying {
+                PlayingIndicator()
+            } else {
+                Button("Play \(title)", systemImage: "play.fill") { Task { await play() } }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+            }
+        }
+        .frame(width: 36, height: 36)
+        .contentShape(.circle)
     }
 }
 
