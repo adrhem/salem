@@ -33,12 +33,15 @@ The Xcode project is generated from `project.yml` and is not committed, so you n
 brew install xcodegen xcode-build-server
 
 make          # list every target
+make hooks    # once per clone: lint + test before every push
 make test     # package tests on macOS, no simulator
 make run      # generate the project, build, and launch on the iPhone 18 Pro simulator
 make run SIM="iPhone 18 Pro Max"   # another simulator
 ```
 
 The full list is in [AGENTS.md](AGENTS.md#commands); each target's raw command is in the [Makefile](Makefile).
+
+CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs `make check` on every pull request to `main` and on every release; pull requests merge only when it passes.
 
 ### Signing for a device
 
@@ -49,7 +52,13 @@ DEVELOPMENT_TEAM = ABCDE12345
 PRODUCT_BUNDLE_IDENTIFIER = com.example.salem
 ```
 
-Then sign in once in Xcode under *Settings > Accounts*, so `xcodebuild -allowProvisioningUpdates` can manage profiles.
+Then, once:
+
+1. Sign in to Xcode under *Settings > Accounts* with an Apple ID on that team. This is the only step that needs the Xcode GUI.
+2. Connect the iPhone by USB, unlock it and tap *Trust This Computer*.
+3. Turn on *Settings > Privacy & Security > Developer Mode* on the iPhone (it restarts), then confirm *Turn On* after unlocking.
+
+`make device` builds, installs and launches the app on the first connected iPhone (`DEVICE=<UDID>` picks another; `xcrun devicectl list devices` lists them). The first run registers the device on the team and creates the development certificate and profile. After that the iPhone can also be reached over Wi-Fi.
 
 ### Editor setup (VS Code)
 
