@@ -78,6 +78,23 @@ struct FLACMetadataTests {
         #expect(throws: FLACError.invalidStreamInfo) { try FLACMetadata(flac([(type: 1, body: Data(count: 8))])) }
     }
 
+    /// STREAMINFO is always 34 bytes. A file declaring 334 (300 junk bytes after the real ones) used to pass the parser
+    /// and then stop the app in the muxer, on every scan.
+    @Test(arguments: [33, 35, 334])
+    func rejectsAStreamInfoOfAnyOtherSize(size: Int) throws {
+        var file = fixture
+        let length = [UInt8(size >> 16), UInt8(size >> 8 & 0xFF), UInt8(size & 0xFF)]
+        file.replaceSubrange(5..<8, with: length)  // the block header after "fLaC": type, then 3 length bytes
+        if size > 34 { file.insert(contentsOf: Data(count: size - 34), at: 42) }
+        if size < 34 { file.remove(at: 41) }
+        #expect(throws: FLACError.invalidStreamInfo) { try FLACMetadata(file) }
+        let source = try temporaryDirectory().appending(path: "bad.flac")
+        try file.write(to: source)
+        #expect(throws: FLACError.invalidStreamInfo) {
+            try FLACRemuxer.remux(source, to: source.deletingLastPathComponent().appending(path: "bad.m4a"))
+        }
+    }
+
     @Test func skipsAMalformedCommentBlock() throws {
         // A vendor length of 1,000 bytes in a 4-byte block.
         let metadata = try FLACMetadata(flac([(0, streamInfoBody), (4, Data([0xE8, 0x03, 0, 0]))]))

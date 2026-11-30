@@ -27,6 +27,10 @@ extension TrackMetadata {
     /// Freeform atoms (`----:com.apple.iTunes:<name>`, e.g. ReplayGain from rsgain) keep their name, uppercased.
     public init(m4a url: URL) async throws {
         let asset = AVURLAsset(url: url)
+        // A video, or anything else renamed .m4a, is not a track.
+        guard try await !asset.loadTracks(withMediaType: .audio).isEmpty else {
+            throw CocoaError(.fileReadCorruptFile, userInfo: [NSURLErrorKey: url])
+        }
         var tags: [String: [String]] = [:]
         var cover: Data?
         for item in try await asset.loadMetadata(for: .iTunesMetadata) {

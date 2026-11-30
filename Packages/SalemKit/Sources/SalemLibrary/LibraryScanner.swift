@@ -46,6 +46,10 @@ public struct LibraryScanner: Sendable {
             try SyncEntry.filter(Column("sourceID") == sourceID).fetchAll(db)
         }
         let entries = Dictionary(uniqueKeysWithValues: known.map { ($0.path, $0) })
+        let crashed = try await database.writer.read { db in
+            try ImportAttempt.filter(Column("sourceID") == sourceID).fetchAll(db)
+        }
+        let crashedPaths = Dictionary(uniqueKeysWithValues: crashed.map { ($0.path, $0) })
 
         // ponytail: one file at a time, and a failed file is retried on every scan. Upgrade path: a few files in
         // parallel (TaskGroup), and remembering (path, size, date) of failures to skip them until they change.
@@ -54,24 +58,52 @@ public struct LibraryScanner: Sendable {
                 report.unchanged += 1
                 continue
             }
+            let attempt = ImportAttempt(sourceID: sourceID, path: file.path, size: file.size, modified: file.modified)
+            if crashedPaths[file.path] == attempt {
+                report.failures.append(Failure(path: file.path, reason: Self.crashedReason))
+                continue
+            }
+            try await database.writer.write { try attempt.save($0) }
             do {
                 try await add(file, sourceID: sourceID)
                 report.added += 1
             } catch {
                 report.failures.append(Failure(path: file.path, reason: String(describing: error)))
             }
+            try await database.writer.write { _ = try attempt.delete($0) }
         }
 
         if listingComplete {
             let present = Set(files.map(\.path))
             let gone = entries.keys.filter { !present.contains($0) }
             report.removed = gone.count
+            let goneAttempts = crashedPaths.keys.filter { !present.contains($0) }
             try await database.writer.write { db in
                 _ = try SyncEntry.filter(Column("sourceID") == sourceID && gone.contains(Column("path"))).deleteAll(db)
+                _ = try ImportAttempt.filter(Column("sourceID") == sourceID && goneAttempts.contains(Column("path")))
+                    .deleteAll(db)
             }
         }
         try await sweep()
         return report
+    }
+
+    static let crashedReason = "The app stopped while importing this file; it's skipped until the file changes."
+
+    /// A file being imported (see the `importAttempt` table).
+    struct ImportAttempt: Codable, Equatable, FetchableRecord, PersistableRecord {
+        var sourceID: Int64
+        var path: String
+        var size: Int64
+        var modified: Date
+
+        static func databaseDateEncodingStrategy(for column: String) -> DatabaseDateEncodingStrategy {
+            .timeIntervalSinceReferenceDate
+        }
+
+        static func databaseDateDecodingStrategy(for column: String) -> DatabaseDateDecodingStrategy {
+            .timeIntervalSinceReferenceDate
+        }
     }
 
     /// One file found on disk, with its path relative to the scanned root.
@@ -99,8 +131,14 @@ public struct LibraryScanner: Sendable {
         let rootPath = root.resolvingSymlinksInPath().path + "/"
         var files: [File] = []
         for case let url as URL in enumerator where ["flac", "m4a"].contains(url.pathExtension.lowercased()) {
-            guard let values = try? url.resourceValues(forKeys: Set(keys)), values.isRegularFile == true,
-                let size = values.fileSize, let modified = values.contentModificationDate
+            // Unreadable attributes make the listing incomplete: the file is there, so it must not count as gone.
+            guard let values = try? url.resourceValues(forKeys: Set(keys)) else {
+                complete = false
+                continue
+            }
+            // Not a regular file (a symbolic link, say): not ours to import.
+            guard values.isRegularFile == true, let size = values.fileSize,
+                let modified = values.contentModificationDate
             else { continue }
             let path = String(url.resolvingSymlinksInPath().path.dropFirst(rootPath.count))
             files.append(File(url: url, path: path, size: Int64(size), modified: modified))

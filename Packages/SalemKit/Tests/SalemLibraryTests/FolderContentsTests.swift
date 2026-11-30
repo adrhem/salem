@@ -26,22 +26,22 @@ struct FolderContentsTests {
         }
     }
 
-    @Test func theTopShowsFoldersAndLooseTracks() throws {
-        let top = try database.contents(of: "")
+    @Test func theTopShowsFoldersAndLooseTracks() async throws {
+        let top = try await database.contents(of: "")
         #expect(top.folders == ["Artist"])
         #expect(top.tracks.map(\.path) == ["Loose.m4a"] && top.tracks.map(\.title) == ["Loose"])  // no title tag
         #expect(top.playlist == ["a", "b", "c", "d"])
     }
 
-    @Test func anArtistFolderPlaysEveryAlbumWithEachTrackOnce() throws {
-        let artist = try database.contents(of: "Artist")
+    @Test func anArtistFolderPlaysEveryAlbumWithEachTrackOnce() async throws {
+        let artist = try await database.contents(of: "Artist")
         #expect(artist.folders == ["Album 1", "Album 2"] && artist.tracks.isEmpty)
         #expect(artist.playlist == ["a", "b", "c"])
-        let album = try database.contents(of: "Artist/Album 2")
+        let album = try await database.contents(of: "Artist/Album 2")
         #expect(album.tracks.map(\.title) == ["C", "A"] && album.playlist == ["c", "a"])
     }
 
-    @Test func aFolderNameThatPrefixesAnotherIsNotMixedUp() throws {
-        #expect(try database.contents(of: "Artist/Album").playlist.isEmpty)
+    @Test func aFolderNameThatPrefixesAnotherIsNotMixedUp() async throws {
+        #expect(try await database.contents(of: "Artist/Album").playlist.isEmpty)
     }
 }

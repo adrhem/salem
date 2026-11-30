@@ -83,6 +83,8 @@ extension FLACMetadata {
             var block = ByteReader(try reader.bytes(length))
             switch header & 0x7F {
             case 0:
+                // Always 34 bytes (RFC 9639). The muxer copies it into `dfLa` as is, so anything else is refused here.
+                guard length == 34 else { throw FLACError.invalidStreamInfo }
                 streamInfo = try? StreamInfo(&block)
                 streamInfoBody = body
             // A malformed comment or picture block is skipped, not fatal: the audio still plays.

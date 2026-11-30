@@ -79,24 +79,20 @@ public final class PlaybackController {
         if let track, let jumped = state.jump(to: track, rules: rules) {
             state = jumped
         }
-        self.playlist = playlist
-        load(state, playing: true)
+        load(state, in: playlist, playing: true)
     }
 
     /// The last playlist played, paused where it was left. Call once, at launch.
     public func restore() {
         guard let (playlist, queue) = attempt({ try database.lastPlayed() }) ?? nil else { return }
-        self.playlist = playlist
-        load(queue, playing: false)
+        load(queue, in: playlist, playing: false)
     }
 
-    /// Saves where the current playlist is, to the second.
+    /// Saves the second inside the current track. The rest of the queue is saved whenever it changes, so this is a
+    /// one-number update, cheap enough for every 5 seconds even with a 10,000-track queue.
     public func save() {
-        guard var queue, let id = playlist?.id else { return }
-        if positionIsLive {
-            queue.elapsed = engine.elapsed
-        }
-        persist(queue, of: id)
+        guard positionIsLive, let id = playlist?.id else { return }
+        attempt { try database.saveElapsed(engine.elapsed, of: id, at: .now) }
     }
 
     /// Plays `track` from the current queue now (D10 `jump`: with shuffle, nothing unplayed is skipped).
@@ -157,8 +153,11 @@ public final class PlaybackController {
 
     // ponytail: a track whose file left the library (rescan) can't load: playback stays where it was, or ends early
     // when it's the upcoming one. Upgrade path: reconcile the queue with the library after each scan.
-    private func load(_ state: QueueState, playing: Bool) {
+    /// Plays `state`, of `playlist` when it's another one. Changes nothing if its track can't be loaded, so the
+    /// queue of one playlist is never saved under another.
+    private func load(_ state: QueueState, in playlist: Playlist? = nil, playing: Bool) {
         guard let track = state.current, let url = trackURL(track) else { return }
+        if let playlist { self.playlist = playlist }
         queue = state
         upcoming = state.next(rules: rules, using: &rng)
         positionIsLive = false
@@ -172,7 +171,10 @@ public final class PlaybackController {
     private func update(_ playlist: Playlist) {
         self.playlist = playlist
         attempt { try database.update(playlist) }
-        save()
+        if var queue, let id = playlist.id {  // shuffle may have changed the order
+            if positionIsLive { queue.elapsed = engine.elapsed }
+            persist(queue, of: id)
+        }
         upcoming = queue?.next(rules: rules, using: &rng)
         engine.refreshUpcoming()
     }

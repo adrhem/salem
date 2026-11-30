@@ -28,26 +28,30 @@ public struct FolderContents: Sendable {
 }
 
 extension LibraryDatabase {
-    /// What `folder` holds ("" for the top), from every path in the library.
-    // ponytail: reads every path under the folder on each call (one indexed query, then grouped in Swift), and ignores
-    // which source a path comes from (only Documents exists until Phase 4). Fine for one folder at a time; the
-    // 20,000-track check in Phase 3 decides whether folders need a table.
-    public func contents(of folder: String) throws -> FolderContents {
+    /// What `folder` holds ("" for the top) in Documents. Async: the read runs off the main thread.
+    // ponytail: reads every path and track row under the folder on each call (tags JSON included), then groups in
+    // Swift. Fine for one folder at a time; the 20,000-track check in Phase 3 decides whether folders need a table
+    // or a narrower query.
+    public func contents(of folder: String) async throws -> FolderContents {
+        // Paths under "A/B" sort between "A/B/" and "A/B0": "0" is the character right after "/". A range on the
+        // (sourceID, path) key uses its index; a prefix test with substr or LIKE would scan every row.
+        let (low, high) = folder.isEmpty ? ("", "\u{10FFFF}") : (folder + "/", folder + "0")
         let prefix = folder.isEmpty ? "" : folder + "/"
-        let rows = try writer.read { db in
+        let rows = try await writer.read { db in
             try Row.fetchAll(
                 db,
                 sql: """
                     SELECT syncEntry.path, track.* FROM syncEntry JOIN track ON track.blobID = syncEntry.blobID
-                    WHERE substr(syncEntry.path, 1, length(?)) = ? ORDER BY syncEntry.path
-                    """, arguments: [prefix, prefix])
+                    WHERE syncEntry.sourceID IN (SELECT id FROM source WHERE kind = 'documents')
+                      AND syncEntry.path >= ? AND syncEntry.path < ?
+                    ORDER BY syncEntry.path
+                    """, arguments: [low, high]
+            ).map { row in (path: row["path"] as String, track: try Track(row: row)) }
         }
         var contents = FolderContents()
         var folders = Set<String>()
         var seen = Set<TrackID>()
-        for row in rows {
-            let path: String = row["path"]
-            let track = try Track(row: row)
+        for (path, track) in rows {
             let rest = path.dropFirst(prefix.count)
             if let slash = rest.firstIndex(of: "/") {
                 folders.insert(String(rest[..<slash]))

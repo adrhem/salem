@@ -7,12 +7,14 @@ import Foundation
 /// shorter frame keeps its real length (gapless).
 public enum FLACRemuxer {
     /// Writes `source` as FLAC-in-MP4 at `destination`, replacing any file there, and returns the source's
-    /// metadata. Throws without leaving a file behind if any frame fails its checks.
+    /// metadata, with `totalSamples` counted from the frames: STREAMINFO may leave it 0 (unknown), and when it
+    /// doesn't, the frames must add up to it. Throws without leaving a file behind if any frame fails its checks.
     @discardableResult
     public static func remux(_ source: URL, to destination: URL) throws -> FLACMetadata {
         let data = try Data(contentsOf: source, options: .alwaysMapped)
-        let metadata = try FLACMetadata(data)
+        var metadata = try FLACMetadata(data)
         let frames = try metadata.frames(in: data)
+        metadata.streamInfo.totalSamples = frames.reduce(0) { $0 + $1.samples }
         guard let first = frames.first, let last = frames.last else { throw FLACError.invalidFrame(offset: 0) }
         let audio = data[data.startIndex + first.offset..<data.startIndex + last.offset + last.size]
         let header = header(metadata, data: data, frames: frames)

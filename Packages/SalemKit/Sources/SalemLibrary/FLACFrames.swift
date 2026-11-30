@@ -16,6 +16,10 @@ extension FLACMetadata {
     /// also occur inside compressed audio, so a boundary counts only when the frame before it passes its CRC-16
     /// and the header after it is valid (sync code, CRC-8, fields matching STREAMINFO, the expected frame or
     /// sample number). The last frame ends at the end of the file, or before a trailing ID3v1 or APEv2 tag.
+    ///
+    /// The input is untrusted, so the walk is bounded: a frame can't be larger than twice its audio stored
+    /// uncompressed, only the last frame may be shorter than 16 samples (RFC 9639), and a file can't have more than
+    /// `maxFrames` frames. A crafted file fails fast instead of exhausting memory.
     func frames(in data: Data) throws -> [FLACFrame] {
         try data.withUnsafeBytes { bytes in
             let end = FLACMetadata.audioEnd(bytes, from: audioOffset)
@@ -28,12 +32,15 @@ extension FLACMetadata {
 
             while true {
                 let expectedNumber = header.isVariable ? samples + header.samples : frames.count + 1
+                // Uncompressed (verbatim) audio is the worst an encoder needs; side channels take one more bit.
+                let maxSize = 2 * (header.samples * header.channels * (streamInfo.bitsPerSample + 1) + 7) / 8 + 64
                 var crc = CRC16()
                 var position = offset
                 var next: FrameHeader?
                 while position < end {
                     crc.update(bytes[position])
                     position += 1
+                    guard position - offset <= maxSize else { throw FLACError.invalidFrame(offset: offset) }
                     // Cheap tests first: a candidate needs a zero CRC and a sync byte.
                     guard crc.value == 0, position == end || bytes[position] == 0xFF else { continue }
                     if position == end { break }
@@ -44,7 +51,9 @@ extension FLACMetadata {
                         break
                     }
                 }
-                guard crc.value == 0, next != nil || position == end else {
+                guard crc.value == 0, next != nil || position == end, next == nil || header.samples >= 16,
+                    frames.count < Self.maxFrames
+                else {
                     throw FLACError.invalidFrame(offset: offset)
                 }
                 frames.append(FLACFrame(offset: offset, size: position - offset, samples: header.samples))
@@ -59,6 +68,9 @@ extension FLACMetadata {
             return frames
         }
     }
+
+    /// About 53 hours at 44.1 kHz, or 12 hours at 192 kHz, with the usual 4,096-sample frames.
+    static let maxFrames = 2_000_000
 
     /// Where the audio ends: the file's end, minus a trailing ID3v1 tag and then an APEv2 tag.
     private static func audioEnd(_ bytes: UnsafeRawBufferPointer, from start: Int) -> Int {

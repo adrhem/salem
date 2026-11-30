@@ -249,6 +249,7 @@ Ordered by dependency. Every step ends with something verifiable and a proposed 
 - [ ] Folder playlists, an albums view, FTS5 search, thumbnails.
 - [ ] Per-playlist settings screen (rules from D10) and app-wide defaults.
 - [ ] Performance check with a synthetic 20,000-track database.
+- [ ] Left from the Phase 2 review: limit cover formats and pixel size at import (store a downsampled copy, with the thumbnails); remember files that failed so they aren't decoded again on every activation; `jump` with shuffle on a queue that hasn't started must not skip its first track; a faster CRC-16 and two or three imports in parallel; delete vanished paths in chunks (SQLite's variable limit); native FLAC with neither length nor MD5 (verify against an AudioToolbox decode).
 - **Verify:** smooth scrolling and instant search with 20,000 tracks; changing a playlist's `onReturn` changes what happens when you come back to it.
 
 ### Phase 4: WebDAV sync (MVP part 2)

@@ -67,7 +67,7 @@ struct FolderView: View {
         }
         .refreshable { await app.refresh() }
         .task(id: app.libraryRevision) {
-            contents = (try? app.scanner?.database.contents(of: path)) ?? FolderContents()
+            contents = (try? await app.scanner?.database.contents(of: path)) ?? FolderContents()
         }
     }
 }

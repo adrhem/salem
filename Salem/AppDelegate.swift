@@ -30,11 +30,12 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             // Application Support/Library: library.sqlite, blobs/ (the audio) and artwork/.
             let library = URL.applicationSupportDirectory.appending(path: "Library")
             try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
-            // Music doesn't belong in iCloud backups: it would eat the user's quota (plan D8).
+            // Music doesn't belong in iCloud backups: it would eat the user's quota (plan D8). A failure here is
+            // logged, not fatal: the library still opens.
             for var url in [library, URL.documentsDirectory] {
                 var values = URLResourceValues()
                 values.isExcludedFromBackup = true
-                try url.setResourceValues(values)
+                do { try url.setResourceValues(values) } catch { log.error("Backup exclusion: \(error)") }
             }
             let database = try LibraryDatabase.open(at: library.appending(path: "library.sqlite"))
             let blobs = BlobStore(directory: library.appending(path: "blobs"))
@@ -56,13 +57,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     /// A scan already running is left to finish: it will pick up what changed only on the next call.
     func scanDocuments() {
         guard let scanner, scan == nil else { return }
-        scan = Task {
-            defer {
-                scan = nil
-                libraryRevision += 1
-            }
+        // Utility: it runs on every return to the foreground, and the music playing matters more.
+        scan = Task(priority: .utility) {
+            defer { scan = nil }
             do {
                 let report = try await scanner.scan(.documentsDirectory)
+                // Views reload only when there's something new to show.
+                if report.added + report.removed > 0 { libraryRevision += 1 }
                 log.info(
                     "Scan: \(report.added) added, \(report.unchanged) unchanged, \(report.removed) removed, \(report.failures.count) failed, listing complete: \(report.listingComplete)"
                 )

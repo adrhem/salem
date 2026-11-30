@@ -36,4 +36,14 @@ struct PlaylistsTests {
         #expect(last.playlist.id == first && last.queue == queue)
         #expect(try database.savedQueue(of: second) == queue)
     }
+
+    @Test func savingTheSecondLeavesTheRestOfTheQueue() throws {
+        var rng = SplitMix64(seed: 1)
+        let id = try #require(try database.playlist(for: .folder(path: "A")).id)
+        var queue = QueueState(trackIDs: ["x", "y", "z"], rules: PlaybackRules(shuffle: true), using: &rng)
+        try database.save(queue, of: id, at: Date(timeIntervalSinceReferenceDate: 10))
+        try database.saveElapsed(61.5, of: id, at: Date(timeIntervalSinceReferenceDate: 20))
+        queue.elapsed = 61.5
+        #expect(try database.savedQueue(of: id) == queue)
+    }
 }

@@ -9,10 +9,13 @@ public enum RemuxVerifier {
     ///
     /// Decoding a native FLAC file pads its last frame to full size (the same flaw that breaks gapless, D2), so
     /// only as many of the original's samples as the remuxed file has are compared.
+    ///
+    /// `metadata` is what `FLACRemuxer.remux` returned: its `totalSamples` is the frames' sum, never 0, so a decode
+    /// that stops early fails here even when the comparison is against the original.
     public static func verify(_ remuxed: URL, original: URL, metadata: FLACMetadata) async throws {
         let info = metadata.streamInfo
         let decoded = try await decode(remuxed, info)
-        guard info.totalSamples == 0 || decoded.samples == info.totalSamples else { throw FLACError.audioMismatch }
+        guard decoded.samples == info.totalSamples else { throw FLACError.audioMismatch }
         // FLAC hashes samples as signed little-endian integers, ceil(bits / 8) bytes each, right-aligned. Apple's
         // decoder writes the same bytes for 16 and 24 bits; 8-bit sign and 12- or 20-bit alignment differ.
         let hasMD5 = info.md5.contains { $0 != 0 }
@@ -27,6 +30,17 @@ public enum RemuxVerifier {
     static func decode(_ url: URL, _ info: FLACMetadata.StreamInfo, limit: Int = .max) async throws -> (
         md5: Data, samples: Int
     ) {
+        try await withTaskExecutorPreference(decoding) { try await decodeOnCurrentExecutor(url, info, limit: limit) }
+    }
+
+    /// Where decoding runs. `AVAssetReaderOutput.Provider.next()` is async but blocks its thread until the decoder
+    /// delivers; on Swift's cooperative pool (one thread per core), a few decodes at once starved it and everything
+    /// stopped (seen with the tests running in parallel). Dispatch adds threads when its threads block.
+    private static let decoding = DispatchQueue(label: "SalemLibrary.decoding", qos: .utility, attributes: .concurrent)
+
+    private static func decodeOnCurrentExecutor(_ url: URL, _ info: FLACMetadata.StreamInfo, limit: Int) async throws
+        -> (md5: Data, samples: Int)
+    {
         let asset = AVURLAsset(url: url)
         guard let track = try await asset.loadTracks(withMediaType: .audio).first else {
             throw FLACError.audioMismatch
@@ -55,6 +69,8 @@ public enum RemuxVerifier {
             md5.update(data: used)
             bytes += used.count
         }
+        // A reader that failed ends like one that finished: tell them apart.
+        if reader.status == .failed { throw reader.error ?? FLACError.audioMismatch }
         reader.cancelReading()
         return (Data(md5.finalize()), bytes / frameBytes)
     }

@@ -72,6 +72,16 @@ extension LibraryDatabase {
         try writer.write { try PlaylistState(playlistID: playlistID, queue: queue, playedAt: date).save($0) }
     }
 
+    /// Updates only the second inside the current track of a saved queue: what the periodic save writes.
+    public func saveElapsed(_ elapsed: TimeInterval, of playlistID: Int64, at date: Date) throws {
+        try writer.write { db in
+            try db.execute(
+                sql:
+                    "UPDATE playlistState SET queue = json_set(queue, '$.elapsed', ?), playedAt = ? WHERE playlistID = ?",
+                arguments: [elapsed, date.timeIntervalSinceReferenceDate, playlistID])
+        }
+    }
+
     /// The playlist played last and its saved queue: what playback restores on launch.
     public func lastPlayed() throws -> (playlist: Playlist, queue: QueueState)? {
         try writer.read { db in

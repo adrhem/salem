@@ -14,10 +14,10 @@ DEVICE_APP = build/Build/Products/Debug-iphoneos/Salem.app
 BUNDLE_ID = /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier'
 
 .DEFAULT_GOAL := help
-.PHONY: help generate test build test-sim run sim-music fixtures device hooks format lint check lsp clean
+.PHONY: help generate test build test-sim run sim-music fixtures device device-music hooks format lint check lsp clean
 
 help: ## List the targets
-	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-10s %s\n", $$1, $$2}'
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-12s %s\n", $$1, $$2}'
 
 generate: ## Regenerate Salem.xcodeproj from project.yml
 	xcodegen --quiet
@@ -73,6 +73,15 @@ device: generate ## Build, install and launch on a connected iPhone (DEVICE=<UDI
 	$(XCODEBUILD_BASE) -destination 'platform=iOS,id=$(DEVICE)' -allowProvisioningUpdates -allowProvisioningDeviceRegistration build
 	xcrun devicectl device install app --device '$(DEVICE)' $(DEVICE_APP)
 	xcrun devicectl device process launch --device '$(DEVICE)' "$$($(BUNDLE_ID) $(DEVICE_APP)/Info.plist)"
+
+device-music: ## Copy a folder into the app's Documents on the iPhone; needs `make device` first (MUSIC=<folder>)
+	@test -n "$(DEVICE)" || { echo 'No physical device found: connect and unlock the iPhone, or pass DEVICE=<UDID>.'; exit 1; }
+# Same MUSIC handling as sim-music. devicectl skips files already there unchanged, so a repeat copy is cheap.
+	@src="$(MUSIC)"; case "$$src" in "~/"*) src="$$HOME/$${src#??}" ;; esac; src="$${src%/}"; \
+	test -d "$$src" || { echo "Not a folder: '$$src'. Pass MUSIC=<folder>, e.g. MUSIC=\"\$$HOME/Music/Some Album\""; exit 1; }; \
+	xcrun devicectl device copy to --device '$(DEVICE)' --domain-type appDataContainer \
+		--domain-identifier "$$($(BUNDLE_ID) $(DEVICE_APP)/Info.plist)" \
+		--source "$$src" --destination "Documents/$$(basename "$$src")"
 
 hooks: ## Use the repo's git hooks (.githooks: lint + test before every push)
 	git config core.hooksPath .githooks
