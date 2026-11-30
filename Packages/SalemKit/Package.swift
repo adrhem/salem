@@ -4,11 +4,15 @@
 
 import PackageDescription
 
-// Each module and the modules it may import. This is the dependency
+// Third-party products. Every one is pinned `exact:` (the generated .xcodeproj, which would hold the app's
+// Package.resolved, is not committed) and listed in AGENTS.md (Decision log) and THIRD_PARTY_NOTICES.md.
+let grdb: Target.Dependency = .product(name: "GRDB", package: "GRDB.swift")
+
+// Each module and what it may import. This is the dependency
 // direction from AGENTS.md: Core <- Library <- Playback, Core <- Sync <- Source*.
-let modules: [(name: String, dependencies: [String])] = [
+let modules: [(name: String, dependencies: [Target.Dependency])] = [
     ("SalemCore", []),
-    ("SalemLibrary", ["SalemCore"]),
+    ("SalemLibrary", ["SalemCore", grdb]),
     ("SalemPlayback", ["SalemCore", "SalemLibrary"]),
     ("SalemSync", ["SalemCore"]),
     ("SalemSourceWebDAV", ["SalemCore", "SalemSync"]),
@@ -19,15 +23,19 @@ let package = Package(
     // iOS is what ships; macOS lets `swift test` run without a simulator.
     platforms: [.iOS(.v27), .macOS(.v27)],
     products: modules.map { .library(name: $0.name, targets: [$0.name]) },
+    dependencies: [
+        .package(url: "https://github.com/groue/GRDB.swift.git", exact: "7.12.0")
+    ],
     targets: modules.flatMap { module in
         [
             .target(
                 name: module.name,
-                dependencies: module.dependencies.map { .target(name: $0) }
+                dependencies: module.dependencies
             ),
             .testTarget(
                 name: "\(module.name)Tests",
-                dependencies: [.target(name: module.name)]
+                // Tests may also import what the module imports (e.g. GRDB, to build in-memory databases).
+                dependencies: [.target(name: module.name)] + module.dependencies
             ),
         ]
     }

@@ -77,4 +77,4 @@ Agents and humans: read [AGENTS.md](AGENTS.md) first. It holds the conventions, 
 
 ## License
 
-[MIT](LICENSE). Third-party licenses will be listed in `THIRD_PARTY_NOTICES.md`.
+[MIT](LICENSE). Third-party licenses are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
