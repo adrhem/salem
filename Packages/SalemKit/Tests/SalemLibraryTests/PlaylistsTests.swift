@@ -46,4 +46,41 @@ struct PlaylistsTests {
         queue.elapsed = 61.5
         #expect(try database.savedQueue(of: id) == queue)
     }
+
+    @Test func aPlaylistIsSavedOnlyOnceCreated() throws {
+        #expect(try database.savedPlaylist(for: .folder(path: "A")) == nil)
+        let created = try database.playlist(for: .folder(path: "A"), rules: PlaybackRules(shuffle: true))
+        #expect(try database.savedPlaylist(for: .folder(path: "A")) == created)
+        #expect(created.rules.shuffle)  // created with the rules given: the app's defaults
+    }
+
+    /// The latest first, named after their folder or album, with a cover; a folder or album that's gone is left out.
+    @Test func recentlyPlayedListsWhatIsStillThere() async throws {
+        try await database.writer.write { db in
+            var source = Source(kind: .documents, name: "Documents")
+            try source.insert(db)
+            for (path, blob, artwork) in [
+                ("Artist/Album/01.m4a", "a", nil), ("Artist/Album/02.m4a", "b", "cover"), ("Loose.m4a", "c", nil),
+            ] {
+                try Blob(id: blob, size: 1, fileExtension: "m4a").insert(db)
+                try Track(blobID: blob, artist: "Artist", album: "Album", duration: 1, artworkID: artwork).insert(db)
+                try SyncEntry(sourceID: source.id!, path: path, size: 1, modified: .now, blobID: blob).insert(db)
+            }
+        }
+        var rng = SplitMix64(seed: 1)
+        let queue = QueueState(trackIDs: ["a"], rules: PlaybackRules(), using: &rng)
+        let albumID = try #require(try await database.albums().first?.id)
+        for (second, source) in [
+            PlaylistSource.folder(path: "Artist/Album"), .folder(path: "Gone"), .album(id: albumID), .folder(path: ""),
+        ].enumerated() {
+            let id = try #require(try database.playlist(for: source).id)
+            try database.save(queue, of: id, at: Date(timeIntervalSinceReferenceDate: Double(second)))
+        }
+
+        let recent = try await database.recentlyPlayed()
+        #expect(recent.map(\.title) == ["All Music", "Album", "Album"])
+        #expect(recent.map(\.subtitle) == [nil, "Artist", "Artist"])
+        #expect(recent.map(\.artworkID) == ["cover", "cover", "cover"])  // the first track with one
+        #expect(recent[1].source == .album(id: albumID) && recent[2].source == .folder(path: "Artist/Album"))
+    }
 }

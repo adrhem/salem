@@ -180,6 +180,29 @@ extension PlaybackControllerTests {
         #expect(engine.playing == "c" && controller.isPlaying && controller.queue?.current == "c")
     }
 
+    @Test func aNewPlaylistStartsFromTheAppDefaults() throws {
+        controller.defaultRules = { PlaybackRules(repeatMode: .all) }
+        controller.play(tracks, in: album, startingAt: "d")
+        #expect(engine.queued == "a")  // repeat all wraps around
+        controller.defaultRules = { PlaybackRules() }  // existing playlists keep theirs
+        controller.play(["x"], in: .folder(path: "Other"))
+        #expect(try database.playlist(for: album).rules.repeatMode == .all)
+    }
+
+    @Test func rulesSetBeforeAPlaylistIsPlayedApplyWhenItIs() {
+        controller.setRules(PlaybackRules(repeatMode: .one), of: album)
+        #expect(controller.playlist == nil)  // nothing starts playing
+        controller.play(tracks, in: album)
+        #expect(engine.queued == "a")
+    }
+
+    @Test func rulesSetOnThePlayingPlaylistApplyAtOnce() {
+        controller.play(tracks, in: album, startingAt: "b")
+        controller.setRules(PlaybackRules(shuffle: true, repeatMode: .one), of: album)
+        #expect(controller.rules.shuffle && engine.queued == "b" && engine.playing == "b")
+        #expect(controller.queue?.current == "b" && controller.queue?.order.count == tracks.count)
+    }
+
     @Test func rulesArePerPlaylistAndSaved() throws {
         controller.play(tracks, in: album)
         controller.setShuffle(true)

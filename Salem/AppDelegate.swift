@@ -55,6 +55,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             let player = PlaybackController(
                 engine: AVQueuePlayerEngine(), database: database,
                 trackURL: { try? database.blob($0).map(blobs.url(for:)) })
+            player.defaultRules = { .appDefaults }
             systemControls = SystemControls(controller: player, database: database, artwork: artwork)
             player.restore()
             self.player = player
@@ -77,10 +78,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
                 // Views reload, and the queue playing follows its folder or album, only when something changed.
                 if report.added + report.removed > 0 {
                     libraryRevision += 1
-                    if let player, let source = player.playlist?.source,
-                        let trackIDs = try await scanner.database.trackIDs(of: source)
-                    {
-                        player.reconcile(with: trackIDs)
+                    if let playlist = player?.playlist {
+                        await reconcilePlayer(with: playlist.source, playlist.rules)
                     }
                 }
                 log.info(
@@ -101,13 +100,53 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         await scan?.value
     }
 
+    /// Plays the playlist of `source` with what it holds now, per its rules (subfolders or not, plan D10): from
+    /// `track`, or where its `onReturn` rule says.
+    func play(_ source: PlaylistSource, startingAt track: TrackID? = nil) async {
+        guard let player, let database = scanner?.database else { return }
+        let rules = (try? database.savedPlaylist(for: source))?.rules ?? .appDefaults
+        guard let trackIDs = try? await database.trackIDs(of: source, includeSubfolders: rules.includeSubfolders),
+            !trackIDs.isEmpty
+        else { return }
+        player.play(trackIDs, in: source, startingAt: track)
+    }
+
+    /// New rules for `source`'s playlist, from its settings sheet. The playing one follows them at once, including
+    /// a change to `includeSubfolders`.
+    func setRules(_ rules: PlaybackRules, of source: PlaylistSource) async {
+        player?.setRules(rules, of: source)
+        await reconcilePlayer(with: source, rules)
+    }
+
+    /// Hands the playing queue its playlist's tracks as they are now, if `source` is what's playing.
+    private func reconcilePlayer(with source: PlaylistSource, _ rules: PlaybackRules) async {
+        guard let player, player.playlist?.source == source,
+            let trackIDs = try? await scanner?.database.trackIDs(of: source, includeSubfolders: rules.includeSubfolders)
+        else { return }
+        player.reconcile(with: trackIDs)
+    }
+
+    /// Whether Play on `source` picks up where it was left: it's the playing playlist, or its saved queue comes back
+    /// as it was (`onReturn` resume). The button then says Resume.
+    func resumes(_ source: PlaylistSource) -> Bool {
+        if player?.playlist?.source == source { return true }
+        guard let database = scanner?.database, let playlist = try? database.savedPlaylist(for: source),
+            playlist.rules.onReturn == .resume, let id = playlist.id
+        else { return false }
+        return (try? database.savedQueue(of: id)) != nil
+    }
+
     func track(_ id: TrackID) -> Track? {
         try? scanner?.database.track(id)
     }
 
     /// The 1,500 px cover, or the 600 px one for lists and the mini player (plan D16).
     func coverURL(of track: Track, thumbnail: Bool = false) -> URL? {
-        guard let id = track.artworkID, let artwork = scanner?.artwork else { return nil }
-        return thumbnail ? artwork.thumbnailURL(for: id) : artwork.url(for: id)
+        coverURL(track.artworkID, thumbnail: thumbnail)
+    }
+
+    func coverURL(_ artworkID: String?, thumbnail: Bool = false) -> URL? {
+        guard let artworkID, let artwork = scanner?.artwork else { return nil }
+        return thumbnail ? artwork.thumbnailURL(for: artworkID) : artwork.url(for: artworkID)
     }
 }

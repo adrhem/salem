@@ -43,14 +43,80 @@ public struct PlaylistState: Codable, Equatable, Sendable, FetchableRecord, Pers
     }
 }
 
+/// A playlist as lists show it: its name, a second line and a cover.
+public struct PlaylistSummary: Identifiable, Hashable, Sendable {
+    public var source: PlaylistSource
+    /// The folder's name, or the album's title.
+    public var title: String
+    /// The folder it's in, or the album's artist.
+    public var subtitle: String?
+    /// The album's cover, or the first one found in the folder by path.
+    public var artworkID: String?
+    public var id: PlaylistSource { source }
+}
+
 extension LibraryDatabase {
     /// What a playlist of `source` plays now, in natural order: after a rescan, its queue is reconciled with this.
     /// Nil for a custom playlist (Phase 5).
-    public func trackIDs(of source: PlaylistSource) async throws -> [TrackID]? {
+    public func trackIDs(of source: PlaylistSource, includeSubfolders: Bool = true) async throws -> [TrackID]? {
         switch source {
-        case .folder(let path): try await contents(of: path).playlist
+        case .folder(let path): try await contents(of: path).trackIDs(includeSubfolders: includeSubfolders)
         case .album(let id): try await tracks(of: id).map(\.blobID)
         case .custom: nil
+        }
+    }
+
+    /// The playlists played, the latest first, leaving out those whose folder or album is gone.
+    public func recentlyPlayed() async throws -> [PlaylistSummary] {
+        try await writer.read { db in
+            try Playlist.fetchAll(
+                db,
+                sql: """
+                    SELECT playlist.* FROM playlist JOIN playlistState ON playlistState.playlistID = playlist.id
+                    ORDER BY playlistState.playedAt DESC
+                    """
+            ).compactMap { try Self.summary(of: $0.source, db) }
+        }
+    }
+
+    /// How lists show `source`; nil when its folder or album is gone.
+    public func summary(of source: PlaylistSource) async throws -> PlaylistSummary? {
+        try await writer.read { try Self.summary(of: source, $0) }
+    }
+
+    /// The album `id`, nil when no track has it anymore.
+    public func album(_ id: AlbumID) async throws -> Album? {
+        try await writer.read { try Album.fetchOne($0, sql: Album.sql(where: "albumKey = ?"), arguments: [id]) }
+    }
+
+    private static func summary(of source: PlaylistSource, _ db: Database) throws -> PlaylistSummary? {
+        switch source {
+        case .folder(let path):
+            // Two lookups that stop at the first row in path order, both on the (sourceID, path) index.
+            let (low, high) = pathRange(under: path)
+            let range = "\(inDocuments) AND path >= ? AND path < ?"
+            guard
+                try Bool.fetchOne(
+                    db, sql: "SELECT EXISTS (SELECT 1 FROM syncEntry WHERE \(range))", arguments: [low, high]) == true
+            else { return nil }
+            let artworkID = try String.fetchOne(
+                db,
+                sql: """
+                    SELECT track.artworkID FROM syncEntry JOIN track ON track.blobID = syncEntry.blobID
+                    WHERE \(range) AND track.artworkID IS NOT NULL ORDER BY path LIMIT 1
+                    """, arguments: [low, high])
+            let components = path.split(separator: "/")
+            return PlaylistSummary(
+                source: source, title: components.last.map(String.init) ?? "All Music",
+                subtitle: components.dropLast().last.map(String.init), artworkID: artworkID)
+        case .album(let id):
+            guard let album = try Album.fetchOne(db, sql: Album.sql(where: "albumKey = ?"), arguments: [id]) else {
+                return nil
+            }
+            return PlaylistSummary(
+                source: source, title: album.title, subtitle: album.artist, artworkID: album.artworkID)
+        case .custom:
+            return nil
         }
     }
 }
@@ -58,10 +124,9 @@ extension LibraryDatabase {
 // The few reads and writes playback needs, synchronous: each touches one row, and the player calls them on the main
 // thread at track changes and every few seconds.
 extension LibraryDatabase {
-    /// The playlist for `source`, created with `rules` the first time.
+    /// The playlist for `source`, created with `rules` the first time (the app's defaults, plan D15).
     public func playlist(for source: PlaylistSource, rules: PlaybackRules = PlaybackRules()) throws -> Playlist {
-        // The same JSON GRDB writes for the column (sorted keys), so the lookup matches it exactly.
-        let key = String(decoding: try Playlist.databaseJSONEncoder(for: "source").encode(source), as: UTF8.self)
+        let key = try Self.key(of: source)
         return try writer.write { db in
             if let playlist = try Playlist.filter(Column("source") == key).fetchOne(db) {
                 return playlist
@@ -70,6 +135,18 @@ extension LibraryDatabase {
             try playlist.insert(db)
             return playlist
         }
+    }
+
+    /// The playlist for `source` if it was ever played or its rules edited; nil otherwise. Unlike
+    /// `playlist(for:rules:)`, it never creates one: for screens that only show it.
+    public func savedPlaylist(for source: PlaylistSource) throws -> Playlist? {
+        let key = try Self.key(of: source)
+        return try writer.read { try Playlist.filter(Column("source") == key).fetchOne($0) }
+    }
+
+    /// The `source` column's value: the same JSON GRDB writes for it (sorted keys), so a lookup matches it exactly.
+    private static func key(of source: PlaylistSource) throws -> String {
+        String(decoding: try Playlist.databaseJSONEncoder(for: "source").encode(source), as: UTF8.self)
     }
 
     public func update(_ playlist: Playlist) throws {

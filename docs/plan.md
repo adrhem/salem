@@ -77,7 +77,7 @@ Draft schema:
 - `blob`: one row per unique file content: SHA-256, size, local file name. This is the track identity (D8 dedup).
 - `track`: tags read from a blob: title, artist, album artist, album, the album key (D14), disc, track number, year, duration, every tag as JSON (ReplayGain, MusicBrainz IDs), and the cover's file name in the artwork store (covers are files named by their SHA-256, shared by an album's tracks). One per blob.
 - `sync_entry`: one row per remote path `(source, relative path)` with its remote size, mtime, ETag and the blob it points to. Many paths can point to one blob.
-- `playlist`: one per source (folder or album), created the first time it's played, with its rules as JSON (D10).
+- `playlist`: one per source (folder or album), created the first time it's played or its rules are edited, with its rules as JSON (D10).
 - `playlist_state`: one per playlist, its queue as JSON (order, position, second) and when it was last played; the latest is what launch restores.
 - `track_fts` (FTS5).
 
@@ -265,7 +265,7 @@ Ordered by dependency. Every step ends with something verifiable and a proposed 
 ### Phase 3: Library and playlists
 - [ ] Folder playlists, an albums view (D14), FTS5 search, thumbnails (D16).
 - [ ] Library screens as a list (small cover on the left) or a grid (large covers), remembered per screen (D15).
-- [ ] Per-playlist settings screen (rules from D10) and app-wide defaults.
+- [x] Per-playlist settings screen (rules from D10, `includeSubfolders` included) and app-wide defaults (D15). Play says Resume when the playlist picks up where it was left.
 - [ ] Performance check with a synthetic 20,000-track database.
 - Left from the Phase 2 review:
   - [x] Limit cover formats and pixel size at import; store a downsampled copy with the thumbnails (D16).

@@ -91,7 +91,8 @@ public struct LibraryDatabase: Sendable {
                 t.column("reason", .text)
                 t.primaryKey(["sourceID", "path"])
             }
-            // Plan D10. A playlist exists once it has been played: its rules, then its queue (order, position).
+            // Plan D10. A playlist exists once it has been played or its rules edited: its rules, then its queue
+            // (order, position) once played.
             try db.create(table: "playlist") { t in
                 t.autoIncrementedPrimaryKey("id")
                 t.column("source", .jsonText).notNull().unique()

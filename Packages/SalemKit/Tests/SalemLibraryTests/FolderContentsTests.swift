@@ -53,6 +53,13 @@ struct FolderContentsTests {
         #expect(cafe.folders == ["Disc 2"] && cafe.tracks.map(\.path) == ["\(folder)/01.m4a"])
     }
 
+    @Test func withoutSubfoldersAFolderPlaysOnlyItsOwnTracks() async throws {
+        let top = try await database.contents(of: "")
+        #expect(top.trackIDs(includeSubfolders: false) == ["d"])
+        #expect(top.trackIDs(includeSubfolders: true) == top.playlist)
+        #expect(try await database.trackIDs(of: .folder(path: "Artist"), includeSubfolders: false) == [])
+    }
+
     @Test func aFolderNameThatPrefixesAnotherIsNotMixedUp() async throws {
         #expect(try await database.contents(of: "Artist/Album").playlist.isEmpty)
     }

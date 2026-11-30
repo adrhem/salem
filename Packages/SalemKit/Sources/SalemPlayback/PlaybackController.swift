@@ -23,6 +23,9 @@ public final class PlaybackController {
 
     /// Called after anything the system's Now Playing shows changed: the track, playing or paused, a seek.
     @ObservationIgnored public var onChange: (() -> Void)?
+    /// The rules a playlist starts with, read when it's first played: the app's defaults (plan D15). Changing them
+    /// later leaves existing playlists as they are.
+    @ObservationIgnored public var defaultRules: () -> PlaybackRules = { PlaybackRules() }
 
     @ObservationIgnored private var upcoming: QueueState?
     /// False from a load until the engine played or jumped: until then its `elapsed` may not be the loaded second yet,
@@ -64,7 +67,9 @@ public final class PlaybackController {
     /// where its `onReturn` rule says (where it was left, by default; from the top the first time).
     public func play(_ trackIDs: [TrackID], in source: PlaylistSource, startingAt track: TrackID? = nil) {
         save()
-        guard let playlist = attempt({ try database.playlist(for: source) }), let id = playlist.id else { return }
+        guard let playlist = attempt({ try database.playlist(for: source, rules: defaultRules()) }),
+            let id = playlist.id
+        else { return }
         let rules = playlist.rules
         var state: QueueState
         if id == self.playlist?.id, let queue = liveQueue {
@@ -153,15 +158,31 @@ public final class PlaybackController {
     }
 
     public func setShuffle(_ on: Bool) {
-        guard var playlist, on != playlist.rules.shuffle else { return }
-        playlist.rules.shuffle = on
-        queue = queue?.setShuffle(on, using: &rng)
-        update(playlist)
+        guard var rules = playlist?.rules else { return }
+        rules.shuffle = on
+        setRules(rules)
     }
 
     public func setRepeat(_ mode: RepeatMode) {
-        guard var playlist else { return }
-        playlist.rules.repeatMode = mode
+        guard var rules = playlist?.rules else { return }
+        rules.repeatMode = mode
+        setRules(rules)
+    }
+
+    /// New rules for the playlist of `source` (the playing one when nil), saved; a playlist never played is created
+    /// with them. On the playing one they apply at once: shuffle reorders what's left, as `setShuffle` does. A change
+    /// to `includeSubfolders` changes its tracks: follow it with `reconcile(with:)`.
+    public func setRules(_ rules: PlaybackRules, of source: PlaylistSource? = nil) {
+        guard var playlist, source == nil || source == playlist.source else {
+            guard let source, var other = attempt({ try database.playlist(for: source, rules: rules) }) else { return }
+            other.rules = rules
+            attempt { try database.update(other) }
+            return
+        }
+        if rules.shuffle != playlist.rules.shuffle {
+            queue = queue?.setShuffle(rules.shuffle, using: &rng)
+        }
+        playlist.rules = rules
         update(playlist)
     }
 

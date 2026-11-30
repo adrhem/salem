@@ -15,6 +15,14 @@ public struct FolderContents: Sendable {
     /// An empty folder.
     public init() {}
 
+    /// The folder's playlist, in path order: `playlist`, or only the folder's own tracks without subfolders
+    /// (`PlaybackRules.includeSubfolders`, plan D10).
+    public func trackIDs(includeSubfolders: Bool) -> [TrackID] {
+        guard !includeSubfolders else { return playlist }
+        var seen = Set<TrackID>()
+        return tracks.map(\.track.blobID).filter { seen.insert($0).inserted }
+    }
+
     public struct Entry: Sendable, Identifiable {
         public var path: String
         public var track: Track
@@ -33,11 +41,9 @@ extension LibraryDatabase {
     /// Everything under the folder is read as paths and blob IDs only; whole tracks only for the folder's own files.
     /// Decoding a `Track` (its tags JSON included) for each of 20,000 paths took the top folder ~0.5 s (`make bench`).
     public func contents(of folder: String) async throws -> FolderContents {
-        // Paths under "A/B" sort between "A/B/" and "A/B0": "0" is the character right after "/". A range on the
-        // (sourceID, path) key uses its index; a prefix test with substr or LIKE would scan every row.
-        let (low, high) = folder.isEmpty ? ("", "\u{10FFFF}") : (folder + "/", folder + "0")
+        let (low, high) = Self.pathRange(under: folder)
         let prefix = folder.isEmpty ? "" : folder + "/"
-        let documents = "syncEntry.sourceID IN (SELECT id FROM source WHERE kind = 'documents')"
+        let documents = Self.inDocuments
         return try await writer.read { db in
             var contents = FolderContents()
             var folders = Set<String>()
@@ -67,4 +73,14 @@ extension LibraryDatabase {
             return contents
         }
     }
+
+    /// The `syncEntry.path` bounds of everything under `folder`. Paths under "A/B" sort between "A/B/" and "A/B0":
+    /// "0" is the character right after "/". A range on the (sourceID, path) key uses its index; a prefix test with
+    /// substr or LIKE would scan every row.
+    static func pathRange(under folder: String) -> (low: String, high: String) {
+        folder.isEmpty ? ("", "\u{10FFFF}") : (folder + "/", folder + "0")
+    }
+
+    /// SQL: the `syncEntry` row is in Documents (the only source until sync, Phase 4).
+    static let inDocuments = "syncEntry.sourceID IN (SELECT id FROM source WHERE kind = 'documents')"
 }
