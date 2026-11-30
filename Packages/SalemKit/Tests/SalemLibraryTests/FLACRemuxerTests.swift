@@ -109,12 +109,13 @@ struct FLACRemuxerTests {
         let metadata = try FLACRemuxer.remux(source, to: destination)
         return (try Data(contentsOf: destination), metadata)
     }
+}
 
-    func temporaryDirectory() throws -> URL {
-        let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        return url
-    }
+/// A new, empty folder for one test's files.
+func temporaryDirectory() throws -> URL {
+    let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+    return url
 }
 
 /// Just enough of an MP4 reader to check the remuxer's output: boxes, their bodies and their children.

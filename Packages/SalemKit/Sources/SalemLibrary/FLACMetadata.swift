@@ -55,6 +55,8 @@ public enum FLACError: Error, Equatable {
     case invalidFrame(offset: Int)
     /// The frames add up to a different length than STREAMINFO declares.
     case sampleCountMismatch
+    /// The remuxed file doesn't decode to the original audio.
+    case audioMismatch
 }
 
 extension FLACMetadata {
