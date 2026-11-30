@@ -156,8 +156,8 @@ public struct LibraryScanner: Sendable {
             return
         }
         let (blob, metadata) = try await blobs.store(file.url, id: id)
-        let artworkFile = try metadata.cover.flatMap(artwork.store)
-        let track = Track(blobID: id, metadata: metadata, artworkFile: artworkFile)
+        let artworkID = try metadata.cover.flatMap(artwork.store)
+        let track = Track(blobID: id, metadata: metadata, artworkID: artworkID)
         try await database.writer.write { db in
             try blob.insert(db)
             try track.insert(db)
@@ -172,7 +172,8 @@ public struct LibraryScanner: Sendable {
             _ = try Blob.filter(sql: "id NOT IN (SELECT blobID FROM syncEntry)").deleteAll(db)
             let blobFiles = Set(try Blob.fetchAll(db).map { "\($0.id).\($0.fileExtension)" })
             let artworkFiles = Set(
-                try String.fetchAll(db, sql: "SELECT DISTINCT artworkFile FROM track WHERE artworkFile IS NOT NULL"))
+                try String.fetchAll(db, sql: "SELECT DISTINCT artworkID FROM track WHERE artworkID IS NOT NULL")
+                    .flatMap(ArtworkStore.fileNames))
             return (blobFiles, artworkFiles)
         }
         for (directory, keep) in [(blobs.directory, blobFiles), (artwork.directory, artworkFiles)] {

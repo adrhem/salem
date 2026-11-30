@@ -94,7 +94,7 @@ public final class SystemControls {
         info[MPMediaItemPropertyArtist] = track.artist
         info[MPMediaItemPropertyAlbumTitle] = track.album
         #if canImport(UIKit)
-            if let file = track.artworkFile, let image = UIImage(contentsOfFile: artwork.url(for: file).path) {
+            if let id = track.artworkID, let image = UIImage(contentsOfFile: artwork.url(for: id).path) {
                 info[MPMediaItemPropertyArtwork] = Self.artwork(image)
             }
         #endif

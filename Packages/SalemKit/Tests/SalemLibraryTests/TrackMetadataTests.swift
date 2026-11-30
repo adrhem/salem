@@ -40,12 +40,12 @@ struct TrackMetadataTests {
                 "TITLE": ["Time"], "ARTIST": ["One", "Two"], "ALBUM": ["Album"], "TRACKNUMBER": ["4/10"],
                 "DISCNUMBER": ["1"], "YEAR": ["1973"],
             ])
-        let track = Track(blobID: "aa", metadata: metadata, artworkFile: "cover.jpg")
+        let track = Track(blobID: "aa", metadata: metadata, artworkID: "cover.jpg")
         #expect(track.title == "Time" && track.artist == "One, Two" && track.album == "Album")
         #expect(track.trackNumber == 4 && track.discNumber == 1 && track.year == 1973)
-        #expect(track.albumArtist == nil && track.duration == 413.5 && track.artworkFile == "cover.jpg")
+        #expect(track.albumArtist == nil && track.duration == 413.5 && track.artworkID == "cover.jpg")
         #expect(
-            Track(blobID: "aa", metadata: TrackMetadata(duration: 1, tags: ["DATE": ["1973-03-01"]]), artworkFile: nil)
+            Track(blobID: "aa", metadata: TrackMetadata(duration: 1, tags: ["DATE": ["1973-03-01"]]), artworkID: nil)
                 .year == 1973)
     }
 
@@ -81,24 +81,5 @@ struct TrackMetadataTests {
             result.replaceSubrange(at..<at + 4, with: withUnsafeBytes(of: UInt32(size).bigEndian) { Data($0) })
         }
         return result
-    }
-}
-
-struct ArtworkStoreTests {
-    let store = ArtworkStore(directory: try! temporaryDirectory())
-    let flac = try! Data(contentsOf: Bundle.module.url(forResource: "Fixtures/tagged", withExtension: "flac")!)
-
-    @Test func storesEachImageOnce() throws {
-        let cover = try #require(FLACMetadata(flac).pictures.first?.data)
-        let name = try #require(try store.store(cover))
-        #expect(name.hasSuffix(".png") && name.count == 64 + 4)
-        #expect(try Data(contentsOf: store.url(for: name)) == cover)
-        #expect(try store.store(cover) == name)
-        #expect(try FileManager.default.contentsOfDirectory(atPath: store.directory.path) == [name])
-    }
-
-    @Test func rejectsWhatIsNotAnImage() throws {
-        #expect(try store.store(Data("not an image".utf8)) == nil)
-        #expect(try FileManager.default.contentsOfDirectory(atPath: store.directory.path).isEmpty)
     }
 }

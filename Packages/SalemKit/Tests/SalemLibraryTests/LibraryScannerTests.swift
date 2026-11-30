@@ -35,9 +35,9 @@ struct LibraryScannerTests {
         }
         let flac = try #require(tracks.first { $0.blobID == blobs.first { $0.size == 1_850 }?.id })
         #expect(flac.title == "Tíme ✓" && flac.trackNumber == 4 && flac.duration == 0.1)
-        // The FLAC and the M4A fixtures embed the same PNG (stereo24 has none): two tracks, one cover file.
-        #expect(tracks.compactMap(\.artworkFile).count == 2)
-        #expect(try files(in: scanner.artwork.directory).count == 1)
+        // The FLAC and the M4A fixtures embed the same PNG (stereo24 has none): two tracks, one cover.
+        #expect(tracks.compactMap(\.artworkID).count == 2)
+        #expect(try files(in: scanner.artwork.directory).count == 2)  // its two sizes
     }
 
     @Test func aSecondScanWithoutChangesDoesNothing() async throws {

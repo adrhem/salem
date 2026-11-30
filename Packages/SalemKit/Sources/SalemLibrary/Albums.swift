@@ -14,14 +14,14 @@ public struct Album: Decodable, Identifiable, Equatable, Sendable, FetchableReco
     /// Seconds.
     public var duration: Double
     /// One of its tracks' covers.
-    public var artworkFile: String?
+    public var artworkID: String?
 
     // The query's column names: see `albums()`.
     private enum CodingKeys: String, CodingKey {
         case id
         case title = "albumTitle"
         case artist = "albumArtistOrArtist"
-        case year, trackCount, duration, artworkFile
+        case year, trackCount, duration, artworkID
     }
 }
 
@@ -36,7 +36,7 @@ extension LibraryDatabase {
                 sql: """
                     SELECT albumKey AS id, min(album) AS albumTitle, coalesce(min(albumArtist), min(artist)) AS albumArtistOrArtist,
                       min(year) AS year, count(*) AS trackCount, sum(duration) AS duration,
-                      min(artworkFile) AS artworkFile
+                      min(artworkID) AS artworkID
                     FROM track WHERE albumKey IS NOT NULL
                     GROUP BY albumKey
                     ORDER BY albumArtistOrArtist COLLATE swiftLocalizedStandardCompare, albumTitle COLLATE swiftLocalizedStandardCompare

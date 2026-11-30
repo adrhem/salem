@@ -97,7 +97,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         try? scanner?.database.track(id)
     }
 
-    func coverURL(of track: Track) -> URL? {
-        track.artworkFile.flatMap { scanner?.artwork.url(for: $0) }
+    /// The 1,500 px cover, or the 600 px one for lists and the mini player (plan D16).
+    func coverURL(of track: Track, thumbnail: Bool = false) -> URL? {
+        guard let id = track.artworkID, let artwork = scanner?.artwork else { return nil }
+        return thumbnail ? artwork.thumbnailURL(for: id) : artwork.url(for: id)
     }
 }

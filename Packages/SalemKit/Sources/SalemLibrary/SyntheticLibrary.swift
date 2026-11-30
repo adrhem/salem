@@ -67,7 +67,7 @@ extension LibraryDatabase {
                 let genre = genres.randomElement(using: &rng)!
                 let albumGain = String(format: "%.2f dB", Double.random(in: -12 ... -2, using: &rng))
                 let musicBrainzAlbum = hex(2)
-                let artworkFile = hex(4) + ".jpg"
+                let artworkID = hex(4)
 
                 for index in 0..<size {
                     let disc = index / perDisc + 1
@@ -91,7 +91,7 @@ extension LibraryDatabase {
                     try Track(
                         blobID: blob.id, title: trackTitle, artist: trackArtist, albumArtist: albumArtist, album: title,
                         discNumber: disc, trackNumber: number, year: year,
-                        duration: Double.random(in: 120...480, using: &rng), tags: tags, artworkFile: artworkFile
+                        duration: Double.random(in: 120...480, using: &rng), tags: tags, artworkID: artworkID
                     ).insert(db)
 
                     let file = String(format: "%02d ", number) + trackTitle + (isFLAC ? ".flac" : ".m4a")

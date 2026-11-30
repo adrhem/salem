@@ -230,6 +230,8 @@ Rules are edited in a per-playlist settings screen (Phase 3). New playlists star
 ### D16. Covers ✅
 
 - At import, only JPEG, PNG and HEIC are accepted, with a pixel limit. Two copies are stored: one downsampled to at most 1,500 px (Now Playing, the lock screen) and a 600 px thumbnail (lists and the grid: a two-column grid cell is ~190 pt, ~570 px at 3×). The original is not kept: it stays in Documents or on the server.
+- Both copies are JPEG (quality 0.85), re-encoded even when the original is a small JPEG: that drops its metadata (EXIF can carry a location) and CMYK color. ImageIO writes JPEG everywhere and decodes it fastest. WebP and JPEG XL can be read but not written without a library. HEIC and AVIF would be smaller, but covers are a rounding error next to the audio, and HEIC encoding isn't dependable in the Simulator.
+- Files: `artwork/<id>.jpg` and `artwork/<id>-thumb.jpg`, where the id (`track.artworkID`) is the SHA-256 of the embedded image, so each cover is converted once per album.
 - Cells decode the thumbnail at their display size, off the main thread, only while on screen (lazy containers), so scrolling doesn't depend on library size.
 
 ---

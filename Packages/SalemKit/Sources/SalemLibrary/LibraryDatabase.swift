@@ -59,7 +59,7 @@ public struct LibraryDatabase: Sendable {
                 t.column("year", .integer)
                 t.column("duration", .double).notNull()
                 t.column("tags", .jsonText).notNull()
-                t.column("artworkFile", .text)
+                t.column("artworkID", .text)
             }
             try db.create(table: "syncEntry") { t in
                 t.column("sourceID", .integer).notNull().references("source", onDelete: .cascade)
@@ -154,8 +154,8 @@ public struct Track: Codable, Equatable, Sendable, FetchableRecord, PersistableR
     /// Every tag as read, uppercase keys (Vorbis comment names; M4A atoms mapped to them), in file order.
     /// Keeps ReplayGain and MusicBrainz IDs for later phases without rescanning.
     public var tags: [String: [String]]
-    /// The cover's file name in the `ArtworkStore`; many tracks share one.
-    public var artworkFile: String?
+    /// The cover's id in the `ArtworkStore`; many tracks share one.
+    public var artworkID: String?
 
     public init(
         blobID: String,
@@ -168,7 +168,7 @@ public struct Track: Codable, Equatable, Sendable, FetchableRecord, PersistableR
         year: Int? = nil,
         duration: Double,
         tags: [String: [String]] = [:],
-        artworkFile: String? = nil
+        artworkID: String? = nil
     ) {
         self.blobID = blobID
         self.title = title
@@ -180,7 +180,7 @@ public struct Track: Codable, Equatable, Sendable, FetchableRecord, PersistableR
         self.year = year
         self.duration = duration
         self.tags = tags
-        self.artworkFile = artworkFile
+        self.artworkID = artworkID
         updateAlbumKey()  // property observers don't run inside init
     }
 

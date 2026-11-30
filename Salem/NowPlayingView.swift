@@ -108,7 +108,7 @@ struct MiniPlayer: View {
     var body: some View {
         let track = player.queue?.current.flatMap(app.track)
         HStack(spacing: 12) {
-            Cover(url: track.flatMap(app.coverURL), thumbnail: 44)
+            Cover(url: track.flatMap { app.coverURL(of: $0, thumbnail: true) }, thumbnail: 44)
                 .frame(width: 44, height: 44)
                 .clipShape(.rect(cornerRadius: 6))
             VStack(alignment: .leading) {
@@ -136,8 +136,8 @@ struct MiniPlayer: View {
     }
 }
 
-/// A cover from the artwork store, decoded off the main thread: downscaled to `thumbnail` points when given (covers
-/// are often thousands of pixels wide), else prepared for display at full size.
+/// A cover from the artwork store, decoded off the main thread: downscaled to `thumbnail` points when given, else
+/// prepared for display at its stored size (at most 1,500 px, plan D16).
 struct Cover: View {
     let url: URL?
     var thumbnail: CGFloat?
