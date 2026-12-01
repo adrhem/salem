@@ -3,6 +3,9 @@
 /// A track's identity: the SHA-256 of its file (plan D8), so a file present in two folders is one track.
 public typealias TrackID = String
 
+/// File extensions Salem imports, lowercased: from Documents and from a server alike. Anything else is ignored.
+public let audioFileExtensions: Set<String> = ["flac", "m4a"]
+
 /// An album's identity in the library: `Track.albumKey`, album artist (else artist) + title, lowercased (plan D14).
 public typealias AlbumID = String
 

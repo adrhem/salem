@@ -1,2 +1,81 @@
+import Foundation
+
 // SalemSync: RemoteSource protocol, sync planner and runner, Keychain.
-// Placeholder until the first real type lands; SwiftPM needs one source file per target.
+
+/// A path on a server, relative to the source's root: "/"-separated, percent-decoded, no leading or trailing slash;
+/// "" is the root. The same form as `syncEntry.path`.
+public typealias RemotePath = String
+
+/// A file or folder on a server, as its listing reports it.
+public struct RemoteEntry: Hashable, Sendable {
+    public var path: RemotePath
+    public var isDirectory: Bool
+    /// Bytes; 0 for a folder.
+    public var size: Int64
+    /// As the server reports it (WebDAV: whole seconds). Only ever compared with what the server said before, never
+    /// with a local file's date.
+    public var modified: Date
+    /// Not every server sends one, and folders usually have none. It tells a change, not the content: it's no hash.
+    public var etag: String?
+
+    public init(path: RemotePath, isDirectory: Bool = false, size: Int64, modified: Date, etag: String? = nil) {
+        self.path = path
+        self.isDirectory = isDirectory
+        self.size = size
+        self.modified = modified
+        self.etag = etag
+    }
+}
+
+/// A server Salem syncs from (plan D9): one implementation per protocol (`SalemSourceWebDAV`, later SMB). The
+/// planner, the runner and the UI don't know which one is underneath.
+public protocol RemoteSource: Sendable {
+    /// The direct children of the folder at `path`, files and folders, without the folder itself.
+    func list(_ path: RemotePath) async throws -> [RemoteEntry]
+    /// Downloads the file at `path` to `local`, replacing anything there.
+    func download(_ path: RemotePath, to local: URL) async throws
+}
+
+/// Every file under some folders, and the folders that couldn't be listed.
+public struct RemoteListing: Sendable {
+    public struct Failure: Sendable {
+        public var path: RemotePath
+        public var error: any Error
+    }
+
+    public var files: [RemoteEntry] = []
+    /// Folders whose listing failed: what's under them is missing from `files`.
+    public var failures: [Failure] = []
+
+    /// True when nothing failed: only then may a sync delete what's gone (plan D8.6).
+    public var isComplete: Bool { failures.isEmpty }
+
+    public init(files: [RemoteEntry] = [], failures: [Failure] = []) {
+        self.files = files
+        self.failures = failures
+    }
+}
+
+extension RemoteSource {
+    /// Every file under `roots` (plan D8.2), one folder at a time. A folder that can't be listed goes into `failures`
+    /// and the walk goes on. A folder under two selected roots is listed once.
+    ///
+    /// ponytail: one request per folder, in sequence: a few seconds for a few hundred folders on a LAN. Upgrade: list
+    /// several folders at once, or the whole tree in one WebDAV `Depth: infinity` request where the server allows it.
+    public func listFiles(under roots: [RemotePath]) async -> RemoteListing {
+        var listing = RemoteListing()
+        var pending = roots
+        var listed = Set<RemotePath>()
+        while let folder = pending.popLast() {
+            guard listed.insert(folder).inserted else { continue }
+            do {
+                for entry in try await list(folder) {
+                    if entry.isDirectory { pending.append(entry.path) } else { listing.files.append(entry) }
+                }
+            } catch {
+                listing.failures.append(.init(path: folder, error: error))
+            }
+        }
+        return listing
+    }
+}

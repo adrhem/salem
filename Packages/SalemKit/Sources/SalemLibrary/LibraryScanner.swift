@@ -1,5 +1,6 @@
 import Foundation
 import GRDB
+import SalemCore
 
 /// Keeps the library in step with a folder of audio files: the app's Documents, until sync exists (Phase 4).
 ///
@@ -182,7 +183,7 @@ public struct LibraryScanner: Sendable {
         // Resolve /var → /private/var and the like, so paths relative to the root are stable.
         let rootPath = root.resolvingSymlinksInPath().path + "/"
         var files: [File] = []
-        for case let url as URL in enumerator where ["flac", "m4a"].contains(url.pathExtension.lowercased()) {
+        for case let url as URL in enumerator where audioFileExtensions.contains(url.pathExtension.lowercased()) {
             // Unreadable attributes make the listing incomplete: the file is there, so it must not count as gone.
             guard let values = try? url.resourceValues(forKeys: Set(keys)) else {
                 complete = false
