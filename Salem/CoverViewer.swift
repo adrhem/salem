@@ -1,0 +1,84 @@
+import SwiftUI
+
+/// A cover full screen at its stored size (at most 1,500 px, plan D16): pinch to zoom (up to 5×), drag to move it
+/// while zoomed, double tap to zoom in or out, swipe down (not zoomed) or Close to leave.
+struct CoverViewer: View {
+    let url: URL?
+    @Environment(\.dismiss) private var dismiss
+    @State private var zoom: CGFloat = 1
+    @State private var zoomAtStart: CGFloat = 1
+    @State private var offset: CGSize = .zero
+    @State private var offsetAtStart: CGSize = .zero
+
+    var body: some View {
+        GeometryReader { geometry in
+            let side = min(geometry.size.width, geometry.size.height)
+            Cover(url: url)
+                .frame(width: side, height: side)
+                .scaleEffect(zoom)
+                .offset(offset)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(.rect)
+                .gesture(
+                    MagnifyGesture()
+                        .onChanged { zoom = min(max(zoomAtStart * $0.magnification, 1), 5) }
+                        .onEnded { _ in
+                            zoomAtStart = zoom
+                            withAnimation(.snappy) { offset = clamped(offset, side: side) }
+                            offsetAtStart = offset
+                        }
+                )
+                .simultaneousGesture(
+                    DragGesture()
+                        .onChanged { drag in
+                            let moved = CGSize(
+                                width: offsetAtStart.width + drag.translation.width,
+                                height: offsetAtStart.height + drag.translation.height)
+                            // Not zoomed, the cover follows the finger down, to be swiped away.
+                            offset =
+                                zoom > 1 ? clamped(moved, side: side) : CGSize(width: 0, height: max(moved.height, 0))
+                        }
+                        .onEnded { drag in
+                            if zoom == 1, drag.translation.height > 120 { return dismiss() }
+                            withAnimation(.snappy) { if zoom == 1 { offset = .zero } }
+                            offsetAtStart = offset
+                        }
+                )
+                .onTapGesture(count: 2) {
+                    withAnimation(.snappy) {
+                        zoom = zoom > 1 ? 1 : 2.5
+                        offset = .zero
+                    }
+                    (zoomAtStart, offsetAtStart) = (zoom, .zero)
+                }
+        }
+        .background(.black)
+        .overlay(alignment: .topTrailing) {
+            Button("Close", systemImage: "xmark") { dismiss() }
+                .labelStyle(.iconOnly)
+                .font(.title2)
+                .foregroundStyle(.white)
+                .buttonStyle(.glass)
+                .padding()
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityZoomAction { action in
+            withAnimation { zoom = action.direction == .zoomIn ? min(zoom * 1.5, 5) : max(zoom / 1.5, 1) }
+            (zoomAtStart, offset, offsetAtStart) = (zoom, .zero, .zero)
+        }
+    }
+
+    /// `offset` kept within what the zoom adds on each side, so the cover never leaves a gap at an edge.
+    private func clamped(_ offset: CGSize, side: CGFloat) -> CGSize {
+        let limit = (zoom - 1) * side / 2
+        return CGSize(
+            width: min(max(offset.width, -limit), limit), height: min(max(offset.height, -limit), limit))
+    }
+}
+
+extension View {
+    /// Shows `url`'s cover full screen while `isPresented`.
+    func coverViewer(_ url: URL?, isPresented: Binding<Bool>) -> some View {
+        fullScreenCover(isPresented: isPresented) { CoverViewer(url: url) }
+    }
+}

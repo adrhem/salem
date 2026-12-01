@@ -6,13 +6,22 @@ import SwiftUI
 /// The current track, large: cover, title, position, and the few controls that matter.
 struct NowPlayingView: View {
     @Environment(AppDelegate.self) private var app
+    @State private var showsCover = false
 
     var body: some View {
         if let player = app.player, let id = player.queue?.current, let track = app.track(id) {
             VStack(spacing: 28) {
-                Cover(url: app.coverURL(of: track))
-                    .clipShape(.rect(cornerRadius: 12))
-                    .shadow(radius: 16, y: 8)
+                Button {
+                    showsCover = true
+                } label: {
+                    Cover(url: app.coverURL(of: track))
+                        .clipShape(.rect(cornerRadius: 12))
+                        .shadow(radius: 16, y: 8)
+                }
+                .buttonStyle(.plain)
+                .disabled(track.artworkID == nil)
+                .accessibilityLabel("Show Cover")
+                .coverViewer(app.coverURL(of: track), isPresented: $showsCover)
                 VStack(spacing: 4) {
                     Text(track.title ?? "Untitled").font(.title2.bold())
                     Text([track.artist, track.album].compactMap(\.self).joined(separator: " · "))

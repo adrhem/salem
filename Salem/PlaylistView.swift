@@ -111,14 +111,24 @@ struct PlaylistHeader: View {
     @Environment(AppDelegate.self) private var app
     @State private var resumes = false
     @State private var showsArtist = false
+    @State private var showsCover = false
 
     var body: some View {
         VStack(spacing: 6) {
-            Cover(url: app.coverURL(artworkID), placeholder: placeholder)
-                .frame(maxWidth: 240)
-                .clipShape(.rect(cornerRadius: 12))
-                .shadow(color: .black.opacity(0.2), radius: 12, y: 6)
-                .padding(.bottom, 10)
+            // Borderless: in a List row, only the cover itself takes the tap.
+            Button {
+                showsCover = true
+            } label: {
+                Cover(url: app.coverURL(artworkID), placeholder: placeholder)
+                    .frame(maxWidth: 240)
+                    .clipShape(.rect(cornerRadius: 12))
+                    .shadow(color: .black.opacity(0.2), radius: 12, y: 6)
+            }
+            .buttonStyle(.borderless)
+            .disabled(artworkID == nil)
+            .accessibilityLabel("Show Cover")
+            .coverViewer(app.coverURL(artworkID), isPresented: $showsCover)
+            .padding(.bottom, 10)
             Text(title).font(.title2.bold())
             if let subtitle, let artist {
                 // A button, not a link: a NavigationLink in a List row turns the whole row into the link.
