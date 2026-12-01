@@ -1,5 +1,6 @@
 import SalemCore
 import SalemLibrary
+import SalemSourceWebDAV
 import SalemSync
 import SwiftUI
 
@@ -257,8 +258,10 @@ private struct SourceDetail: View {
             if let summary {
                 let source = summary.source
                 let status = SourceStatus(of: source, in: app.sync)
+                // A problem or a sync in progress gets its own row; how the last one went sits in the footer.
+                let isNews = status.isProblem || status.isSyncing
                 Section {
-                    StatusLine(status: status)
+                    if isNews { StatusLine(status: status) }
                     switch status.action {
                     case .signIn: Button("Sign In…") { editing = true }
                     case .chooseFolders: Button("Choose Folders…") { choosing = true }
@@ -267,16 +270,25 @@ private struct SourceDetail: View {
                             .disabled(status.isSyncing)
                     }
                 } footer: {
-                    Text(summary.line)
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(summary.line)
+                        Spacer(minLength: 12)
+                        if !isNews { Text(status.text).multilineTextAlignment(.trailing) }
+                    }
                 }
                 if source.kind == .webdav {
+                    let folders = source.folders.sorted(
+                        using: KeyPathComparator(\.self, comparator: .localizedStandard))
                     Section("Folders") {
-                        ForEach(
-                            source.folders.sorted(using: KeyPathComparator(\.self, comparator: .localizedStandard)),
-                            id: \.self
-                        ) {
-                            Text($0)
-                        }
+                        ForEach(folders, id: \.self) { Text($0) }
+                            .onDelete { offsets in
+                                var changed = source
+                                changed.folders = source.folders.filter { !offsets.map { folders[$0] }.contains($0) }
+                                Task {
+                                    try? await app.save(changed, password: nil)
+                                    await load()
+                                }
+                            }
                         Button("Choose Folders…") { choosing = true }
                     }
                 }
@@ -375,13 +387,19 @@ private struct ServerForm: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Server") {
+                Section {
                     TextField("Name", text: $name, prompt: Text(host ?? "Name"))
-                    TextField("Address", text: $address, prompt: Text("https://music.example.com"))
+                    TextField("Address", text: $address, prompt: Text("music.example.com or 192.168.1.20"))
                         .keyboardType(.URL)
                         .textContentType(.URL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                } header: {
+                    Text("Server")
+                } footer: {
+                    if let url, WebDAVSource.isOnLocalNetwork(url) {
+                        Text("Not encrypted: others on your network can see the password.")
+                    }
                 }
                 Section {
                     TextField("User", text: $user)
@@ -427,11 +445,14 @@ private struct ServerForm: View {
         }
     }
 
-    /// The address as typed, `https://` added when there's no scheme.
+    /// The address as typed. Without a scheme: `http://` for an address on the local network (`192.168.1.20`,
+    /// `nas.local`), `https://` otherwise.
     private var url: URL? {
         let typed = address.trimmingCharacters(in: .whitespaces)
         guard !typed.isEmpty else { return nil }
-        return URL(string: typed.contains("://") ? typed : "https://" + typed)
+        if typed.contains("://") { return URL(string: typed) }
+        if let local = URL(string: "http://" + typed), WebDAVSource.isOnLocalNetwork(local) { return local }
+        return URL(string: "https://" + typed)
     }
 
     private var host: String? { url?.host() }

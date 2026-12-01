@@ -1,8 +1,7 @@
 import Foundation
 import Security
 
-/// Server passwords in the Keychain (plan D8.11): one internet password per server address and user, HTTPS only
-/// (plan D7).
+/// Server passwords in the Keychain (plan D8.11): one internet password per server address and user.
 ///
 /// Readable after the first unlock, so a sync or a CarPlay launch with the phone locked still reaches the server.
 /// Kept on this device only: like the library, which isn't in backups, it isn't carried to another phone.
@@ -44,9 +43,9 @@ public struct Keychain: Sendable {
     private static func item(_ server: URL, _ user: String) -> [CFString: Any] {
         [
             kSecClass: kSecClassInternetPassword,
-            kSecAttrProtocol: kSecAttrProtocolHTTPS,
+            kSecAttrProtocol: server.scheme == "http" ? kSecAttrProtocolHTTP : kSecAttrProtocolHTTPS,
             kSecAttrServer: server.host() ?? "",
-            kSecAttrPort: server.port ?? 443,
+            kSecAttrPort: server.port ?? (server.scheme == "http" ? 80 : 443),
             kSecAttrPath: server.path(),
             kSecAttrAccount: user,
         ]

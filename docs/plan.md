@@ -109,7 +109,7 @@ iOS only lets downloads continue while the app is suspended or terminated when t
 | SMB via SMBClient (pure Swift) | No C code | Documents SMB2 only; young project (0.3.x) |
 | SFTP (SwiftNIO SSH based) | Reuses SSH | Heavy dependency; same background limits as SMB |
 
-- **MVP: HTTPS only.** Plain HTTP would send credentials in clear text, and ATS (App Transport Security) blocks it by default. The server is expected to be reachable mostly on the local network; remote access (VPN, tunnel) is the user's choice and changes nothing in the app.
+- **HTTPS, or plain HTTP on the local network only.** A certificate trusted by iOS needs a domain, which many home setups don't have, while a server on an IP (`rclone serve webdav`) is one command. So plain HTTP is allowed to a private, link-local or loopback IP, a `.local` name or a name without a dot, through ATS's `NSAllowsLocalNetworking` (App Transport Security still blocks HTTP to anything else), and an address typed without a scheme defaults to `http://` there. Anywhere else Salem refuses HTTP before sending anything: credentials never cross the internet in clear text. The form warns that a local HTTP server is unencrypted. The server is expected to be reachable mostly on the local network; remote access (VPN, tunnel) is the user's choice and changes nothing in the app.
 - `NSLocalNetworkUsageDescription` goes in Info.plist, because iOS asks for "local network" permission.
 
 **LGPL plan for a future SMB backend (AMSMB2).** This is not legal advice.

@@ -1,13 +1,15 @@
 import Foundation
+import Network
 import SalemCore
 
 // SalemSourceWebDAV: the WebDAV RemoteSource backend.
 
-/// A WebDAV server over HTTPS (plan D7), read only: `PROPFIND` to list a folder, `GET` to download a file.
+/// A WebDAV server (plan D7), read only: `PROPFIND` to list a folder, `GET` to download a file.
 ///
 /// Basic auth goes in every request from the first one, instead of waiting for a `401` challenge: a background
-/// download can't answer a challenge while the app is suspended. HTTPS keeps it private, and an `http` address is
-/// refused before anything is sent.
+/// download can't answer a challenge while the app is suspended. HTTPS keeps it private. Plain `http` is allowed only
+/// to an address on the local network (`isOnLocalNetwork`), where a server without a certificate is common; anywhere
+/// else it's refused before anything is sent.
 public struct WebDAVSource: RemoteSource {
     /// The folder the source's paths are relative to; always ends in "/".
     public let root: URL
@@ -61,13 +63,31 @@ public struct WebDAVSource: RemoteSource {
     /// A request for `path` with the credentials. `appending(path:)` percent-encodes what a path can't hold ("#",
     /// "?", "%", spaces).
     func request(_ path: RemotePath, directory: Bool) throws -> URLRequest {
-        guard root.scheme?.lowercased() == "https" else { throw WebDAVError.notHTTPS }
+        guard root.scheme?.lowercased() == "https" || Self.isOnLocalNetwork(root) else { throw WebDAVError.notHTTPS }
         let url =
             path.isEmpty ? root : root.appending(path: path, directoryHint: directory ? .isDirectory : .notDirectory)
         var request = URLRequest(url: url)
         request.setValue(authorization, forHTTPHeaderField: "Authorization")
         request.allowsExpensiveNetworkAccess = !wifiOnly
         return request
+    }
+
+    /// Plain `http` is fine here (plan D7): `http` to a private, link-local or loopback IP, a `.local` name, or a name
+    /// without a dot (`nas`, `localhost`). The same set iOS lets through with `NSAllowsLocalNetworking`.
+    public static func isOnLocalNetwork(_ url: URL) -> Bool {
+        guard url.scheme?.lowercased() == "http", var host = url.host(percentEncoded: false)?.lowercased() else {
+            return false
+        }
+        host = String(host.trimmingCharacters(in: ["[", "]"]).prefix { $0 != "%" })  // IPv6 brackets, zone
+        if let ip = IPv4Address(host) {
+            let (a, b) = (ip.rawValue[0], ip.rawValue[1])
+            return a == 10 || a == 127 || (a == 172 && (16...31).contains(b)) || (a == 192 && b == 168)
+                || (a == 169 && b == 254)
+        }
+        if let ip = IPv6Address(host) {
+            return ip.isLoopback || ip.isLinkLocal || ip.rawValue[0] & 0xfe == 0xfc  // fc00::/7, unique local
+        }
+        return host.hasSuffix(".local") || !host.contains(".")
     }
 
     /// Names one version of one file for `DownloadSession`: its address, size, date and ETag.
@@ -131,7 +151,8 @@ public struct WebDAVSource: RemoteSource {
 
 /// Why a WebDAV request failed, besides `RemoteSourceError` (a wrong password, no connection).
 public enum WebDAVError: Error, Equatable {
-    /// The address isn't `https`: credentials are never sent in clear text (plan D7).
+    /// The address is `http` and not on the local network: credentials never cross the internet in clear text
+    /// (plan D7).
     case notHTTPS
     /// Any other HTTP status: `403` (no permission), `404` (gone), `5xx` (server error)...
     case status(Int)
@@ -142,7 +163,7 @@ public enum WebDAVError: Error, Equatable {
 extension WebDAVError: LocalizedError {
     public var errorDescription: String? {
         switch self {
-        case .notHTTPS: "The address must start with https://."
+        case .notHTTPS: "Use https://, or http:// only for a server on your network."
         case .status(403): "The server doesn't allow access."
         case .status(404): "Not found on the server."
         case .status(let status) where status >= 500: "The server had an error (\(status))."

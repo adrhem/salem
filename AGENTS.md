@@ -110,7 +110,7 @@ Adding a module: create `Sources/<Name>/` and `Tests/<Name>Tests/` with at least
 | D4 | GRDB (SQLite + FTS5) | Approved | Explicit SQL, full-text search, clear migrations, fast with large libraries. |
 | D5 | One local package `Packages/SalemKit`, one target per concern | Approved | Compiler-enforced module boundaries; pure modules test with `swift test`. |
 | D6 | XcodeGen `project.yml`; generated `.xcodeproj` is gitignored | Approved | CLI and editor workflow without the Xcode GUI; no `project.pbxproj` merge conflicts. |
-| D7 | WebDAV over HTTPS is the first and only sync backend in the MVP | Approved | `URLSession` only: no dependencies, no LGPL, real background downloads. |
+| D7 | WebDAV is the first and only sync backend in the MVP: HTTPS, or plain HTTP to the local network only | Approved | `URLSession` only: no dependencies, no LGPL, real background downloads. Local HTTP because a certificate needs a domain and a server on an IP is one command; credentials never cross the internet in clear text (plan D7). |
 | D8 | Sync strategy: manifest diff, content-addressed storage by SHA-256 (duplicates stored once, reference-counted deletes), no deletes after a partial listing | Approved | Overlapping source folders must not double disk usage; see plan D8. |
 | D9 | `RemoteSource` protocol; more backends after the MVP | Approved | New backends do not touch the planner, the database or the UI. |
 | D10 | Playlists with per-playlist rules (subfolders included by default); pure queue engine; state per playlist; custom playlists after the MVP | Approved | A folder playlist can cover a whole artist; see plan D10. |
