@@ -88,6 +88,18 @@ Adding a module: create `Sources/<Name>/` and `Tests/<Name>Tests/` with at least
 - Never commit music. Test fixtures are tiny generated files under `Tests/**/Fixtures/`.
 - `ponytail:` comments mark deliberate simplifications with a known ceiling and an upgrade path.
 
+## UI copy & Settings guidelines
+
+- **One explanation per section**: a section footer or a row subtitle, never both for the same thing.
+- **Help text only when at least one holds**: the option's effect isn't visible right away (Play Subfolders); something would surprise the user (Personal Hotspot isn't Wi-Fi); there's an exception or override (playlists have their own Rules). Otherwise the label must be enough; if it isn't, change the label before adding a subtitle.
+- **Labels carry a verb when that makes them clearer**: "Download on Wi-Fi Only", not "Wi-Fi Only".
+- **Binary options are toggles**, not segmented controls.
+- **Three or more options**: a menu picker on one row, value on the right, as in iOS Settings. A full-width segmented control only when seeing every option at a glance really matters.
+- **iOS and Apple Music conventions aren't explained** (Shuffle, Repeat Off/All/One).
+- **Help text is short**: one sentence, ideally under 8 words. A concrete example beats an abstract explanation.
+- **Don't describe the UI** ("tap the Rules button"); name the destination: "in Rules".
+- **Settings sections in this order**: Playback, Sync, Appearance, then anything else.
+
 ## Decision log
 
 | # | Decision | Status | Reason |
