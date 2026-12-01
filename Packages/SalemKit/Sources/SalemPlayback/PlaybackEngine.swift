@@ -6,6 +6,9 @@ public enum PlaybackEvent: Equatable, Sendable {
     case advanced
     /// The current track ended with nothing queued after it. The engine is empty until the next `load`.
     case ended
+    /// The current track couldn't be played (a damaged or missing file). `advanced` or `ended` follows at once, as if
+    /// it had ended, but it wasn't a listen.
+    case failed
     /// Playing or paused changed, by us or by the system (an interruption, headphones unplugged).
     case playingChanged
     /// The position inside the current track jumped: a seek, or the start position of a `load` reached.
@@ -120,6 +123,8 @@ public final class AVQueuePlayerEngine: PlaybackEngine {
     private func syncCurrentItem() -> Bool {
         let item = player.currentItem
         guard item !== current else { return false }
+        // AVQueuePlayer moves past an item that failed as if it had ended.
+        if current?.status == .failed { onEvent?(.failed) }
         let advanced = item != nil && item === next
         current = item
         next = nil

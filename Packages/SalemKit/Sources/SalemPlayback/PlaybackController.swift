@@ -296,6 +296,10 @@ public final class PlaybackController {
         case .ended:
             countPlay(ended: true)
             return stop()
+        case .failed:
+            log.error("Couldn't play track \(self.queue?.current ?? "?")")
+            playCounted = true  // not a listen: the `advanced` or `ended` that follows counts nothing
+            return
         case .playingChanged:
             isPlaying = engine.isPlaying
             positionIsLive = positionIsLive || isPlaying

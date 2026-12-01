@@ -129,6 +129,17 @@ struct PlaybackControllerTests {
         }
     }
 
+    /// A file that can't be played is skipped, and isn't a listen (plan D17).
+    @Test func aTrackThatFailsMovesOnWithoutCountingAPlay() throws {
+        try insertTracks()
+        controller.play(tracks, in: album, startingAt: "c")
+        engine.failTrack()
+        #expect(engine.playing == "d" && controller.queue?.current == "d")
+        engine.failTrack()  // the last one: stops at the top, as at the end of the queue
+        #expect(engine.playing == "a" && !controller.isPlaying)
+        #expect(try database.plays(of: "c") == 0 && database.plays(of: "d") == 0)
+    }
+
     @Test func aSkipOnTheLastTrackWithRepeatOffStops() {
         controller.play(tracks, in: album, startingAt: "d")
         controller.next()
@@ -339,6 +350,12 @@ final class FakeEngine: PlaybackEngine {
         } else {
             onEvent?(.ended)
         }
+    }
+
+    /// The current track can't be played: the engine moves on as at its end.
+    func failTrack() {
+        onEvent?(.failed)
+        finishTrack()
     }
 
     private func id(_ url: URL) -> String {
