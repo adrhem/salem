@@ -1,0 +1,154 @@
+import Foundation
+import SalemSync
+import Synchronization
+import Testing
+
+@testable import SalemSourceWebDAV
+
+struct WebDAVSourceTests {
+    /// As hacdias/webdav answers: absolute, percent-encoded hrefs (parentheses too), folders ending in "/" with no
+    /// size or ETag, the folder itself first.
+    static let albums = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <D:multistatus xmlns:D="DAV:">
+        <D:response><D:href>/music/Albums/</D:href><D:propstat><D:prop>
+          <D:resourcetype><D:collection xmlns:D="DAV:"/></D:resourcetype>
+          <D:getlastmodified>Tue, 01 Dec 2026 16:39:36 GMT</D:getlastmodified>
+        </D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>
+        <D:response><D:href>/music/Albums/It%20Is%28Explicit%29/</D:href><D:propstat><D:prop>
+          <D:resourcetype><D:collection xmlns:D="DAV:"/></D:resourcetype>
+          <D:getlastmodified>Tue, 01 Dec 2026 16:39:36 GMT</D:getlastmodified>
+        </D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>
+        <D:response><D:href>/music/Albums/01%20Intro.flac</D:href><D:propstat><D:prop>
+          <D:resourcetype></D:resourcetype>
+          <D:getcontentlength>12372238</D:getcontentlength>
+          <D:getlastmodified>Tue, 01 Dec 2026 16:39:36 GMT</D:getlastmodified>
+          <D:getetag>"18ed2eb3fc3c8e59bcc90e"</D:getetag>
+        </D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>
+        <D:response><D:href>/music/Albums/no%20etag.m4a</D:href><D:propstat><D:prop>
+          <D:resourcetype/><D:getcontentlength>5</D:getcontentlength>
+          <D:getlastmodified>Tue, 01 Dec 2026 16:39:37 GMT</D:getlastmodified>
+        </D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat>
+        <D:propstat><D:prop><D:getetag/></D:prop><D:status>HTTP/1.1 404 Not Found</D:status></D:propstat></D:response>
+        </D:multistatus>
+        """
+
+    let user = "app"
+    let password = "secret ✓"
+
+    @Test func listsAFolderWithSizesDatesAndETags() async throws {
+        let auth = "Basic " + Data("app:secret ✓".utf8).base64EncodedString()
+        let host = FakeWebDAV.serve { request in
+            // The credentials from the first request, Depth 1, and the folder's address with its "/".
+            let valid =
+                request.httpMethod == "PROPFIND" && request.value(forHTTPHeaderField: "Depth") == "1"
+                && request.value(forHTTPHeaderField: "Authorization") == auth && request.url?.path() == "/music/Albums/"
+            return valid ? (207, Data(Self.albums.utf8)) : (400, Data())
+        }
+        let entries = try await source(host).list("Albums")
+
+        let date = try Date("2026-12-01T16:39:36Z", strategy: .iso8601)
+        #expect(
+            entries == [
+                RemoteEntry(path: "Albums/It Is(Explicit)", isDirectory: true, size: 0, modified: date),
+                RemoteEntry(
+                    path: "Albums/01 Intro.flac", size: 12_372_238, modified: date, etag: "\"18ed2eb3fc3c8e59bcc90e\""),
+                RemoteEntry(path: "Albums/no etag.m4a", size: 5, modified: date.addingTimeInterval(1)),
+            ])
+    }
+
+    /// Other servers: no prefix, other prefixes for DAV: (Apache's `lp1:`), full URLs, a server root, no dates.
+    @Test func readsOtherServersListings() throws {
+        let body = """
+            <multistatus xmlns="DAV:" xmlns:lp1="DAV:" xmlns:x="urn:other">
+              <response><href>https://example.com/</href><propstat><prop><resourcetype><collection/></resourcetype>
+              </prop></propstat></response>
+              <response><href>https://example.com/A%20%231/</href><propstat><prop>
+                <resourcetype><collection/></resourcetype><x:collection>not DAV</x:collection></prop></propstat></response>
+              <response><href>/b.flac</href><propstat><prop><resourcetype/>
+                <lp1:getcontentlength> 7 </lp1:getcontentlength><x:getetag>not DAV</x:getetag></prop></propstat></response>
+              <response><href>https://elsewhere.example/outside/c.flac</href></response>
+            </multistatus>
+            """
+        let source = WebDAVSource(root: URL(string: "https://example.com")!, user: user, password: password)
+        let entries = try source.entries(in: Data(body.utf8))
+        #expect(entries.map(\.path) == ["", "A #1", "b.flac"])  // another host's href is skipped
+        #expect(entries[1].isDirectory && !entries[2].isDirectory && entries[2].size == 7 && entries[2].etag == nil)
+        #expect(entries[2].modified == .distantPast)
+        #expect(throws: WebDAVError.invalidResponse) { try source.entries(in: Data("<html>".utf8)) }
+    }
+
+    @Test func failuresSayWhy() async throws {
+        let host = FakeWebDAV.serve { request in
+            switch request.url?.path() {
+            case "/music/Locked/": (401, Data())
+            case "/music/Hidden/": (403, Data())
+            default: (207, Data("not xml".utf8))
+            }
+        }
+        let source = source(host)
+        await #expect(throws: WebDAVError.unauthorized) { try await source.list("Locked") }
+        await #expect(throws: WebDAVError.status(403)) { try await source.list("Hidden") }
+        await #expect(throws: WebDAVError.invalidResponse) { try await source.list("Broken") }
+
+        let plain = WebDAVSource(root: URL(string: "http://\(host)/music/")!, user: user, password: password)
+        await #expect(throws: WebDAVError.notHTTPS) { try await plain.list("") }
+    }
+
+    @Test func downloadsToTheGivenFileReplacingItAndKeepsItOnAnError() async throws {
+        let host = FakeWebDAV.serve { request in
+            // Each character a path can't hold, encoded.
+            request.url?.absoluteString.hasSuffix("/music/Albums/It%20Is%20(Explicit)/01%20%231%20%3F50%25.flac")
+                == true
+                && request.httpMethod == "GET" ? (200, Data("audio".utf8)) : (404, Data())
+        }
+        let local = URL.temporaryDirectory.appending(path: "download-\(UUID().uuidString).flac")
+        defer { try? FileManager.default.removeItem(at: local) }
+        try Data("old".utf8).write(to: local)
+
+        try await source(host).download("Albums/It Is (Explicit)/01 #1 ?50%.flac", to: local)
+        #expect(try Data(contentsOf: local) == Data("audio".utf8))
+
+        await #expect(throws: WebDAVError.status(404)) { try await source(host).download("gone.flac", to: local) }
+        #expect(try Data(contentsOf: local) == Data("audio".utf8))
+    }
+
+    /// No trailing "/" in the address: the root is a folder anyway.
+    func source(_ host: String) -> WebDAVSource {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [FakeWebDAV.self]
+        return WebDAVSource(
+            root: URL(string: "https://\(host)/music")!, user: user, password: password,
+            session: URLSession(configuration: configuration))
+    }
+}
+
+/// A server inside the test process: each test registers a handler under a host of its own, so tests running in
+/// parallel don't see each other's.
+final class FakeWebDAV: URLProtocol {
+    typealias Handler = @Sendable (URLRequest) -> (status: Int, body: Data)
+    static let handlers = Mutex<[String: Handler]>([:])
+
+    /// Registers `handler` and returns the host it answers on.
+    static func serve(_ handler: @escaping Handler) -> String {
+        let host = "\(UUID().uuidString.lowercased()).test"
+        handlers.withLock { $0[host] = handler }
+        return host
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        let handler = Self.handlers.withLock { $0[request.url?.host() ?? ""] }
+        let (status, body) = handler?(request) ?? (404, Data())
+        let response = HTTPURLResponse(
+            url: request.url!, statusCode: status, httpVersion: "HTTP/1.1", headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: body)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
+}
