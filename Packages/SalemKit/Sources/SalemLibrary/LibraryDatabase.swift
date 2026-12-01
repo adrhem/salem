@@ -125,6 +125,10 @@ public struct LibraryDatabase: Sendable {
                 t.primaryKey(["sourceID", "path"])
             }
         }
+        // A failed import is matched by the server's ETag too, as the sync planner matches versions.
+        migrator.registerMigration("v3") { db in
+            try db.alter(table: "importAttempt") { t in t.add(column: "etag", .text) }
+        }
         return migrator
     }
 }

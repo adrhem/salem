@@ -158,12 +158,15 @@ public struct LibraryScanner: Sendable {
         }
     }
 
-    /// `file`'s attempt, if it's of this version (same size and date).
+    /// `file`'s attempt, if it's of this version: same size and date, and same ETag when both have one (as the sync
+    /// planner tells versions apart).
     private func attempt(of file: File, sourceID: Int64) async throws -> ImportAttempt? {
         let attempt = try await database.writer.read { db in
             try ImportAttempt.filter(Column("sourceID") == sourceID && Column("path") == file.path).fetchOne(db)
         }
-        guard let attempt, attempt.size == file.size, attempt.modified == file.modified else { return nil }
+        guard let attempt, attempt.size == file.size, attempt.modified == file.modified,
+            attempt.etag == nil || file.etag == nil || attempt.etag == file.etag
+        else { return nil }
         return attempt
     }
 
@@ -187,7 +190,8 @@ public struct LibraryScanner: Sendable {
     /// failure otherwise, remembered so it's skipped until it changes. Throws only when the database does.
     private func importFile(_ file: File, sourceID: Int64, marker: String? = nil) async throws -> Failure? {
         let attempt = ImportAttempt(
-            sourceID: sourceID, path: file.path, size: file.size, modified: file.modified, reason: marker)
+            sourceID: sourceID, path: file.path, size: file.size, modified: file.modified, reason: marker,
+            etag: file.etag)
         try await database.writer.write { try attempt.save($0) }
         do {
             try await add(file, sourceID: sourceID)
@@ -209,6 +213,8 @@ public struct LibraryScanner: Sendable {
         var modified: Date
         /// Why it failed; nil while it's being imported (`importingAlone` when alone), or if the app stopped then.
         var reason: String?
+        /// The server's ETag for this version; nil for Documents, and for attempts before the v3 migration.
+        var etag: String? = nil
 
         static func databaseDateEncodingStrategy(for column: String) -> DatabaseDateEncodingStrategy {
             .timeIntervalSinceReferenceDate

@@ -118,6 +118,24 @@ struct LibraryScannerTests {
         #expect(try await scanner.skippedFiles(of: source).isEmpty)
     }
 
+    /// A server file changed in place with the same size and date has a new ETag: no longer skipped, as the planner
+    /// already downloads it again. Without an ETag on either side, size and date decide.
+    @Test func aFailedServerFileWithANewETagIsTriedAgain() async throws {
+        var corrupt = try Data(contentsOf: fixture("tagged.flac"))
+        corrupt[corrupt.count - 100] ^= 0x01
+        let url = documents.appending(path: "bad.flac")
+        try corrupt.write(to: url)
+        let source = try await scanner.database.documentsSource().id!
+        let date = Date(timeIntervalSinceReferenceDate: 700_000_000)
+        func file(_ etag: String?) -> LibraryScanner.File {
+            .init(url: url, path: "bad.flac", size: Int64(corrupt.count), modified: date, etag: etag)
+        }
+        let failure = try #require(try await scanner.importAlone(file("v1"), sourceID: source))
+        #expect(try await scanner.previousFailure(of: file("v1"), sourceID: source, retryingFailures: false) == failure)
+        #expect(try await scanner.previousFailure(of: file(nil), sourceID: source, retryingFailures: false) == failure)
+        #expect(try await scanner.previousFailure(of: file("v2"), sourceID: source, retryingFailures: false) == nil)
+    }
+
     @Test func removingASourceRemovesItsMusic() async throws {
         try put("tagged.flac", at: "a.flac")
         try put("tagged.m4a", at: "b.m4a")
