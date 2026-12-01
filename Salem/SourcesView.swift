@@ -375,7 +375,7 @@ private struct ServerForm: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
+                Section("Server") {
                     TextField("Name", text: $name, prompt: Text(host ?? "Name"))
                     TextField("Address", text: $address, prompt: Text("https://music.example.com"))
                         .keyboardType(.URL)
@@ -388,8 +388,10 @@ private struct ServerForm: View {
                         .textContentType(.username)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                    SecureField("Password", text: $password, prompt: Text(editing == nil ? "Required" : "Unchanged"))
+                    SecureField("Password", text: $password, prompt: Text(editing == nil ? "Password" : "Unchanged"))
                         .textContentType(.password)
+                } header: {
+                    Text("Credentials")
                 } footer: {
                     if let error { Text(error).foregroundStyle(.red) }
                 }
