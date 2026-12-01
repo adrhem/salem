@@ -147,33 +147,52 @@ struct LibraryScannerTests {
         #expect(try await contents().paths == ["Locked/a.flac", "b.m4a"])
     }
 
-    /// A file being imported when the app stopped may not be the one that stopped it (imports run in parallel), so it
-    /// goes again, alone. Left behind from that, it stopped the app on its own: skipped until it changes, retry or not.
-    @Test func aFileThatStoppedTheAppIsRetriedAloneThenSkipped() async throws {
+    /// A file being imported when the app stopped may not be the one that stopped it (imports run in parallel, iOS
+    /// ends apps in the background), so it goes again, alone, and once more if the app stops then. Stopped twice
+    /// alone: skipped until it changes, or a retry is asked.
+    @Test func aFileThatStoppedTheAppTwiceIsSkippedUntilARetry() async throws {
         try put("tagged.flac", at: "suspect.flac")
-        try put("stereo24.flac", at: "culprit.flac")
-        try put("tagged.m4a", at: "good.m4a")
+        try put("stereo24.flac", at: "once.flac")
+        try put("tagged.m4a", at: "culprit.m4a")
         let files = scanner.listAudioFiles(in: documents).files
-        try await scanner.database.writer.write { db in
+        let marks = [
+            ("suspect.flac", nil), ("once.flac", LibraryScanner.importingAlone),
+            ("culprit.m4a", LibraryScanner.importingAgain),
+        ]
+        let sourceID = try await scanner.database.writer.write { db in
             var source = Source(kind: .documents, name: "Documents")
             try source.insert(db)
-            for (path, reason) in [("suspect.flac", nil), ("culprit.flac", LibraryScanner.importingAlone)] {
+            for (path, reason) in marks {
                 let file = try #require(files.first { $0.path == path })
                 try LibraryScanner.ImportAttempt(
                     sourceID: source.id!, path: path, size: file.size, modified: file.modified, reason: reason
                 ).insert(db)
             }
+            return source.id!
         }
+        let culprit = try #require(files.first { $0.path == "culprit.m4a" })
+        let once = try #require(files.first { $0.path == "once.flac" })
+        #expect(try await scanner.previousFailure(of: once, sourceID: sourceID, retryingFailures: false) == nil)
+        let skipped = [LibraryScanner.Failure(path: "culprit.m4a", reason: LibraryScanner.crashedReason)]
+        #expect(try await scanner.skippedFiles(of: sourceID) == skipped)
+        #expect(
+            try await scanner.previousFailure(of: culprit, sourceID: sourceID, retryingFailures: false) == skipped[0])
+        #expect(try await scanner.previousFailure(of: culprit, sourceID: sourceID, retryingFailures: true) == nil)
 
         let report = try await scanner.scan(documents)
-        #expect(report.added == 2)
-        #expect(report.failures == [.init(path: "culprit.flac", reason: LibraryScanner.crashedReason)])
-        #expect(try await scanner.scan(documents, retryingFailures: true).failures == report.failures)
-
-        try put("tagged.flac", at: "culprit.flac")  // replaced: a new size
-        #expect(try await scanner.scan(documents).added == 1)
+        #expect(report.added == 2 && report.failures == skipped)
+        let retried = try await scanner.scan(documents, retryingFailures: true)
+        #expect(retried.added == 1 && retried.failures.isEmpty)
         let attempts = try await scanner.database.writer.read { try LibraryScanner.ImportAttempt.fetchCount($0) }
         #expect(attempts == 0)
+    }
+
+    /// The first import alone after a stop is marked as such; the next, as a second stop.
+    @Test func eachStopAloneIsCounted() {
+        #expect(LibraryScanner.marker(after: nil) == LibraryScanner.importingAlone)
+        #expect(LibraryScanner.marker(after: "Not a FLAC file.") == LibraryScanner.importingAlone)
+        #expect(LibraryScanner.marker(after: LibraryScanner.importingAlone) == LibraryScanner.importingAgain)
+        #expect(LibraryScanner.marker(after: LibraryScanner.importingAgain) == LibraryScanner.importingAgain)
     }
 
     /// Imports run in parallel: copies of one file are still stored once (plan D8), whichever finishes first.

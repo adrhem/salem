@@ -66,7 +66,7 @@ public struct LibraryScanner: Sendable {
 
         var batch: [File] = []
         // Files that were being imported when the app stopped: with several imports at once, any of them may be the
-        // one that stopped it. Each goes again alone, after the rest, so a second stop names exactly one file.
+        // one that stopped it. Each goes again alone, after the rest, so a later stop names exactly one file.
         var suspects: [File] = []
         for file in files {
             if let entry = entries[file.path], entry.size == file.size, entry.modified == file.modified {
@@ -79,9 +79,13 @@ public struct LibraryScanner: Sendable {
                 continue
             }
             switch attempt.reason {
-            case nil: suspects.append(file)
-            case Self.importingAlone?:
-                report.failures.append(Failure(path: file.path, reason: Self.crashedReason))
+            case nil, Self.importingAlone?: suspects.append(file)
+            case Self.importingAgain?:
+                if retryingFailures {
+                    suspects.append(file)
+                } else {
+                    report.failures.append(Failure(path: file.path, reason: Self.crashedReason))
+                }
             case let reason? where !retryingFailures:
                 report.failures.append(Failure(path: file.path, reason: reason))
             default: batch.append(file)
@@ -99,7 +103,8 @@ public struct LibraryScanner: Sendable {
             }
         }
         for file in suspects {
-            if let failure = try await importFile(file, sourceID: sourceID, marker: Self.importingAlone) {
+            let marker = Self.marker(after: attempts[file.path]?.reason)
+            if let failure = try await importFile(file, sourceID: sourceID, marker: marker) {
                 report.failures.append(failure)
             } else {
                 report.added += 1
@@ -118,33 +123,48 @@ public struct LibraryScanner: Sendable {
         return report
     }
 
-    static let crashedReason = "The app stopped while importing it."
+    static let crashedReason = "The app stopped twice while importing it."
 
     /// Imports at once. Each one hashes, remuxes and decodes on its own core; a phone has six, and the UI and the
     /// music playing need theirs.
     static let parallelImports = 3
 
-    /// The `reason` of a file imported alone (see `suspects`): left behind, it stopped the app on its own.
+    /// The `reason` of a file imported alone (see `suspects`). Left behind, the app stopped during its import: once,
+    /// which may not be the file's fault (iOS ends apps in the background, the user closes it), so it's tried again.
     static let importingAlone = "importing alone"
+    /// The same, a second time in a row: the file stops the app, and is skipped until it changes or a retry is asked.
+    static let importingAgain = "importing again"
+
+    /// The mark for importing a file alone after `previous`, its attempt's reason.
+    static func marker(after previous: String?) -> String {
+        previous == importingAlone || previous == importingAgain ? importingAgain : importingAlone
+    }
 
     /// Imports `file` with nothing else importing (a sync: one file at a time). Nil when it was added; its failure
     /// otherwise, remembered so `previousFailure` skips it until it changes. Throws only when the database does.
     public func importAlone(_ file: File, sourceID: Int64) async throws -> Failure? {
-        try await importFile(file, sourceID: sourceID, marker: Self.importingAlone)
+        let previous = try await attempt(of: file, sourceID: sourceID)
+        return try await importFile(file, sourceID: sourceID, marker: Self.marker(after: previous?.reason))
     }
 
-    /// Why `file` isn't worth importing again, if it failed before with the same size and date: its reason (unless
-    /// `retryingFailures`), or that it stopped the app (always). Nil to import it. For imports made one at a time
-    /// (`importAlone`): a mark left behind then names the file that stopped the app.
+    /// Why `file` isn't worth importing again, if it failed before with the same size and date: its reason, or that
+    /// it stopped the app twice. Nil to import it, and always with `retryingFailures` (the user asked).
     public func previousFailure(of file: File, sourceID: Int64, retryingFailures: Bool) async throws -> Failure? {
+        guard let attempt = try await attempt(of: file, sourceID: sourceID), !retryingFailures else { return nil }
+        switch attempt.reason {
+        case nil, Self.importingAlone?: return nil  // stopped the app once: once more
+        case Self.importingAgain?: return Failure(path: file.path, reason: Self.crashedReason)
+        case let reason?: return Failure(path: file.path, reason: reason)
+        }
+    }
+
+    /// `file`'s attempt, if it's of this version (same size and date).
+    private func attempt(of file: File, sourceID: Int64) async throws -> ImportAttempt? {
         let attempt = try await database.writer.read { db in
             try ImportAttempt.filter(Column("sourceID") == sourceID && Column("path") == file.path).fetchOne(db)
         }
         guard let attempt, attempt.size == file.size, attempt.modified == file.modified else { return nil }
-        switch attempt.reason {
-        case nil, Self.importingAlone?: return Failure(path: file.path, reason: Self.crashedReason)
-        case let reason?: return retryingFailures ? nil : Failure(path: file.path, reason: reason)
-        }
+        return attempt
     }
 
     /// The files of a source that failed to import, and why, by path: skipped until they change. Ask between jobs:
@@ -153,9 +173,11 @@ public struct LibraryScanner: Sendable {
         try await database.writer.read { db in
             try ImportAttempt.filter(Column("sourceID") == sourceID).order(Column("path")).fetchAll(db)
                 .compactMap { attempt in
-                    // nil: one of several imported at once when the app stopped; the next job tries it again alone.
-                    attempt.reason.map {
-                        Failure(path: attempt.path, reason: $0 == Self.importingAlone ? Self.crashedReason : $0)
+                    switch attempt.reason {
+                    // The app stopped during its import once, maybe with others: the next job tries it again alone.
+                    case nil, Self.importingAlone?: nil
+                    case Self.importingAgain?: Failure(path: attempt.path, reason: Self.crashedReason)
+                    case let reason?: Failure(path: attempt.path, reason: reason)
                     }
                 }
         }

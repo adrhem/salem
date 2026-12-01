@@ -314,10 +314,11 @@ private struct SourceDetail: View {
                 }
                 if !skipped.isEmpty {
                     Section("Skipped Files") {
-                        ForEach(skipped, id: \.path) { failure in
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(failure.path).lineLimit(2).truncationMode(.middle)
-                                Text(failure.reason).font(.subheadline).foregroundStyle(.secondary)
+                        ForEach(skipped.prefix(5), id: \.path) { SkippedRow(failure: $0) }
+                        if skipped.count > 5 {
+                            NavigationLink("Show All (\(skipped.count.formatted()))") {
+                                List(skipped, id: \.path) { SkippedRow(failure: $0) }
+                                    .navigationTitle("Skipped Files")
                             }
                         }
                     }
@@ -365,6 +366,18 @@ private struct SourceDetail: View {
             failures += report.failures.filter { !known.contains($0.path) }
         }
         skipped = failures.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
+    }
+}
+
+/// A file that wasn't imported, and why.
+private struct SkippedRow: View {
+    let failure: LibraryScanner.Failure
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(failure.path).lineLimit(2).truncationMode(.middle)
+            Text(failure.reason).font(.subheadline).foregroundStyle(.secondary)
+        }
     }
 }
 
