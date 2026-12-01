@@ -25,10 +25,16 @@ struct TrackMetadataTests {
     }
 
     @Test func theFormatComesFromTheStreamInfoOrTheMP4Track() async throws {
-        let flac = TrackMetadata(flac: try FLACMetadata(contentsOf: fixture("stereo24", "flac")))
-        #expect(flac.format == AudioFormat(codec: "FLAC", sampleRate: 96_000, bitDepth: 24, remuxed: true))
-        let alac = try await TrackMetadata(m4a: fixture("tagged", "m4a"))
-        #expect(alac.format == AudioFormat(codec: "ALAC", sampleRate: 44_100, bitDepth: 16))
+        let url = try fixture("stereo24", "flac")
+        let metadata = try FLACMetadata(contentsOf: url)
+        let size = try #require(try FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int)
+        let flac = try #require(TrackMetadata(flac: metadata, fileSize: size).format)
+        #expect(flac.codec == "FLAC" && flac.sampleRate == 96_000 && flac.bitDepth == 24 && flac.channels == 2)
+        #expect(flac.remuxed && flac.isLossless)
+        #expect(flac.bitrate == Int(Double(size - metadata.audioOffset) * 8 / metadata.streamInfo.duration))
+        let alac = try #require(try await TrackMetadata(m4a: fixture("tagged", "m4a")).format)
+        #expect(alac.codec == "ALAC" && alac.sampleRate == 44_100 && alac.bitDepth == 16 && alac.channels == 1)
+        #expect(!alac.remuxed && (alac.bitrate ?? 0) > 0)
     }
 
     @Test func fromM4AKeepsFreeformAtoms() async throws {

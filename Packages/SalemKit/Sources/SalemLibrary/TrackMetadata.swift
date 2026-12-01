@@ -27,18 +27,30 @@ public struct AudioFormat: Codable, Equatable, Sendable {
     public var sampleRate: Int
     /// The source's bits per sample; nil for a lossy codec, which has none.
     public var bitDepth: Int?
+    public var channels: Int?
+    /// The audio's average bits per second, tags and cover left out.
+    public var bitrate: Int?
     /// Stored remuxed from FLAC into MP4 (plan D2), not as the original file.
     public var remuxed = false
 
-    public init(codec: String, sampleRate: Int, bitDepth: Int?, remuxed: Bool = false) {
+    public init(
+        codec: String, sampleRate: Int, bitDepth: Int?, channels: Int? = nil, bitrate: Int? = nil,
+        remuxed: Bool = false
+    ) {
         self.codec = codec
         self.sampleRate = sampleRate
         self.bitDepth = bitDepth
+        self.channels = channels
+        self.bitrate = bitrate
         self.remuxed = remuxed
     }
 
-    /// From an MP4 audio track's format description. ALAC states its source bit depth in its format flags.
-    init(_ description: AudioStreamBasicDescription) {
+    /// Whether the codec keeps every sample as it was.
+    public var isLossless: Bool { codec == "FLAC" || codec == "ALAC" }
+
+    /// From an MP4 audio track's format description and its data rate in bits per second. ALAC states its source
+    /// bit depth in its format flags.
+    init(_ description: AudioStreamBasicDescription, dataRate: Float) {
         let alacBits: [UInt32: Int] = [
             kAppleLosslessFormatFlag_16BitSourceData: 16, kAppleLosslessFormatFlag_20BitSourceData: 20,
             kAppleLosslessFormatFlag_24BitSourceData: 24, kAppleLosslessFormatFlag_32BitSourceData: 32,
@@ -58,19 +70,26 @@ public struct AudioFormat: Codable, Equatable, Sendable {
         let lossless = id == kAudioFormatAppleLossless || id == kAudioFormatFLAC
         self.init(
             codec: codec, sampleRate: Int(description.mSampleRate),
-            bitDepth: lossless ? alacBits[description.mFormatFlags] : nil)
+            bitDepth: lossless ? alacBits[description.mFormatFlags] : nil,
+            channels: description.mChannelsPerFrame > 0 ? Int(description.mChannelsPerFrame) : nil,
+            bitrate: dataRate > 0 ? Int(dataRate) : nil)
     }
 }
 
 extension TrackMetadata {
-    /// From a FLAC file's own metadata. The cover is the front-cover picture, or else the first one.
-    public init(flac: FLACMetadata) {
+    /// From a FLAC file's own metadata. The cover is the front-cover picture, or else the first one. With the file's
+    /// size, the bitrate: the bytes after the metadata over the length.
+    public init(flac: FLACMetadata, fileSize: Int? = nil) {
         let front = flac.pictures.first { $0.type == 3 } ?? flac.pictures.first
         let info = flac.streamInfo
         self.init(
             duration: info.duration, tags: flac.tags, cover: front?.data,
-            format: AudioFormat(codec: "FLAC", sampleRate: info.sampleRate, bitDepth: info.bitsPerSample, remuxed: true)
-        )
+            format: AudioFormat(
+                codec: "FLAC", sampleRate: info.sampleRate, bitDepth: info.bitsPerSample, channels: info.channels,
+                bitrate: fileSize.flatMap {
+                    info.duration > 0 ? Int(Double($0 - flac.audioOffset) * 8 / info.duration) : nil
+                },
+                remuxed: true))
     }
 
     /// Reads an M4A file (AAC or ALAC) through AVFoundation, mapping iTunes atoms to Vorbis comment names.
@@ -81,7 +100,8 @@ extension TrackMetadata {
         guard let audio = try await asset.loadTracks(withMediaType: .audio).first else {
             throw CocoaError(.fileReadCorruptFile, userInfo: [NSURLErrorKey: url])
         }
-        let format = try await audio.load(.formatDescriptions).first?.audioStreamBasicDescription.map(AudioFormat.init)
+        let (descriptions, dataRate) = try await audio.load(.formatDescriptions, .estimatedDataRate)
+        let format = descriptions.first?.audioStreamBasicDescription.map { AudioFormat($0, dataRate: dataRate) }
         var tags: [String: [String]] = [:]
         var cover: Data?
         for item in try await asset.loadMetadata(for: .iTunesMetadata) {

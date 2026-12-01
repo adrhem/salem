@@ -27,12 +27,13 @@ public struct BlobStore: Sendable {
         let temporary = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).m4a")
         defer { try? FileManager.default.removeItem(at: temporary) }
 
+        let size = try FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int ?? 0
         let metadata: TrackMetadata
         switch file.pathExtension.lowercased() {
         case "flac":
             let flac = try FLACRemuxer.remux(file, to: temporary)
             try await RemuxVerifier.verify(temporary, original: file, metadata: flac)
-            metadata = TrackMetadata(flac: flac)
+            metadata = TrackMetadata(flac: flac, fileSize: size)
         case "m4a":
             try FileManager.default.copyItem(at: file, to: temporary)
             metadata = try await TrackMetadata(m4a: temporary)
@@ -40,7 +41,6 @@ public struct BlobStore: Sendable {
             throw CocoaError(.fileReadUnsupportedScheme, userInfo: [NSURLErrorKey: file])
         }
 
-        let size = try FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int ?? 0
         let blob = Blob(id: id, size: Int64(size), fileExtension: "m4a")
         let destination = url(for: blob)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

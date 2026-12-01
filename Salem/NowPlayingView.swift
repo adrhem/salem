@@ -61,35 +61,64 @@ struct NowPlayingView: View {
     }
 }
 
-/// What's playing, in the accent color: "FLAC · 96 kHz/24-bit", with a box when it's stored remuxed into MP4 (plan D2).
+/// The playing track's codec in the accent color ("FLAC"), with a box when it's stored remuxed into MP4 (plan D2).
+/// A tap shows the details: sample rate, bit depth, channels, bitrate, how it's stored.
 struct FormatBadge: View {
     let format: AudioFormat
     @AppStorage(Accent.key) private var accent = Accent.red
+    @State private var showsDetails = false
 
     var body: some View {
-        HStack(spacing: 4) {
-            Text(format.label)
-            if format.remuxed {
-                Image(systemName: "shippingbox.fill").accessibilityLabel("Remuxed into MP4")
+        Button {
+            showsDetails = true
+        } label: {
+            HStack(spacing: 4) {
+                Text(format.codec)
+                if format.remuxed {
+                    Image(systemName: "shippingbox.fill").accessibilityLabel("Remuxed into MP4")
+                }
             }
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(accent.color)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .background(accent.color.opacity(0.15), in: .capsule)
+            .contentShape(.capsule)
         }
-        .font(.caption2.weight(.semibold))
-        .monospacedDigit()
-        .lineLimit(1)
-        .foregroundStyle(accent.color)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .background(accent.color.opacity(0.15), in: .capsule)
-        .accessibilityElement(children: .combine)
+        .buttonStyle(.plain)
+        .accessibilityHint("Shows the format's details")
+        .popover(isPresented: $showsDetails) {
+            FormatDetails(format: format).presentationCompactAdaptation(.popover)
+        }
     }
 }
 
-extension AudioFormat {
-    /// "FLAC · 96 kHz/24-bit", "AAC · 44.1 kHz".
-    var label: String {
-        let kilohertz = (Double(sampleRate) / 1000).formatted(.number.precision(.fractionLength(0...1)))
-        let rate = ["\(kilohertz) kHz", bitDepth.map { "\($0)-bit" }].compactMap(\.self).joined(separator: "/")
-        return "\(codec) · \(rate)"
+/// The format of the playing track, one line per property.
+struct FormatDetails: View {
+    let format: AudioFormat
+
+    var body: some View {
+        Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
+            row("Codec", "\(format.codec), \(format.isLossless ? "lossless" : "lossy")")
+            row(
+                "Sample rate",
+                "\((Double(format.sampleRate) / 1000).formatted(.number.precision(.fractionLength(0...1)))) kHz")
+            if let bitDepth = format.bitDepth { row("Bit depth", "\(bitDepth)-bit") }
+            if let channels = format.channels {
+                row("Channels", channels == 1 ? "Mono" : channels == 2 ? "Stereo" : "\(channels)")
+            }
+            if let bitrate = format.bitrate { row("Bitrate", "\((bitrate / 1000).formatted()) kbps") }
+            row("Stored as", format.remuxed ? "Remuxed into MP4, sample-exact" : "The original file")
+        }
+        .font(.footnote)
+        .padding()
+    }
+
+    private func row(_ name: String, _ value: String) -> some View {
+        GridRow {
+            Text(name).foregroundStyle(.secondary)
+            Text(value)
+        }
     }
 }
 
