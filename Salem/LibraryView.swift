@@ -51,6 +51,8 @@ struct LayoutPicker: View {
 /// How the folders shelf is sorted.
 enum FolderOrder: String, CaseIterable {
     case name, nameDescending
+    /// The plays of the tracks under each, the most first; then by name.
+    case plays
 }
 
 /// A sort order a menu can offer.
@@ -65,6 +67,7 @@ extension AlbumOrder: SortOrder {
         case .artistDescending: "Artist Z–A"
         case .title: "Album A–Z"
         case .titleDescending: "Album Z–A"
+        case .plays: "Most Played"
         }
     }
 }
@@ -74,6 +77,7 @@ extension FolderOrder: SortOrder {
         switch self {
         case .name: "Name A–Z"
         case .nameDescending: "Name Z–A"
+        case .plays: "Most Played"
         }
     }
 }
@@ -366,7 +370,8 @@ struct AlbumShelf<Header: View>: View {
             EmptyView()
         }
         .refreshable { await app.refresh() }
-        .task(id: "\(app.libraryRevision) \(order)") {
+        // By plays, again at each track change: a play is counted by then.
+        .task(id: "\(app.libraryRevision) \(order) \(order == .plays ? app.player?.queue?.current ?? "" : "")") {
             guard let database = app.scanner?.database else { return }
             let loaded =
                 if let artist { (try? await database.albums(by: artist)) ?? [] } else {
@@ -397,11 +402,11 @@ struct FolderShelf<Header: View>: View {
     @ViewBuilder let header: () -> Header
     @Environment(AppDelegate.self) private var app
     @State private var contents: FolderContents?
+    /// Plays by folder name, loaded only for `.plays`.
+    @State private var plays: [String: Int] = [:]
 
     var body: some View {
-        let names = contents?.folders ?? []
-        CoverCollection(layout: layout, data: (order == .name ? names : names.reversed()).map(FolderName.init)) {
-            folder in
+        CoverCollection(layout: layout, data: sorted.map(FolderName.init)) { folder in
             FolderTile(path: folder.id, layout: layout)
         } header: {
             header()
@@ -419,10 +424,27 @@ struct FolderShelf<Header: View>: View {
             }
         }
         .refreshable { await app.refresh() }
-        .task(id: app.libraryRevision) {
-            let loaded = (try? await app.scanner?.database.contents(of: "")) ?? FolderContents()
+        // By plays, again at each track change: a play is counted by then.
+        .task(id: "\(app.libraryRevision) \(order) \(order == .plays ? app.player?.queue?.current ?? "" : "")") {
+            guard let database = app.scanner?.database else { return }
+            let loaded = (try? await database.contents(of: "")) ?? FolderContents()
+            let counted = order == .plays ? (try? await database.plays(byFolderIn: "")) ?? [:] : [:]
             guard !Task.isCancelled else { return }
-            contents = loaded
+            (contents, plays) = (loaded, counted)
+        }
+    }
+
+    /// The top folders in `order`. They come sorted by name.
+    private var sorted: [String] {
+        let names = contents?.folders ?? []
+        switch order {
+        case .name: return names
+        case .nameDescending: return names.reversed()
+        case .plays:
+            // The offset breaks ties by name: `sorted` isn't guaranteed stable.
+            return names.enumerated()
+                .sorted { (plays[$0.element] ?? 0, -$0.offset) > (plays[$1.element] ?? 0, -$1.offset) }
+                .map(\.element)
         }
     }
 

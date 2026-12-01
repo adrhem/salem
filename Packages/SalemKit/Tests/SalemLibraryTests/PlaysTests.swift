@@ -1,0 +1,48 @@
+import Foundation
+import GRDB
+import Testing
+
+@testable import SalemLibrary
+
+/// Plays per track, summed per album and per folder: what "Most Played" sorts by.
+struct PlaysTests {
+    let database: LibraryDatabase
+
+    /// Two albums in two folders, and a loose track at the top.
+    init() throws {
+        database = try .inMemory()
+        try database.writer.write { db in
+            var source = Source(kind: .documents, name: "Documents")
+            try source.insert(db)
+            for (path, blob, album) in [
+                ("A/1.m4a", "a1", "Alpha"), ("A/2.m4a", "a2", "Alpha"), ("B/1.m4a", "b1", "Beta"),
+                ("Loose.m4a", "l", "Beta"),
+            ] {
+                try Blob(id: blob, size: 1, fileExtension: "m4a").insert(db)
+                try Track(blobID: blob, artist: "Same", album: album, duration: 1).insert(db)
+                try SyncEntry(sourceID: source.id!, path: path, size: 1, modified: .now, blobID: blob).insert(db)
+            }
+        }
+    }
+
+    @Test func eachPlayCounts() throws {
+        #expect(try database.plays(of: "a1") == 0)
+        try database.recordPlay(of: "a1", at: .now)
+        try database.recordPlay(of: "a1", at: .now)
+        #expect(try database.plays(of: "a1") == 2)
+    }
+
+    @Test func albumsSortByTheirTracksPlaysUnplayedLast() async throws {
+        #expect(try await database.albums(.plays).map(\.title) == ["Alpha", "Beta"])  // no plays: by artist, title
+        try database.recordPlay(of: "b1", at: .now)
+        #expect(try await database.albums(.plays).map(\.title) == ["Beta", "Alpha"])
+        for track in ["a1", "a2"] { try database.recordPlay(of: track, at: .now) }
+        #expect(try await database.albums(.plays).map(\.title) == ["Alpha", "Beta"])  // 2 plays over 1
+    }
+
+    @Test func foldersSumThePlaysUnderThem() async throws {
+        for track in ["a1", "a2", "a2", "l"] { try database.recordPlay(of: track, at: .now) }
+        #expect(try await database.plays(byFolderIn: "") == ["A": 3])  // the loose track is in no folder
+        #expect(try await database.plays(byFolderIn: "A").isEmpty)  // its tracks are loose in it
+    }
+}

@@ -31,6 +31,10 @@ public final class PlaybackController {
     /// False from a load until the engine played or jumped: until then its `elapsed` may not be the loaded second yet,
     /// and saving it would overwrite the saved one with 0.
     @ObservationIgnored private var positionIsLive = false
+    /// Whether this listen of the current track was counted (`countPlay`); false again on every track change.
+    @ObservationIgnored private var playCounted = false
+    /// The current track's length, for the halfway mark; 0 when unknown, and then only its end counts.
+    @ObservationIgnored private var currentDuration: TimeInterval = 0
     @ObservationIgnored private let engine: any PlaybackEngine
     @ObservationIgnored private let database: LibraryDatabase
     @ObservationIgnored private let trackURL: (TrackID) -> URL?
@@ -53,7 +57,10 @@ public final class PlaybackController {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(5))
                 guard let self else { return }  // strong only until the next sleep, so the controller can go away
-                if isPlaying { save() }
+                if isPlaying {
+                    countPlay()
+                    save()
+                }
             }
         }
     }
@@ -206,8 +213,10 @@ public final class PlaybackController {
     /// queue of one playlist is never saved under another.
     private func load(_ state: QueueState, in playlist: Playlist? = nil, playing: Bool) {
         guard let track = state.current, let url = trackURL(track) else { return }
+        countPlay()  // the track being left, if it played past half since the last 5-second check
         if let playlist { self.playlist = playlist }
         queue = state
+        trackChanged()
         upcoming = state.next(rules: rules, using: &rng)
         positionIsLive = false
         engine.load(url, at: state.elapsed)
@@ -252,14 +261,36 @@ public final class PlaybackController {
         load(state, playing: false)
     }
 
+    /// Counts one play of the current track, once per listen: when it ends (`ended`), else once half of it has played.
+    /// Checked every 5 seconds while playing and when leaving the track.
+    ///
+    /// ponytail: the halfway mark is the position, not the time listened, so a seek past half counts, and a resumed
+    /// track already past half counts again after a relaunch. Tracking time listened would fix both.
+    private func countPlay(ended: Bool = false) {
+        guard !playCounted, let track = queue?.current,
+            ended || (positionIsLive && currentDuration > 0 && engine.elapsed >= currentDuration / 2)
+        else { return }
+        playCounted = true
+        attempt { try database.recordPlay(of: track, at: .now) }
+    }
+
+    /// A new track is current, or the same one again (repeat one): a new listen.
+    private func trackChanged() {
+        playCounted = false
+        currentDuration = queue?.current.flatMap { id in attempt { try database.track(id) } ?? nil }?.duration ?? 0
+    }
+
     private func handle(_ event: PlaybackEvent) {
         switch event {
         case .advanced:
+            countPlay(ended: true)
             queue = upcoming
+            trackChanged()
             upcoming = queue?.next(rules: rules, using: &rng)
             positionIsLive = true
             if let queue, let id = playlist?.id { persist(queue, of: id) }
         case .ended:
+            countPlay(ended: true)
             return stop()
         case .playingChanged:
             isPlaying = engine.isPlaying

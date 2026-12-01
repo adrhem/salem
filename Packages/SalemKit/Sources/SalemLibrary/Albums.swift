@@ -38,9 +38,12 @@ public struct Album: Decodable, Identifiable, Equatable, Sendable, FetchableReco
     }
 }
 
-/// How the albums shelf is sorted. Within one artist, albums go by title; within one title, by artist.
+/// How the albums shelf is sorted. Within one artist, albums go by title; within one title, by artist; with as many
+/// plays, by artist.
 public enum AlbumOrder: String, CaseIterable, Sendable {
     case artist, artistDescending, title, titleDescending
+    /// The plays of all its tracks, the most first; albums never played last.
+    case plays
 
     var sql: String {
         let artist = "albumArtistOrArtist COLLATE swiftLocalizedStandardCompare"
@@ -50,6 +53,9 @@ public enum AlbumOrder: String, CaseIterable, Sendable {
         case .artistDescending: "\(artist) DESC, \(title)"
         case .title: "\(title), \(artist)"
         case .titleDescending: "\(title) DESC, \(artist)"
+        // Never played sums to NULL, which DESC puts last.
+        case .plays:
+            "sum((SELECT count FROM trackPlay WHERE trackPlay.blobID = track.blobID)) DESC, \(artist), \(title)"
         }
     }
 }

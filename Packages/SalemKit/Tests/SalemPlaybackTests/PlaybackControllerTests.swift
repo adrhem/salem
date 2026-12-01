@@ -72,6 +72,26 @@ struct PlaybackControllerTests {
         #expect(engine.playing == "b" && engine.queued == "b" && controller.rules.repeatMode == .one)
     }
 
+    /// A play counts once per listen: at the end, or past half when skipped; never before half.
+    @Test func aTrackCountsAPlayAtItsEndOrPastHalf() throws {
+        try database.writer.write { db in
+            for id in tracks {
+                try Blob(id: id, size: 1, fileExtension: "m4a").insert(db)
+                try Track(blobID: id, duration: 100).insert(db)
+            }
+        }
+        controller.play(tracks, in: album)
+        engine.finishTrack()  // "a" played to its end
+        engine.seek(to: 49)
+        controller.next()  // "b" skipped before half
+        engine.seek(to: 50)
+        controller.next()  // "c" skipped at half
+        controller.setRepeat(.one)
+        engine.finishTrack()
+        engine.finishTrack()  // "d" twice with repeat one
+        #expect(try tracks.map(database.plays) == [1, 0, 1, 2])
+    }
+
     @Test func aSkipOnTheLastTrackWithRepeatOffStops() {
         controller.play(tracks, in: album, startingAt: "d")
         controller.next()

@@ -103,6 +103,12 @@ public struct LibraryDatabase: Sendable {
                 t.column("queue", .jsonText).notNull()
                 t.column("playedAt", .double).notNull().indexed()
             }
+            // Plays per track (a blob): what "Most Played" sorts by. Gone with the blob, so a retagged file starts over.
+            try db.create(table: "trackPlay") { t in
+                t.primaryKey("blobID", .text).references("blob", onDelete: .cascade)
+                t.column("count", .integer).notNull()
+                t.column("lastPlayedAt", .double).notNull()
+            }
         }
         return migrator
     }
