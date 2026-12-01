@@ -147,6 +147,8 @@ struct SourceStatus {
             let total = progress.totalBytes.formatted(.byteCount(style: .file))
             text =
                 "Downloading \(progress.files.formatted()) of \(counting(progress.totalFiles, "track")) · \(bytes) of \(total)"
+            // Downloads wait for Wi-Fi on their own (URLSession): say so instead of a count that doesn't move.
+            if sync?.isOnlyExpensiveNetwork == true && AppDelegate.wifiOnly { text = "Waiting for Wi-Fi" }
             isSyncing = true
             self.progress = progress.fraction
             return
