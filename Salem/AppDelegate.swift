@@ -120,28 +120,41 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     }
 
     /// Saves a new or changed server, with its password when given (the one stored is kept otherwise), and syncs it.
+    /// The database first: a password stored for a server that failed to save would stay in the Keychain for good.
+    /// One that fails to store leaves the server asking to sign in.
     func save(_ source: Source, password: String?, replacing previous: Source? = nil) async throws {
         guard let sync, let url = source.url, let user = source.user else { return }
-        if let password { try Keychain().setPassword(password, for: url, user: user) }
-        if let old = previous?.url, let oldUser = previous?.user, old != url || oldUser != user {
-            if password == nil, let stored = try Keychain().password(for: old, user: oldUser) {
-                try Keychain().setPassword(stored, for: url, user: user)
-            }
-            try Keychain().deletePassword(for: old, user: oldUser)
-        }
         var source = source
         if source.id == nil {
             source.id = try await sync.library.database.add(source)
         } else {
             try await sync.library.database.update(source)
         }
+        if let password { try Keychain().setPassword(password, for: url, user: user) }
+        if let old = previous?.url, let oldUser = previous?.user, old != url || oldUser != user {
+            if password == nil, let stored = try Keychain().password(for: old, user: oldUser) {
+                try Keychain().setPassword(stored, for: url, user: user)
+            }
+            if await !isPasswordShared(url: old, user: oldUser) {
+                try Keychain().deletePassword(for: old, user: oldUser)
+            }
+        }
         Task { await sync.sync(source, retryingFailures: true) }
     }
 
-    /// Removes a server, its music and its password.
+    /// Removes a server, its music and its password, unless another server shares it.
     func remove(_ source: Source) async {
         await sync?.remove(source)
-        if let url = source.url, let user = source.user { try? Keychain().deletePassword(for: url, user: user) }
+        guard let url = source.url, let user = source.user, await !isPasswordShared(url: url, user: user) else {
+            return
+        }
+        try? Keychain().deletePassword(for: url, user: user)
+    }
+
+    /// Whether a saved server uses this address and user, and so the one Keychain item for them (plan D8.11).
+    private func isPasswordShared(url: URL, user: String) async -> Bool {
+        let sources = (try? await scanner?.database.sources()) ?? []
+        return sources.contains { $0.url?.absoluteString == url.absoluteString && $0.user == user }
     }
 
     /// The system woke the app for its downloads, all finished (in staging): a sync stores them.

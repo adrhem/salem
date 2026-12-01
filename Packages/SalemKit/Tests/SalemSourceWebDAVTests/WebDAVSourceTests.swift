@@ -203,6 +203,27 @@ struct WebDAVSourceTests {
         await #expect(throws: URLError.self) { try await download.value }
     }
 
+    /// A download cancelled while its task goes on (out of background time) is waited for by the next one with the
+    /// same key, not started twice.
+    @Test(.timeLimit(.minutes(1))) func aCancelledDownloadIsWaitedForNotStartedAgain() async throws {
+        let source = source(FakeWebDAV.serve { _ in (FakeWebDAV.hang, Data()) })
+        let local = URL.temporaryDirectory.appending(path: "download-\(UUID().uuidString).flac")
+        let first = Task { try await source.download(file("a.flac"), to: local) }
+        var waited = 0
+        while await source.downloads.session.allTasks.isEmpty && waited < 200 {
+            try await Task.sleep(for: .milliseconds(5))
+            waited += 1
+        }
+        first.cancel()
+        await #expect(throws: CancellationError.self) { try await first.value }
+
+        let second = Task { try await source.download(file("a.flac"), to: local) }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(await source.downloads.session.allTasks.count == 1)
+        await source.stopDownloads()
+        await #expect(throws: URLError.self) { try await second.value }
+    }
+
     /// No trailing "/" in the address: the root is a folder anyway. Downloads stage in a folder of their own.
     func source(_ host: String, root: String? = nil) -> WebDAVSource {
         let configuration = URLSessionConfiguration.ephemeral

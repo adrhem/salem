@@ -133,10 +133,52 @@ struct SyncCenterTests {
         #expect(kept == [[a.id!], []])
     }
 
+    /// Paused while queued behind another server, then resumed: it syncs then, not at the next trigger.
+    @Test func pausedWhileQueuedThenResumedSyncs() async throws {
+        let (gate, open) = AsyncStream<Void>.makeStream()
+        servers["B"]!.state.withLock { $0.gate = gate }
+        let a = try await add("A")
+        let b = try await add("B")
+        let first = Task { await center.sync(b) }
+        try await until { calls.all == ["B list Music"] }
+        let second = Task { await center.sync(a) }
+        try await until { center.states[a.id!] == .waiting }
+        await center.pause(a)
+        let resumed = Task { await center.resume(a) }
+        try await until { center.states[a.id!] == .waiting }
+        open.finish()
+        _ = await (first.value, second.value, resumed.value)
+        #expect(calls.all == ["B list Music", "A stop", "A list Music"])
+    }
+
+    /// Asked again while syncing (Sync Now, a saved edit), then paused or removed: it doesn't run once more.
+    @Test func aSyncAskedAgainDoesntRunAfterAPauseOrARemoval() async throws {
+        let (gate, open) = AsyncStream<Void>.makeStream()
+        servers["A"]!.state.withLock { $0.gate = gate }
+        let a = try await add("A")
+        let b = try await add("B")
+        let running = Task { await center.sync(a) }
+        try await until { calls.all == ["A list Music"] }
+        let again = Task { await center.sync(a, retryingFailures: true) }
+        let queued = Task { await center.sync(b) }
+        try await until { center.states[b.id!] == .waiting }
+        await center.pause(a)
+        await center.remove(b)
+        open.finish()
+        _ = await (running.value, again.value, queued.value)
+        #expect(calls.all == ["A list Music", "A stop", "B stop"])
+    }
+
     @Test func removingAServerStopsItsDownloads() async throws {
         let a = try await add("A")
         await center.remove(a)
         #expect(calls.all == ["A stop"])
+    }
+
+    /// Waits for `condition`, up to a second.
+    func until(_ condition: () -> Bool) async throws {
+        for _ in 0..<100 where !condition() { try await Task.sleep(for: .milliseconds(10)) }
+        try #require(condition())
     }
 
     func add(_ name: String) async throws -> Source {

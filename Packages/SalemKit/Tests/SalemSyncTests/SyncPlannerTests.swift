@@ -66,6 +66,20 @@ struct SyncPlannerTests {
     }
 
     /// A file under `root`; `modified` in seconds, as a WebDAV server reports it.
+    /// A selected folder that lists empty but holds files here, as a disk that didn't mount on the server: nothing
+    /// is deleted (plan D8.6), and it's reported. Taken out of the selection, its files go.
+    @Test func aSelectedFolderThatComesBackEmptyDeletesNothing() {
+        let stored = [file("a.flac"), RemoteEntry(path: "Other/b.flac", size: 1, modified: .now)]
+        let listing = RemoteListing(files: [RemoteEntry(path: "Other/b.flac", size: 1, modified: .now)])
+        let plan = SyncPlan(listing: listing, stored: stored, roots: [root, "Other"])
+        #expect(plan.emptied == [root] && plan.deletions.isEmpty)
+
+        let deselected = SyncPlan(listing: listing, stored: stored, roots: ["Other"])
+        #expect(deselected.emptied.isEmpty && deselected.deletions == ["Music/a.flac"])
+        // Nothing stored under it yet: an empty folder is just empty.
+        #expect(SyncPlan(listing: RemoteListing(), stored: [], roots: [root]).emptied.isEmpty)
+    }
+
     func file(_ name: String, size: Int64 = 100, modified: TimeInterval = 1, etag: String? = nil) -> RemoteEntry {
         RemoteEntry(
             path: "\(root)/\(name)", size: size, modified: Date(timeIntervalSinceReferenceDate: modified), etag: etag)

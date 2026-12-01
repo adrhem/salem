@@ -99,6 +99,8 @@ public struct WebDAVSource: RemoteSource {
         if let ip = IPv6Address(host) {
             return ip.isLoopback || ip.isLinkLocal || ip.rawValue[0] & 0xfe == 0xfc  // fc00::/7, unique local
         }
+        // ponytail: a name without a dot is taken as local, as ATS does; a DNS search domain could resolve it to a
+        // public address, and Basic auth would cross the internet in clear text. Exact: check the resolved address.
         return host.hasSuffix(".local") || !host.contains(".")
     }
 

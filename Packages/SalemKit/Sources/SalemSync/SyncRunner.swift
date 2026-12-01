@@ -83,6 +83,7 @@ public struct SyncRunner: Sendable {
             RemoteEntry(path: $0.path, size: $0.size, modified: $0.modified, etag: $0.etag)
         }
         let plan = SyncPlan(listing: listing, stored: stored, roots: roots)
+        report.unlisted += plan.emptied
         report.unchanged = plan.unchanged
         // Entries first, blobs at the sweep: a renamed file finds its blob still there and isn't stored again.
         try await library.database.removeEntries(plan.deletions, of: sourceID)
@@ -104,10 +105,14 @@ public struct SyncRunner: Sendable {
     /// Downloads `files` all at once and stores each as it arrives, one at a time. A wrong password or no connection
     /// stops what's left; what already arrived is still stored.
     private func transfer(_ files: [RemoteEntry], retryingFailures: Bool, into report: inout Report) async throws {
+        // One folder for this sync's downloads, gone at the end: a cancelled sync leaves none behind.
+        let scratch = FileManager.default.temporaryDirectory.appending(path: "sync-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: scratch) }
         var pending: [(RemoteEntry, LibraryScanner.File)] = []
         for entry in files {
-            let local = FileManager.default.temporaryDirectory.appending(
-                path: "sync-\(UUID().uuidString).\((entry.path as NSString).pathExtension.lowercased())")
+            let local = scratch.appending(
+                path: "\(UUID().uuidString).\((entry.path as NSString).pathExtension.lowercased())")
             let file = LibraryScanner.File(
                 url: local, path: entry.path, size: entry.size, modified: entry.modified, etag: entry.etag)
             if let failure = try await library.previousFailure(

@@ -15,6 +15,10 @@ public struct SyncPlan: Equatable, Sendable {
     /// but only after a complete listing (plan D8.6).
     public var deletions: [RemotePath] = []
     public var unchanged = 0
+    /// Selected folders that listed no audio but hold some here: a disk that didn't mount on the server looks the
+    /// same as a folder emptied on purpose. Read as unlisted: nothing is deleted (plan D8.6). Emptied on purpose,
+    /// the user removes the folder from the selection.
+    public var emptied: [RemotePath] = []
 
     /// What the downloads add up to, for the free-space check before starting (plan D8.9).
     public var bytesToDownload: Int64 { (downloads + redownloads).reduce(0) { $0 + $1.size } }
@@ -43,7 +47,13 @@ public struct SyncPlan: Equatable, Sendable {
         }
         // ponytail: one folder that can't be listed holds back every deletion on this server, even far from it, as
         // D8.6 says. Finer: keep only the paths under a failed folder, since everything else was listed.
-        deletions = known.keys.filter { remote[$0] == nil && (!selected($0) || listing.isComplete) }.sorted()
+        emptied = roots.filter { root in
+            let under = FolderChoice([root]).covers
+            return !remote.keys.contains(where: under) && known.keys.contains(where: under)
+                && !listing.failures.contains { under($0.path) }  // unlisted already
+        }
+        let trusted = listing.isComplete && emptied.isEmpty
+        deletions = known.keys.filter { remote[$0] == nil && (!selected($0) || trusted) }.sorted()
     }
 }
 

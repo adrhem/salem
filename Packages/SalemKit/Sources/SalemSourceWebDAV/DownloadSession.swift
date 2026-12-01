@@ -46,7 +46,11 @@ public final class DownloadSession: Sendable {
                     if FileManager.default.fileExists(atPath: staged.path) { return .ready }
                     if Task.isCancelled { return .cancelled }
                     state.waiting[key, default: [:]][id] = continuation
-                    return running.contains(key) && !state.completed.contains(key) ? .wait : .start
+                    if state.started.contains(key) || (running.contains(key) && !state.completed.contains(key)) {
+                        return .wait
+                    }
+                    state.started.insert(key)
+                    return .start
                 }
                 switch next {
                 case .ready: continuation.resume()
@@ -92,6 +96,9 @@ public final class DownloadSession: Sendable {
             var running: Set<String>?
             /// Keys whose task ended in this process, whatever the outcome.
             var completed: Set<String> = []
+            /// Keys whose task this process started and that haven't ended: a `download` cancelled meanwhile (out of
+            /// background time) leaves its task running, and the next one waits for it instead of starting another.
+            var started: Set<String> = []
             /// Why a finished task's file wasn't staged, by task: a status other than 200, or the move failed.
             var failures: [Int: any Error] = [:]
             var eventsDelivered: (@Sendable () -> Void)?
@@ -140,6 +147,7 @@ public final class DownloadSession: Sendable {
             guard let key = task.taskDescription else { return }
             let (waiters, failure) = state.withLock { state in
                 state.completed.insert(key)
+                state.started.remove(key)
                 let failure = state.failures.removeValue(forKey: task.taskIdentifier)
                 return (state.waiting.removeValue(forKey: key) ?? [:], error ?? failure)
             }

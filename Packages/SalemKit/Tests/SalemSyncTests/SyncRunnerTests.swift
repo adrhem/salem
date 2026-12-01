@@ -53,14 +53,15 @@ struct SyncRunnerTests {
 
     @Test func aPartialListingRemovesNothing() async throws {
         server.put("Albums/A/1.m4a", try silence(frames: 4_410))
+        server.put("Albums/B/3.m4a", try silence(frames: 13_230))
         server.put("Playlists/P/2.m4a", try silence(frames: 8_820))
         _ = try await runner().sync()
 
         server.remove("Albums/A/1.m4a")
         server.failFolder("Playlists", with: URLError(.badServerResponse))
         let report = try await runner().sync()
-        #expect(report == .init(unlisted: ["Playlists"]))
-        #expect(try await paths() == ["Albums/A/1.m4a", "Playlists/P/2.m4a"])
+        #expect(report == .init(unchanged: 1, unlisted: ["Playlists"]))
+        #expect(try await paths() == ["Albums/A/1.m4a", "Albums/B/3.m4a", "Playlists/P/2.m4a"])
     }
 
     /// Three attempts, 1 and 2 seconds apart; a short download counts as a failed one. After the third, the file
@@ -168,6 +169,8 @@ final class FakeRemote: RemoteSource {
         var shortened: Set<RemotePath> = []
         var downloads: [RemotePath] = []
         var waits: [Duration] = []
+        /// A listing waits until this stream finishes: to hold a job while another is asked for.
+        var gate: AsyncStream<Void>?
     }
 
     let state = Mutex(State())
@@ -206,6 +209,9 @@ final class FakeRemote: RemoteSource {
 
     func list(_ path: RemotePath) async throws -> [RemoteEntry] {
         record("\(name) list \(path)")
+        if let gate = state.withLock({ $0.gate }) {
+            for await _ in gate {}
+        }
         return try state.withLock { state in
             if let error = state.failingFolders[path] { throw error }
             let prefix = path.isEmpty ? "" : path + "/"

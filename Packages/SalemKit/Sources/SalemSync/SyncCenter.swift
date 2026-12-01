@@ -50,7 +50,8 @@ public final class SyncCenter {
     @ObservationIgnored private let documents: URL
     @ObservationIgnored private let makeRemote: (Source) throws -> any RemoteSource
     @ObservationIgnored private var lane: Task<Void, Never>?
-    @ObservationIgnored private var jobs: [SourceID: Task<Void, Never>] = [:]
+    /// Each source's job, queued or running, with a token to tell it from a later one.
+    @ObservationIgnored private var jobs: [SourceID: (token: UUID, task: Task<Void, Never>)] = [:]
     @ObservationIgnored private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "Salem", category: "sync")
 
     /// - Parameters:
@@ -74,22 +75,22 @@ public final class SyncCenter {
     public func sync(_ source: Source, retryingFailures: Bool = false) async {
         guard let id = source.id, !paused.contains(id) else { return }
         if let job = jobs[id] {
-            await job.value
+            await job.task.value
             guard retryingFailures else { return }
-            if let next = jobs[id] { return await next.value }  // someone else queued it again meanwhile
+            if let next = jobs[id] { return await next.task.value }  // someone else queued it again meanwhile
         }
         states[id] = .waiting
         let previous = lane
-        let job = Task {
+        let token = UUID()
+        let task = Task {
             await previous?.value
             // Paused or removed while queued.
-            if !Task.isCancelled { await run(source, id: id, retryingFailures: retryingFailures) }
-            states[id] = nil
-            jobs[id] = nil
+            if !Task.isCancelled && !paused.contains(id) { await run(id, retryingFailures: retryingFailures) }
+            if jobs[id]?.token == token { (states[id], jobs[id]) = (nil, nil) }
         }
-        jobs[id] = job
-        lane = job
-        await job.value
+        jobs[id] = (token, task)
+        lane = task
+        await task.value
     }
 
     /// Scans Documents and syncs every server last synced more than `interval` ago, or every one when nil.
@@ -158,10 +159,12 @@ public final class SyncCenter {
 
     // MARK: Internals
 
-    /// Cancels `source`'s job and its downloads still running in the background.
+    /// Cancels `source`'s job and its downloads still running in the background. The job is forgotten at once, so a
+    /// sync asked right after (resuming) queues a new one instead of waiting for this one to wind down.
     private func stop(_ source: Source) async {
         guard let id = source.id else { return }
-        jobs[id]?.cancel()
+        jobs[id]?.task.cancel()
+        (states[id], jobs[id]) = (nil, nil)
         guard source.kind != .documents, let remote = try? makeRemote(source) else { return }
         await remote.stopDownloads()
     }
@@ -171,9 +174,19 @@ public final class SyncCenter {
         return now().timeIntervalSince(synced) >= interval
     }
 
-    private func run(_ source: Source, id: SourceID, retryingFailures: Bool) async {
+    /// Syncs the source as it is now, read again: removed while queued, there's nothing to do; edited, its new
+    /// folders and address count.
+    private func run(_ id: SourceID, retryingFailures: Bool) async {
+        let source: Source
+        do {
+            guard let current = try await library.database.source(id), !Task.isCancelled else { return }
+            source = current
+        } catch {
+            outcomes[id] = .failed(String(describing: error))
+            return
+        }
         states[id] = .syncing(nil)
-        let end = keepAlive { [weak self] in self?.jobs[id]?.cancel() }
+        let end = keepAlive { [weak self] in self?.jobs[id]?.task.cancel() }
         defer { end() }
         let outcome: Outcome
         do {
