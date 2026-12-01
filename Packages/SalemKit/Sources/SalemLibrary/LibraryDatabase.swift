@@ -45,6 +45,7 @@ public struct LibraryDatabase: Sendable {
                 t.column("url", .text)
                 t.column("user", .text)
                 t.column("folders", .jsonText).notNull().defaults(to: "[]")
+                t.column("syncedAt", .double)
             }
             try db.create(table: "blob") { t in
                 t.primaryKey("id", .text)
@@ -129,6 +130,36 @@ extension LibraryDatabase {
         }
     }
 
+    /// Every source: Documents first, then the servers by name.
+    public func sources() async throws -> [Source] {
+        try await writer.read { try Source.order(sql: "kind = 'documents' DESC, name").fetchAll($0) }
+    }
+
+    public func source(_ id: SourceID) async throws -> Source? {
+        try await writer.read { try Source.fetchOne($0, id: id) }
+    }
+
+    /// The Documents source's row, created on first use.
+    public func documentsSource() async throws -> Source {
+        try await writer.write { db in
+            if let source = try Source.filter(Column("kind") == Source.Kind.documents.rawValue).fetchOne(db) {
+                return source
+            }
+            var source = Source(kind: .documents, name: "On This iPhone")
+            try source.insert(db)
+            return source
+        }
+    }
+
+    /// Notes that `id` finished a complete sync at `date`.
+    public func markSynced(_ id: SourceID, at date: Date) async throws {
+        try await writer.write { db in
+            try db.execute(
+                sql: "UPDATE source SET syncedAt = ? WHERE id = ?",
+                arguments: [date.timeIntervalSinceReferenceDate, id])
+        }
+    }
+
     /// The sources that have files in the library, by name.
     public func sourcesWithFiles() async throws -> [Source] {
         try await writer.read { db in
@@ -174,6 +205,8 @@ public struct Source: Codable, Identifiable, Equatable, Sendable, FetchableRecor
     public var user: String?
     /// The folders chosen on a server, synced with everything under them (plan D8.1).
     public var folders: [String]
+    /// When its last complete sync (or scan) ended; nil before the first.
+    public var syncedAt: Date?
 
     public init(
         id: SourceID? = nil, kind: Kind, name: String, url: URL? = nil, user: String? = nil, folders: [String] = []
@@ -188,6 +221,14 @@ public struct Source: Codable, Identifiable, Equatable, Sendable, FetchableRecor
 
     public mutating func didInsert(_ inserted: InsertionSuccess) {
         id = inserted.rowID
+    }
+
+    public static func databaseDateEncodingStrategy(for column: String) -> DatabaseDateEncodingStrategy {
+        .timeIntervalSinceReferenceDate
+    }
+
+    public static func databaseDateDecodingStrategy(for column: String) -> DatabaseDateDecodingStrategy {
+        .timeIntervalSinceReferenceDate
     }
 }
 

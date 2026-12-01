@@ -1,0 +1,126 @@
+import Foundation
+import SalemCore
+import SalemLibrary
+import Synchronization
+import Testing
+
+@testable import SalemSync
+
+/// The center against in-memory servers (`FakeRemote`) and database.
+@MainActor
+struct SyncCenterTests {
+    let library: LibraryScanner
+    let calls = CallLog()
+    let servers: [String: FakeRemote]
+    let center: SyncCenter
+
+    init() async throws {
+        let directory = URL.temporaryDirectory.appending(path: "center-\(UUID().uuidString)")
+        library = LibraryScanner(
+            database: try LibraryDatabase.inMemory(), blobs: BlobStore(directory: directory.appending(path: "blobs")),
+            artwork: ArtworkStore(directory: directory.appending(path: "artwork")))
+        let calls = calls
+        servers = Dictionary(
+            uniqueKeysWithValues: ["A", "B"].map { name in
+                (name, FakeRemote(name: name) { calls.append($0) })
+            })
+        let servers = servers
+        center = SyncCenter(library: library, documents: directory.appending(path: "Documents")) { source in
+            try #require(servers[source.name])
+        }
+    }
+
+    /// Two servers asked at once: the second starts once the first is done.
+    @Test func runsOneJobAtATime() async throws {
+        for (name, server) in servers {
+            for track in ["1", "2"] { server.put("Music/\(name)\(track).m4a", Data("x\(name)\(track)".utf8)) }
+        }
+        let a = try await add("A")
+        let b = try await add("B")
+        async let first: Void = center.sync(a)
+        async let second: Void = center.sync(b)
+        _ = await (first, second)
+
+        let owners = calls.all.map { $0.prefix(1) }
+        #expect(owners.count == 6)  // a listing and two downloads each
+        #expect(owners == owners.sorted() || owners == owners.sorted().reversed())
+        #expect(center.states.isEmpty)
+        for source in [a, b] {
+            guard case .finished(let report) = center.outcomes[source.id!] else { return #expect(Bool(false)) }
+            #expect(report.failures.count == 2)  // not audio: downloaded, then refused
+        }
+    }
+
+    @Test func askingTwiceWhileQueuedRunsOnce() async throws {
+        let a = try await add("A")
+        async let first: Void = center.sync(a)
+        async let second: Void = center.sync(a)
+        _ = await (first, second)
+        #expect(calls.all == ["A list Music"])
+        #expect(try await library.database.source(a.id!)?.syncedAt != nil)
+    }
+
+    /// No connection: the server syncs again once there's one it may use (cellular only doesn't count with Wi-Fi
+    /// only on).
+    @Test func noConnectionSyncsAgainWhenTheNetworkComesBack() async throws {
+        let a = try await add("A")
+        servers["A"]!.failFolder("Music", with: RemoteSourceError.unreachable)
+        await center.sync(a)
+        #expect(center.outcomes[a.id!] == .finished(.init(unlisted: ["Music"], stopped: .unreachable)))
+        #expect(try await library.database.source(a.id!)?.syncedAt == nil)
+
+        servers["A"]!.state.withLock { $0.failingFolders = [:] }
+        center.networkChanged(available: true, expensive: true)  // cellular, Wi-Fi only
+        center.networkChanged(available: false, expensive: false)
+        center.networkChanged(available: true, expensive: false)
+        for _ in 0..<100 where calls.all.count < 2 || !center.states.isEmpty {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(calls.all.count == 2)
+        #expect(center.outcomes[a.id!] == .finished(.init()))
+    }
+
+    @Test func aServerWithoutAPasswordStopsAsUnauthorized() async throws {
+        let center = SyncCenter(library: library, documents: URL.temporaryDirectory) { _ in
+            throw RemoteSourceError.unauthorized
+        }
+        let a = try await add("A")
+        await center.sync(a)
+        #expect(center.outcomes[a.id!] == .finished(.init(stopped: .unauthorized)))
+    }
+
+    /// Out of background time: the job is cancelled, and stops between files, leaving none marked as importing (which
+    /// would read as having stopped the app).
+    @Test func runningOutOfBackgroundTimeStopsBetweenFiles() async throws {
+        servers["A"]!.put("Music/a.m4a", Data("x".utf8))
+        center.keepAlive = { cancel in
+            cancel()
+            return {}
+        }
+        let a = try await add("A")
+        await center.sync(a)
+        #expect(center.outcomes[a.id!] == nil && center.states.isEmpty)
+        let file = LibraryScanner.File(
+            url: URL.temporaryDirectory, path: "Music/a.m4a", size: 1, modified: Date(timeIntervalSinceReferenceDate: 1)
+        )
+        #expect(try await library.previousFailure(of: file, sourceID: a.id!, retryingFailures: false) == nil)
+        #expect(try await library.database.syncEntries(of: a.id!).isEmpty)
+    }
+
+    func add(_ name: String) async throws -> Source {
+        var source = Source(kind: .webdav, name: name, url: URL(string: "https://\(name).test/"), folders: ["Music"])
+        source.id = try await library.database.add(source)
+        return source
+    }
+}
+
+/// Calls heard, in order. A class: a `Mutex` can't be copied, so it can't sit in a struct.
+final class CallLog: Sendable {
+    private let calls = Mutex<[String]>([])
+
+    var all: [String] { calls.withLock { $0 } }
+
+    func append(_ call: String) {
+        calls.withLock { $0.append(call) }
+    }
+}

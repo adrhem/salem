@@ -36,8 +36,9 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
         UIBackgroundModes: [audio]
-        # Until sync exists (Phase 4): Documents shows up in Finder (device > Files) and in the Files app,
-        # so music can be copied in by hand.
+        # Documents shows up in Finder (device > Files) and in the Files app, so music can also be copied in by hand.
+        # A server on the home network needs the local network permission (plan D7).
+        NSLocalNetworkUsageDescription: Salem connects to your music server on your network to sync the folders you choose.
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
     dependencies:

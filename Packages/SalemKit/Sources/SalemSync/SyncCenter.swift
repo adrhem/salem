@@ -1,0 +1,156 @@
+import Foundation
+import OSLog
+import Observation
+import SalemCore
+import SalemLibrary
+
+/// Keeps the library in step with every source (plan D8): scans Documents and syncs each server, one job at a time,
+/// and tells the UI what each source is doing and how its last job went.
+///
+/// One at a time because each job ends with a sweep that deletes blob files no row points to, and another job's file
+/// sits in the blob folder for a moment before its row is written.
+@MainActor @Observable
+public final class SyncCenter {
+    public enum State: Equatable, Sendable {
+        /// Queued behind another source's job.
+        case waiting
+        /// Running: a server's progress once its downloads are planned.
+        case syncing(SyncRunner.Progress?)
+    }
+
+    /// How a source's last job ended, this launch.
+    public enum Outcome: Equatable, Sendable {
+        /// It ran: what changed, what failed, and why it stopped early, if it did.
+        case finished(SyncRunner.Report)
+        /// It couldn't run: the library's database failed.
+        case failed(String)
+    }
+
+    /// What each source is doing; a source that's idle isn't in it.
+    public private(set) var states: [SourceID: State] = [:]
+    public private(set) var outcomes: [SourceID: Outcome] = [:]
+
+    public let library: LibraryScanner
+    /// Whether downloads keep off cellular data and hotspots: then a connection that's only those doesn't retry.
+    @ObservationIgnored public var wifiOnly: () -> Bool = { true }
+    /// After a job that added or removed files: views reload, the queue playing follows.
+    @ObservationIgnored public var onLibraryChanged: (() async -> Void)?
+    /// Called as each job starts, with what cancels it; what it returns, as it ends. The app asks for background time
+    /// with it, so a job started in the foreground can finish, and cancels the job when that time runs out: it stops
+    /// between two files, so no import is left halfway to look like it stopped the app.
+    @ObservationIgnored public var keepAlive: (_ cancel: @escaping () -> Void) -> (() -> Void) = { _ in {} }
+    @ObservationIgnored var now: () -> Date = Date.init
+
+    @ObservationIgnored private let documents: URL
+    @ObservationIgnored private let makeRemote: (Source) throws -> any RemoteSource
+    @ObservationIgnored private var lane: Task<Void, Never>?
+    @ObservationIgnored private var jobs: [SourceID: Task<Void, Never>] = [:]
+    @ObservationIgnored private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "Salem", category: "sync")
+
+    /// - Parameters:
+    ///   - documents: the folder the Documents source scans.
+    ///   - makeRemote: the server behind a source, signed in; throws `RemoteSourceError.unauthorized` without a
+    ///     password.
+    public init(
+        library: LibraryScanner, documents: URL, makeRemote: @escaping (Source) throws -> any RemoteSource
+    ) {
+        self.library = library
+        self.documents = documents
+        self.makeRemote = makeRemote
+    }
+
+    /// Syncs `source` (scans it, for Documents) after the jobs queued before it, and returns once it's done. If it's
+    /// already queued or running, waits for that job instead; with `retryingFailures`, then runs once more, retrying
+    /// files that failed before (the user asked).
+    public func sync(_ source: Source, retryingFailures: Bool = false) async {
+        guard let id = source.id else { return }
+        if let job = jobs[id] {
+            await job.value
+            guard retryingFailures else { return }
+            if let next = jobs[id] { return await next.value }  // someone else queued it again meanwhile
+        }
+        states[id] = .waiting
+        let previous = lane
+        let job = Task {
+            await previous?.value
+            await run(source, id: id, retryingFailures: retryingFailures)
+            states[id] = nil
+            jobs[id] = nil
+        }
+        jobs[id] = job
+        lane = job
+        await job.value
+    }
+
+    /// Scans Documents and syncs every server last synced more than `interval` ago, or every one when nil.
+    public func syncAll(olderThan interval: TimeInterval? = nil) async {
+        do {
+            _ = try await library.database.documentsSource()  // the first launch has none yet
+            for source in try await library.database.sources() where isDue(source, interval) {
+                Task { await sync(source) }
+            }
+        } catch {
+            log.error("Couldn't read the sources: \(error)")
+        }
+    }
+
+    /// The network changed: servers stopped for lack of a connection sync again once there's one they may use.
+    public func networkChanged(available: Bool, expensive: Bool) {
+        guard available, !(expensive && wifiOnly()) else { return }
+        let unreachable = outcomes.compactMap { id, outcome in
+            if case .finished(let report) = outcome, report.stopped == .unreachable { id } else { nil }
+        }
+        for id in unreachable {
+            Task {
+                if let source = try? await library.database.source(id) { await sync(source) }
+            }
+        }
+    }
+
+    // MARK: Internals
+
+    private func isDue(_ source: Source, _ interval: TimeInterval?) -> Bool {
+        guard source.kind != .documents, let interval, let synced = source.syncedAt else { return true }
+        return now().timeIntervalSince(synced) >= interval
+    }
+
+    private func run(_ source: Source, id: SourceID, retryingFailures: Bool) async {
+        states[id] = .syncing(nil)
+        let end = keepAlive { [weak self] in self?.jobs[id]?.cancel() }
+        defer { end() }
+        let outcome: Outcome
+        do {
+            let report: SyncRunner.Report
+            switch source.kind {
+            case .documents:
+                let scan = try await library.scan(documents, retryingFailures: retryingFailures)
+                report = SyncRunner.Report(
+                    added: scan.added, unchanged: scan.unchanged, removed: scan.removed, failures: scan.failures,
+                    unlisted: scan.listingComplete ? [] : [""])
+            case .webdav:
+                var runner = SyncRunner(
+                    remote: try makeRemote(source), sourceID: id, roots: source.folders, library: library)
+                runner.onProgress = { [weak self] progress in
+                    Task { @MainActor in
+                        if case .syncing = self?.states[id] { self?.states[id] = .syncing(progress) }
+                    }
+                }
+                report = try await runner.sync(retryingFailures: retryingFailures)
+            }
+            if report.stopped == nil && report.unlisted.isEmpty {
+                try await library.database.markSynced(id, at: now())
+            }
+            outcome = .finished(report)
+            if report.added + report.removed > 0 { await onLibraryChanged?() }
+        } catch is CancellationError {
+            log.info("\(source.name): cancelled")
+            return
+        } catch let error as RemoteSourceError {
+            outcome = .finished(SyncRunner.Report(stopped: error == .unauthorized ? .unauthorized : .unreachable))
+        } catch {
+            outcome = .failed(String(describing: error))
+        }
+        outcomes[id] = outcome
+        log.info("\(source.name): \(String(describing: outcome))")
+    }
+}

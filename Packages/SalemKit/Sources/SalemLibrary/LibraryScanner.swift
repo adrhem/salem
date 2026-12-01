@@ -52,7 +52,7 @@ public struct LibraryScanner: Sendable {
     @concurrent
     public func scan(_ root: URL, retryingFailures: Bool = false) async throws -> Report {
         var report = Report()
-        let sourceID = try await documentsSourceID()
+        guard let sourceID = try await database.documentsSource().id else { return report }
         let (files, listingComplete) = listAudioFiles(in: root)
         report.listingComplete = listingComplete
         let known = try await database.writer.read { db in
@@ -270,18 +270,6 @@ public struct LibraryScanner: Sendable {
             for name in names where !keep.contains(name) {
                 try? FileManager.default.removeItem(at: directory.appending(path: name))
             }
-        }
-    }
-
-    /// The `documents` source's row, created on first use.
-    private func documentsSourceID() async throws -> Int64 {
-        try await database.writer.write { db in
-            if let id = try Source.filter(Column("kind") == Source.Kind.documents.rawValue).fetchOne(db)?.id {
-                return id
-            }
-            var source = Source(kind: .documents, name: "On This iPhone")
-            try source.insert(db)
-            return source.id!
         }
     }
 }

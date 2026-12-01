@@ -28,8 +28,14 @@ struct SyncRunnerTests {
         server.put("Albums/A/2.m4a", two)
         server.put("Albums/A/cover.jpg", Data("not audio".utf8))
         server.put("Playlists/P/1.m4a", one)  // the same track in a playlist (plan D8.5)
-        var report = try await runner().sync()
+        let progress = Mutex<[SyncRunner.Progress]>([])
+        var first = runner()
+        first.onProgress = { update in progress.withLock { $0.append(update) } }
+        var report = try await first.sync()
         #expect(report == .init(added: 3))
+        let total = Int64(one.count * 2 + two.count)
+        #expect(progress.withLock { $0.map(\.files) } == [0, 1, 2, 3])
+        #expect(progress.withLock { $0.last } == .init(files: 3, totalFiles: 3, bytes: total, totalBytes: total))
         #expect(try await paths() == ["Albums/A/1.m4a", "Albums/A/2.m4a", "Playlists/P/1.m4a"])
         #expect(try blobFiles() == 2)
 
@@ -151,17 +157,6 @@ struct SyncRunnerTests {
     }
 }
 
-extension SyncRunner.Report {
-    init(
-        added: Int = 0, unchanged: Int = 0, removed: Int = 0, unlisted: [RemotePath] = [],
-        stopped: SyncRunner.Stop? = nil
-    ) {
-        self.init()
-        (self.added, self.unchanged, self.removed, self.unlisted, self.stopped) =
-            (added, unchanged, removed, unlisted, stopped)
-    }
-}
-
 /// A server made of a dictionary of files; folders are implied by their paths. Records downloads and waits.
 final class FakeRemote: RemoteSource {
     struct State {
@@ -176,6 +171,14 @@ final class FakeRemote: RemoteSource {
     }
 
     let state = Mutex(State())
+    /// Hears every call, `"<name> list <path>"` or `"<name> download <path>"`: to see two servers' calls in order.
+    let name: String
+    let record: @Sendable (String) -> Void
+
+    init(name: String = "", record: @escaping @Sendable (String) -> Void = { _ in }) {
+        self.name = name
+        self.record = record
+    }
 
     func put(_ path: RemotePath, _ data: Data, modified: TimeInterval = 1) {
         state.withLock { $0.files[path] = (data, Date(timeIntervalSinceReferenceDate: modified)) }
@@ -202,7 +205,8 @@ final class FakeRemote: RemoteSource {
     }
 
     func list(_ path: RemotePath) async throws -> [RemoteEntry] {
-        try state.withLock { state in
+        record("\(name) list \(path)")
+        return try state.withLock { state in
             if let error = state.failingFolders[path] { throw error }
             let prefix = path.isEmpty ? "" : path + "/"
             var folders = Set<RemotePath>()
@@ -221,6 +225,7 @@ final class FakeRemote: RemoteSource {
 
     func download(_ entry: RemoteEntry, to local: URL) async throws {
         let path = entry.path
+        record("\(name) download \(path)")
         let data = try state.withLock { state in
             state.downloads.append(path)
             if let error = state.downloadErrors[path]?.first {

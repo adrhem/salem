@@ -17,6 +17,8 @@ public struct SyncRunner: Sendable {
     public let library: LibraryScanner
     /// Bytes free for the library; nil when unknown, and then the space check is skipped.
     var freeSpace: @Sendable () -> Int64?
+    /// Called after the plan and after each file is stored or fails, on no particular thread.
+    public var onProgress: (@Sendable (Progress) -> Void)?
     /// Waits between attempts at a download; tests don't wait.
     var sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
 
@@ -43,6 +45,17 @@ public struct SyncRunner: Sendable {
         public var unlisted: [RemotePath] = []
         /// Why the sync stopped before the end; nil when it ran through.
         public var stopped: Stop?
+    }
+
+    /// How far the downloads are: files stored or failed, and their bytes, out of those planned.
+    public struct Progress: Equatable, Sendable {
+        public var files = 0
+        public var totalFiles = 0
+        public var bytes: Int64 = 0
+        public var totalBytes: Int64 = 0
+
+        /// 0 to 1, by bytes.
+        public var fraction: Double { totalBytes > 0 ? Double(bytes) / Double(totalBytes) : 0 }
     }
 
     /// What stops a whole sync, instead of failing one file (plan D8.7).
@@ -105,6 +118,8 @@ public struct SyncRunner: Sendable {
                 pending.append((entry, file))
             }
         }
+        var progress = Progress(totalFiles: pending.count, totalBytes: pending.reduce(0) { $0 + $1.1.size })
+        onProgress?(progress)
         try await withThrowingTaskGroup(of: (LibraryScanner.File, (any Error)?).self) { group in
             for (entry, file) in pending {
                 group.addTask {
@@ -117,9 +132,16 @@ public struct SyncRunner: Sendable {
                 }
             }
             for try await (file, error) in group {
-                defer { try? FileManager.default.removeItem(at: file.url) }
+                defer {
+                    try? FileManager.default.removeItem(at: file.url)
+                    progress.files += 1
+                    progress.bytes += file.size
+                    onProgress?(progress)
+                }
                 switch error {
                 case nil:
+                    // Between files: a cancelled sync (out of background time) stops here, never halfway through one.
+                    try Task.checkCancellation()
                     if let failure = try await library.importAlone(file, sourceID: sourceID) {
                         report.failures.append(failure)
                     } else {

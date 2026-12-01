@@ -132,6 +132,7 @@ struct SettingsView: View {
     @AppStorage(PlaybackRules.DefaultsKey.includeSubfolders) private var includeSubfolders =
         PlaybackRules().includeSubfolders
     @AppStorage(Accent.key) private var accent = Accent.red
+    @AppStorage(AppDelegate.wifiOnlyKey) private var wifiOnly = true
 
     var body: some View {
         Form {
@@ -152,6 +153,13 @@ struct SettingsView: View {
                 Text(
                     "Every folder or album you play starts with these rules. Change any playlist's own from its Rules button."
                 )
+            }
+            Section {
+                Toggle("Wi-Fi Only", isOn: $wifiOnly)
+            } header: {
+                Text("Sync")
+            } footer: {
+                Text("Downloads from your servers wait for Wi-Fi: cellular data and personal hotspots aren't used.")
             }
             Section("Accent Color") {
                 AccentPicker(accent: $accent)
