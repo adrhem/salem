@@ -118,7 +118,8 @@ struct ProgressBar: View {
     }
 }
 
-/// The current track in the tab bar's accessory (the system draws its glass); a tap opens Now Playing.
+/// The current track in the tab bar's accessory (the system draws its glass and sets its height: the cover and text
+/// are as large as fits); a tap opens Now Playing.
 struct MiniPlayer: View {
     let player: PlaybackController
     let open: () -> Void
@@ -126,14 +127,14 @@ struct MiniPlayer: View {
 
     var body: some View {
         let track = player.queue?.current.flatMap(app.track)
-        HStack(spacing: 10) {
-            Cover(url: track.flatMap { app.coverURL(of: $0, thumbnail: true) }, thumbnail: 32)
-                .frame(width: 32, height: 32)
-                .clipShape(.rect(cornerRadius: 6))
-            VStack(alignment: .leading, spacing: 0) {
-                Text(track?.title ?? "Untitled").font(.subheadline.weight(.medium))
+        HStack(spacing: 12) {
+            Cover(url: track.flatMap { app.coverURL(of: $0, thumbnail: true) }, thumbnail: 38)
+                .frame(width: 38, height: 38)
+                .clipShape(.rect(cornerRadius: 8))
+            VStack(alignment: .leading, spacing: 1) {
+                Text(track?.title ?? "Untitled").font(.body.weight(.semibold))
                 if let artist = track?.artist {
-                    Text(artist).font(.caption).foregroundStyle(.secondary)
+                    Text(artist).font(.subheadline).foregroundStyle(.secondary)
                 }
             }
             .lineLimit(1)
@@ -141,11 +142,11 @@ struct MiniPlayer: View {
             Button(player.isPlaying ? "Pause" : "Play", systemImage: player.isPlaying ? "pause.fill" : "play.fill") {
                 player.togglePlayPause()
             }
-            .font(.title3)
+            .font(.title2)
             .labelStyle(.iconOnly)
             .tint(.primary)
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 14)
         .contentShape(.rect)
         .onTapGesture(perform: open)
         .accessibilityAddTraits(.isButton)

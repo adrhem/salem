@@ -29,6 +29,7 @@ struct FolderView: View {
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarVisibility(.hidden, for: .tabBar)  // a playlist gets the whole screen; the mini player stays
         .toolbar { RulesButton(source: .folder(path: path), title: title) }
         .refreshable { await app.refresh() }
         .task(id: [app.libraryRevision, app.rulesRevision]) {
@@ -75,6 +76,7 @@ struct AlbumView: View {
         }
         .navigationTitle(album?.title ?? "")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarVisibility(.hidden, for: .tabBar)  // a playlist gets the whole screen; the mini player stays
         .toolbar { RulesButton(source: .album(id: id), title: album?.title ?? "") }
         .task(id: app.libraryRevision) {
             let found = try? await app.scanner?.database.album(id)
