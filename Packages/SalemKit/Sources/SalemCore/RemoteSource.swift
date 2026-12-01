@@ -1,6 +1,7 @@
 import Foundation
 
-// SalemSync: RemoteSource protocol, sync planner and runner, Keychain.
+// The contract every sync backend implements (plan D9). It lives in SalemCore so a backend (`SalemSource*`)
+// depends on nothing else: it can't reach the database, and it builds and tests without GRDB.
 
 /// A path on a server, relative to the source's root: "/"-separated, percent-decoded, no leading or trailing slash;
 /// "" is the root. The same form as `syncEntry.path`.
@@ -41,6 +42,11 @@ public struct RemoteListing: Sendable {
     public struct Failure: Sendable {
         public var path: RemotePath
         public var error: any Error
+
+        public init(path: RemotePath, error: any Error) {
+            self.path = path
+            self.error = error
+        }
     }
 
     public var files: [RemoteEntry] = []

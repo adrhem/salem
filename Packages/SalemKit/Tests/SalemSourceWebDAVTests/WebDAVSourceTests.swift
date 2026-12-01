@@ -1,5 +1,5 @@
 import Foundation
-import SalemSync
+import SalemCore
 import Synchronization
 import Testing
 

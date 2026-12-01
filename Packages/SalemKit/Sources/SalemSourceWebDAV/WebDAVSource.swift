@@ -1,5 +1,5 @@
 import Foundation
-import SalemSync
+import SalemCore
 
 // SalemSourceWebDAV: the WebDAV RemoteSource backend.
 

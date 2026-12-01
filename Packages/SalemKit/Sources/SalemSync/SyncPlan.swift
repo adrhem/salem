@@ -1,6 +1,8 @@
 import Foundation
 import SalemCore
 
+// SalemSync: sync planner and runner, Keychain.
+
 /// What a sync does, from a listing of the server and what's stored (the sync planner, plan D8.3). Pure: the runner
 /// carries it out.
 public struct SyncPlan: Equatable, Sendable {

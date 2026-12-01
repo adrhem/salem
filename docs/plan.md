@@ -147,7 +147,7 @@ protocol RemoteSource: Sendable {
 }
 ```
 
-Each backend is its own target (`SalemSourceWebDAV`, later `SalemSourceSMB`, ...). The planner, runner, database and UI don't know which protocol is underneath, and the protocol also lets the runner be tested with a fake. Optional capabilities (system background downloads, OAuth for cloud drives) get added when the first backend that needs them arrives.
+Each backend is its own target (`SalemSourceWebDAV`, later `SalemSourceSMB`, ...), and depends only on `SalemCore`, where the protocol lives (D18): it can't reach the database, and it builds and tests without GRDB. `SalemSync` (planner and runner) depends on `SalemLibrary`, since the runner stores blobs and writes the manifest. The planner, runner, database and UI don't know which protocol is underneath, and the protocol also lets the runner be tested with a fake. Optional capabilities (system background downloads, OAuth for cloud drives) get added when the first backend that needs them arrives.
 
 ### D10. Playlists, rules and the queue engine ✅
 
