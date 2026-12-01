@@ -137,9 +137,9 @@ struct LibraryHome: View {
                 // stays at the top while scrolling. A bar outside the scroll view changed the safe area whenever the
                 // large title collapsed, which moved the content, which expanded the title: on a slow pull it shook.
                 switch shelf {
-                case .playlists: RecentlyPlayedShelf(layout: playlistsLayout) { header }
-                case .albums: AlbumShelf(layout: albumsLayout, order: albumOrder) { header }
-                case .folders: FolderShelf(layout: foldersLayout, order: folderOrder) { header }
+                case .playlists: RecentlyPlayedShelf(layout: playlistsLayout) { header(controls: $0) }
+                case .albums: AlbumShelf(layout: albumsLayout, order: albumOrder) { header(controls: $0) }
+                case .folders: FolderShelf(layout: foldersLayout, order: folderOrder) { header(controls: $0) }
                 }
             }
         }
@@ -149,21 +149,24 @@ struct LibraryHome: View {
         )
     }
 
-    /// The shelf picker, and under it the shelf's sort order (Playlists have one: latest played first) and layout.
-    private var header: some View {
+    /// The shelf picker, and under it the shelf's sort order (Playlists have one: latest played first) and layout,
+    /// unless the shelf is empty: nothing to sort or lay out.
+    private func header(controls: Bool) -> some View {
         VStack(spacing: 10) {
             Picker("Show", selection: $shelf) {
                 ForEach(Shelf.allCases, id: \.self) { Text($0.rawValue) }
             }
             .pickerStyle(.segmented)
-            HStack {
-                switch shelf {
-                case .playlists: EmptyView()
-                case .albums: SortMenu(order: $albumOrder)
-                case .folders: SortMenu(order: $folderOrder)
+            if controls {
+                HStack {
+                    switch shelf {
+                    case .playlists: EmptyView()
+                    case .albums: SortMenu(order: $albumOrder)
+                    case .folders: SortMenu(order: $folderOrder)
+                    }
+                    Spacer()
+                    LayoutPicker(layout: layout)
                 }
-                Spacer()
-                LayoutPicker(layout: layout)
             }
         }
     }
@@ -389,7 +392,8 @@ struct PlayingIndicator: View {
 /// The playlists played, the latest first.
 struct RecentlyPlayedShelf<Header: View>: View {
     let layout: Layout
-    @ViewBuilder let header: () -> Header
+    /// Given whether there's anything to show (true until loaded).
+    @ViewBuilder let header: (Bool) -> Header
     @Environment(AppDelegate.self) private var app
     @State private var playlists: [PlaylistSummary]?
 
@@ -397,7 +401,7 @@ struct RecentlyPlayedShelf<Header: View>: View {
         CoverCollection(layout: layout, data: playlists ?? []) {
             PlaylistTile(summary: $0, layout: layout)
         } header: {
-            header()
+            header(playlists?.isEmpty != true)
         } footer: {
             if playlists?.isEmpty == true {
                 ContentUnavailableView(
@@ -423,18 +427,26 @@ struct AlbumShelf<Header: View>: View {
     var order = AlbumOrder.artist
     /// Only this artist's albums, by title (`order` doesn't apply).
     var artist: Artist?
-    @ViewBuilder let header: () -> Header
+    /// Given whether there's anything to show (true until loaded).
+    @ViewBuilder let header: (Bool) -> Header
     @Environment(AppDelegate.self) private var app
-    @State private var albums: [Album] = []
+    /// Nil until loaded.
+    @State private var albums: [Album]?
     @State private var index: [IndexSection: AlbumID]?
 
     var body: some View {
-        CoverCollection(layout: layout, data: albums, index: index, descending: order.isDescending) {
+        CoverCollection(layout: layout, data: albums ?? [], index: index, descending: order.isDescending) {
             PlaylistTile(summary: PlaylistSummary($0), layout: layout)
         } header: {
-            header()
+            header(albums?.isEmpty != true)
         } footer: {
-            EmptyView()
+            if albums?.isEmpty == true {
+                ContentUnavailableView(
+                    "No albums yet", systemImage: "square.stack",
+                    description: Text("Add a server or copy album folders into Salem (see Sources).")
+                )
+                .padding(.top, 60)
+            }
         }
         .refreshable { await app.refresh() }
         // By plays, again at each track change: a play is counted by then.
@@ -457,7 +469,7 @@ struct ArtistView: View {
     @AppStorage("layout.albums") private var layout = Layout.grid
 
     var body: some View {
-        AlbumShelf(layout: layout, artist: artist) {
+        AlbumShelf(layout: layout, artist: artist) { _ in
             HStack {
                 Spacer()
                 LayoutPicker(layout: $layout)
@@ -472,7 +484,8 @@ struct ArtistView: View {
 struct FolderShelf<Header: View>: View {
     let layout: Layout
     let order: FolderOrder
-    @ViewBuilder let header: () -> Header
+    /// Given whether there's anything to show (true until loaded).
+    @ViewBuilder let header: (Bool) -> Header
     @Environment(AppDelegate.self) private var app
     /// The folders shown, sorted by name; nil until loaded.
     @State private var folders: [NamedFolder]?
@@ -487,7 +500,7 @@ struct FolderShelf<Header: View>: View {
         CoverCollection(layout: layout, data: sorted, index: index, descending: order == .nameDescending) { folder in
             FolderTile(folder: folder.id, layout: layout)
         } header: {
-            header()
+            header(folders?.isEmpty != true || !looseTracks.isEmpty)
         } footer: {
             if let top, !looseTracks.isEmpty {
                 LazyVStack(alignment: .leading, spacing: 14) { TrackList(folder: top, entries: looseTracks) }

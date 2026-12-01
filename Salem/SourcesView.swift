@@ -11,6 +11,7 @@ struct SourcesView: View {
     @State private var sources: [SourceSummary] = []
     @State private var loaded = false
     @State private var adding = false
+    @State private var removing: Source?
 
     var body: some View {
         List {
@@ -24,6 +25,11 @@ struct SourcesView: View {
                         } label: {
                             SourceCard(summary: summary)
                         }
+                        .swipeActions {
+                            if summary.source.kind == .webdav {
+                                Button("Remove", systemImage: "trash") { removing = summary.source }.tint(.red)
+                            }
+                        }
                     }
                 }
                 if !sources.contains(where: { $0.source.kind == .webdav }) { AddServerSection(adding: $adding) }
@@ -36,6 +42,7 @@ struct SourcesView: View {
         .sheet(isPresented: $adding) {
             ServerForm(editing: nil) { adding = false }
         }
+        .confirmRemoving($removing) { await load() }
         .refreshable { await app.refresh() }
         .task(id: app.libraryRevision) { await load() }
         .onChange(of: app.sync?.outcomes) { Task { await load() } }
@@ -251,7 +258,7 @@ private struct SourceDetail: View {
     @State private var skipped: [LibraryScanner.Failure] = []
     @State private var editing = false
     @State private var choosing = false
-    @State private var removing = false
+    @State private var removing: Source?
 
     var body: some View {
         List {
@@ -309,7 +316,7 @@ private struct SourceDetail: View {
                         Button("Edit Server…") { editing = true }
                     }
                     Section {
-                        Button("Remove Server", role: .destructive) { removing = true }
+                        Button("Remove Server", role: .destructive) { removing = source }
                     }
                 } else {
                     CopyFilesSection()
@@ -324,17 +331,7 @@ private struct SourceDetail: View {
         .sheet(isPresented: $choosing) {
             if let source = summary?.source { FolderChooser(source: source) { choosing = false } }
         }
-        .confirmationDialog("Remove \(summary?.source.name ?? "")?", isPresented: $removing) {
-            Button("Remove Server", role: .destructive) {
-                guard let source = summary?.source else { return }
-                Task {
-                    await app.remove(source)
-                    dismiss()
-                }
-            }
-        } message: {
-            Text("Its music is deleted from this iPhone.")
-        }
+        .confirmRemoving($removing) { dismiss() }
         .task(id: app.libraryRevision) { await load() }
         .onChange(of: app.sync?.outcomes) { Task { await load() } }
         .onChange(of: app.sync?.states[id] == nil) { Task { await load() } }
@@ -355,6 +352,40 @@ private struct SourceDetail: View {
             failures += report.failures.filter { !known.contains($0.path) }
         }
         skipped = failures.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
+    }
+}
+
+extension View {
+    /// Asks before removing a server and its music; `then` runs once it's gone.
+    fileprivate func confirmRemoving(_ source: Binding<Source?>, then: @escaping () async -> Void) -> some View {
+        modifier(ConfirmRemoving(source: source, then: then))
+    }
+}
+
+private struct ConfirmRemoving: ViewModifier {
+    @Binding var source: Source?
+    let then: () async -> Void
+    @Environment(AppDelegate.self) private var app
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog(
+            "Remove \(source?.name ?? "")?",
+            isPresented: Binding {
+                source != nil
+            } set: {
+                if !$0 { source = nil }
+            },
+            presenting: source
+        ) { source in
+            Button("Remove Server", role: .destructive) {
+                Task {
+                    await app.remove(source)
+                    await then()
+                }
+            }
+        } message: { _ in
+            Text("Its music is deleted from this iPhone.")
+        }
     }
 }
 
