@@ -230,6 +230,7 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
                         .padding(.trailing, 2)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
                     }
+                    .padding(.top, headerHeight)  // below the pinned header, clear of its controls
                 }
             }
     }
