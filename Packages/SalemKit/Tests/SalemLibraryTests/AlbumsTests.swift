@@ -1,5 +1,6 @@
 import Foundation
 import GRDB
+import SalemCore
 import Testing
 
 @testable import SalemLibrary
@@ -46,6 +47,37 @@ struct AlbumsTests {
         // Titles that differ only in case ("ÉXITOS", "Éxitos") aren't a tie: case decides before the artist does.
         #expect(try await order(.title).map { $0.split(separator: "/").last } == ["éxitos", "éxitos", "mix"])
         #expect(try await order(.titleDescending).first == "various/mix")
+    }
+
+    /// Plan D19: a folder hidden from albums (a playlist kept as a folder) makes no album or artist of its songs. A
+    /// song also stored under its album's folder stays in that album; the songs are still found by search.
+    @Test func aFolderHiddenFromAlbumsFormsNone() async throws {
+        let source = try await library.add(Source(kind: .documents, name: "Documents"))
+        let copies = [
+            ("Albums/Bob/1.m4a", "b1"), ("Playlists/Mix/b1.m4a", "b1"), ("Playlists/Mix/b2.m4a", "b2"),
+            ("Playlists/Mix/v1.m4a", "v1"), ("Playlists/Mix/v2.m4a", "v2"), ("Playlistsy/c1.m4a", "c1"),
+        ]
+        try await library.writer.write { db in
+            for (path, blob) in copies {
+                try SyncEntry(sourceID: source, path: path, size: 1, modified: .now, blobID: blob).insert(db)
+            }
+        }
+        let playlists = Folder(sourceID: source, path: "Playlists")
+        try await library.setHiddenFromAlbums(playlists, true)
+        #expect(try await library.foldersHiddenFromAlbums() == [playlists])
+
+        let albums = try await library.albums()
+        #expect(albums.map { $0.artist?.lowercased() } == ["bob", "cat"] && albums.map(\.trackCount) == [3, 1])
+        #expect(try await library.tracks(of: albums[0].id).map(\.blobID) == ["b1", "b3", "bx"])
+        let found = try await library.search("various")
+        #expect(found.artists.isEmpty && found.albums.isEmpty && found.tracks.count == 2)
+
+        // The whole source: only the songs with no copy in it (made up here) are left.
+        try await library.setHiddenFromAlbums(Folder(sourceID: source, path: ""), true)
+        #expect(try await library.albums().map(\.trackCount) == [2])
+        try await library.setHiddenFromAlbums(Folder(sourceID: source, path: ""), false)
+        #expect(try await library.foldersHiddenFromAlbums().isEmpty)
+        #expect(try await library.albums().count == 3)
     }
 
     @Test func anAlbumPlaysInDiscAndTrackOrder() async throws {

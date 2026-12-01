@@ -307,6 +307,21 @@ struct PlaylistTile: View {
             .contextMenu {
                 Button("Play", systemImage: "play.fill") { Task { await app.play(summary.source) } }
                 Button("Shuffle", systemImage: "shuffle") { Task { await app.shuffle(summary.source) } }
+                if case .folder(let sourceID, let path) = summary.source {
+                    let folder = Folder(sourceID: sourceID, path: path)
+                    let hidden = app.isHiddenFromAlbums(folder)
+                    Divider()
+                    Toggle(
+                        "Hide From Albums", systemImage: "square.stack",
+                        isOn: Binding {
+                            hidden
+                        } set: { on in
+                            Task { await app.setHiddenFromAlbums(folder, on) }
+                        }
+                    )
+                    // Hidden with the folder it's in: shown again from there.
+                    .disabled(hidden && !app.hiddenFromAlbums.contains(folder))
+                }
             }
             // VoiceOver focuses the link, not the play button inside it.
             .accessibilityAction(named: "Play") { Task { await app.play(summary.source) } }

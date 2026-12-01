@@ -39,7 +39,7 @@ extension LibraryDatabase {
                     SELECT substr(albumKey, 1, instr(albumKey, char(31)) - 1) AS id,
                       coalesce(min(albumArtist), min(artist)) AS name, count(DISTINCT albumKey) AS albumCount,
                       min(artworkID) AS artworkID
-                    FROM track WHERE albumKey IS NOT NULL AND rowid IN (
+                    FROM track WHERE albumKey IS NOT NULL AND \(Track.formsAlbum) AND rowid IN (
                       SELECT rowid FROM trackFTS WHERE trackFTS MATCH '{albumArtist artist} : (' || ? || ')')
                     GROUP BY id
                     """, arguments: [pattern]
@@ -87,7 +87,7 @@ extension LibraryDatabase {
                 sql: """
                     SELECT ? AS id, coalesce(min(albumArtist), min(artist)) AS name,
                       count(DISTINCT albumKey) AS albumCount, min(artworkID) AS artworkID
-                    FROM track WHERE albumKey >= ? AND albumKey < ? HAVING count(*) > 0
+                    FROM track WHERE albumKey >= ? AND albumKey < ? AND \(Track.formsAlbum) HAVING count(*) > 0
                     """, arguments: [artist, artist + "\u{1F}", artist + "\u{20}"])
         }
     }

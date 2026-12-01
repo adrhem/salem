@@ -31,9 +31,10 @@ public struct LibraryDatabase: Sendable {
 
     static var migrator: DatabaseMigrator {
         var migrator = DatabaseMigrator()
+        // A schema change is a new migration at the end: one already applied is never edited, so a library (and
+        // what it downloaded) survives an update. In debug builds, an edited one wipes the database instead of
+        // failing, which is the only way back from a mistake there.
         #if DEBUG
-            // ponytail: until the first release, "v1" is edited in place and a changed schema wipes the database
-            // (it is rebuilt by scanning). From the first release on, delete this line and only append migrations.
             migrator.eraseDatabaseOnSchemaChange = true
         #endif
         migrator.registerMigration("v1") { db in
@@ -114,6 +115,14 @@ public struct LibraryDatabase: Sendable {
                 t.primaryKey("blobID", .text).references("blob", onDelete: .cascade)
                 t.column("count", .integer).notNull()
                 t.column("lastPlayedAt", .double).notNull()
+            }
+        }
+        // Plan D19: folders whose tracks don't form albums (playlists kept as folders), and their subfolders.
+        migrator.registerMigration("v2") { db in
+            try db.create(table: "hiddenFromAlbums") { t in
+                t.column("sourceID", .integer).notNull().references("source", onDelete: .cascade)
+                t.column("path", .text).notNull()
+                t.primaryKey(["sourceID", "path"])
             }
         }
         return migrator

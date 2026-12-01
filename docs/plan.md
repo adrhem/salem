@@ -243,6 +243,12 @@ Rules are edited in a per-playlist settings screen (Phase 3). New playlists star
 - An album's or a folder's plays are the sum of its tracks', wherever they were played from (an album's tracks played from a folder count for the album). "Most Played" sorts the Albums and Folders shelves by it; Playlists stay latest played first.
 - Limits accepted: a retagged file is a new blob and starts at zero; the halfway mark is a position, so a seek past half counts, and a track resumed past half after a relaunch counts again.
 
+### D19. Folders hidden from albums ✅
+
+- Playlists kept as folders (`Playlists/City Pop/…`) would make an album of each song in them, filling Albums and artists with one-track albums. Any folder can be hidden from albums by hand, from its menu in Folders ("Hide From Albums"); its subfolders go with it, and a whole source can be hidden from its top folder.
+- A track forms no album when every copy of it (D8: one blob, several paths) is under a hidden folder. A song also stored under its album's folder stays in that album. Hidden tracks still play in their folders and are found by search; only albums and artists leave them out.
+- Marked by hand, not by a folder name convention: no name to learn, and any layout works. Stored in the `hiddenFromAlbums` table (source, path), checked by every album and artist query.
+
 ## 3. Phases
 
 Ordered by dependency. Every step ends with something verifiable and a proposed commit message.
@@ -297,7 +303,7 @@ Ordered by dependency. Every step ends with something verifiable and a proposed 
 - [x] `SalemSourceWebDAV`: `PROPFIND` listing, background `URLSession` downloads.
 - [x] UI: add a server, browse it, pick folders, see progress and errors.
 - [x] Docs: a minimal WebDAV server example (Docker + TLS): [webdav-server.md](webdav-server.md).
-- [ ] Playlist folders: a folder marked as playlists (and its subfolders) doesn't form albums; a track also stored under an album folder stays in its album (D19, to be written when it lands).
+- [x] Playlist folders: a folder hidden from albums (and its subfolders) doesn't form albums; a track also stored under an album folder stays in its album (D19).
 - **Verify:** against a real server: initial sync; add, change and delete a file on the server, then re-sync; sync two overlapping folders and check that shared files are stored once and survive deleting one of the folders; cut the network mid-sync; lock the phone during a long sync.
 
 **→ MVP complete.**

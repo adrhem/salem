@@ -19,6 +19,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     private(set) var libraryRevision = 0
     /// Goes up after a playlist's rules change, so its screen updates Play / Resume.
     private(set) var rulesRevision = 0
+    /// The folders hidden from albums (plan D19), loaded at launch.
+    private(set) var hiddenFromAlbums: Set<Folder> = []
     /// Nil only if the library couldn't be opened at launch (logged).
     @ObservationIgnored private(set) var scanner: LibraryScanner?
     /// Nil like `scanner`. Restored at launch, paused where it was left (plan D10). Observable itself.
@@ -77,6 +79,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             systemControls = SystemControls(controller: player, database: database, artwork: artwork)
             player.restore()
             self.player = player
+            Task { hiddenFromAlbums = (try? await database.foldersHiddenFromAlbums()) ?? [] }
             if !isSynthetic { startSync(scanner, in: library) }
         } catch {
             log.fault("Couldn't open the library: \(error)")
@@ -187,6 +190,23 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             let (available, expensive) = (path.status == .satisfied, path.isExpensive)
             Task { @MainActor in sync.networkChanged(available: available, expensive: expensive) }
         }
+    }
+
+    /// Whether `folder` is hidden from albums, on its own or with a folder it's in.
+    func isHiddenFromAlbums(_ folder: Folder) -> Bool {
+        FolderChoice(hiddenFromAlbums.filter { $0.sourceID == folder.sourceID }.map(\.path)).covers(folder.path)
+    }
+
+    /// Hides a folder from albums, or shows it again: albums reload, and an album playing follows.
+    func setHiddenFromAlbums(_ folder: Folder, _ hidden: Bool) async {
+        guard let database = scanner?.database else { return }
+        do {
+            try await database.setHiddenFromAlbums(folder, hidden)
+            hiddenFromAlbums = try await database.foldersHiddenFromAlbums()
+        } catch {
+            log.error("Hide from albums: \(error)")
+        }
+        await libraryChanged()
     }
 
     /// Views reload, and the queue playing follows its folder or album.

@@ -86,6 +86,7 @@ Adding a module: create `Sources/<Name>/` and `Tests/<Name>Tests/` with at least
 - No mocking frameworks. To fake a dependency, implement its protocol in the test target.
 - Dependencies go through SPM only. They must be MIT/BSD/Apache-compatible, or LGPL with an approved compliance plan (see docs/plan.md, D7). Pin versions with `exact:` in `Package.swift`, because the generated `.xcodeproj` (which holds the app's `Package.resolved`) is not committed. List each dependency in the Decision log and in `THIRD_PARTY_NOTICES.md`.
 - Never commit music. Test fixtures are tiny generated files under `Tests/**/Fixtures/`.
+- **Schema changes are new migrations**, appended to `LibraryDatabase.migrator`; a migration already applied is never edited, so a library and its downloads survive an update. Debug builds wipe a database whose applied migrations changed (`eraseDatabaseOnSchemaChange`), a safety net for mistakes only.
 - `ponytail:` comments mark deliberate simplifications with a known ceiling and an upgrade path.
 
 ## UI copy & Settings guidelines
@@ -122,3 +123,4 @@ Adding a module: create `Sources/<Name>/` and `Tests/<Name>Tests/` with at least
 | D16 | Covers stored as JPEG, downsampled (max 1,500 px) plus a 600 px thumbnail; only JPEG, PNG or HEIC in; the original is not kept | Approved | Bounded disk and decode cost; the original stays in Documents or on the server (plan D16). |
 | D17 | Play counts per track: one per listen (its end, or half of it played); albums and folders sum their tracks' | Approved | "Most Played" without a listening history; a retagged file starts over (plan D17). |
 | D18 | The `RemoteSource` contract lives in `SalemCore`; backends depend only on it, and `SalemSync` (planner, runner) on `SalemLibrary` | Approved | Each new backend sees only the contract: it can't reach the database and builds without GRDB. The runner needs the database and the blob store. |
+| D19 | Folders are hidden from albums by hand ("Hide From Albums" in Folders); a track forms no album when every copy of it is under a hidden folder | Approved | Playlists kept as folders don't fill Albums with one-track albums; no folder name to learn (plan D19). |
