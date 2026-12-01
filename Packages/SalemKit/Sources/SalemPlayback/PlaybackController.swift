@@ -239,8 +239,10 @@ public final class PlaybackController {
         engine.refreshUpcoming()
     }
 
-    // ponytail: the whole queue is encoded and written on the main thread at each track change: 6 ms for 20,000
-    // tracks (`make bench`, release, on a Mac). If it ever shows as a hitch on a phone, write it off the main thread.
+    // ponytail: the whole queue is encoded and written on the main thread at each track change. For 20,000 tracks:
+    // 6 ms on a Mac (`make bench`) and 7.8 ms median, 15 ms worst, on an iPhone 16 Pro Max (release build), so at
+    // most a frame or two, at a moment the UI is usually idle. Writing it off the main thread (GRDB `asyncWrite`) would
+    // let a read right after it, on another `DatabasePool` connection, see the previous queue.
     private func persist(_ queue: QueueState, of playlistID: Int64) {
         attempt { try database.save(queue, of: playlistID, at: .now) }
     }

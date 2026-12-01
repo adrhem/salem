@@ -63,9 +63,12 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
                 }
             }
             scanner = LibraryScanner(database: database, blobs: blobs, artwork: artwork)
+            // Made-up tracks have no file: playing them would fail and skip through the whole queue, saving it and
+            // counting a play at every skip. With no URL, Play does nothing.
+            let synthetic = isSynthetic
             let player = PlaybackController(
                 engine: AVQueuePlayerEngine(), database: database,
-                trackURL: { try? database.blob($0).map(blobs.url(for:)) })
+                trackURL: { synthetic ? nil : try? database.blob($0).map(blobs.url(for:)) })
             player.defaultRules = { .appDefaults }
             systemControls = SystemControls(controller: player, database: database, artwork: artwork)
             player.restore()
