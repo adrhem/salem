@@ -6,13 +6,22 @@ import SwiftUI
 /// The current track, large: cover, title, position, and the few controls that matter.
 struct NowPlayingView: View {
     @Environment(AppDelegate.self) private var app
+    @State private var showsCover = false
 
     var body: some View {
         if let player = app.player, let id = player.queue?.current, let track = app.track(id) {
             VStack(spacing: 28) {
-                Cover(url: app.coverURL(of: track))
-                    .clipShape(.rect(cornerRadius: 12))
-                    .shadow(radius: 16, y: 8)
+                Button {
+                    showsCover = true
+                } label: {
+                    Cover(url: app.coverURL(of: track))
+                        .clipShape(.rect(cornerRadius: 12))
+                        .shadow(radius: 16, y: 8)
+                }
+                .buttonStyle(.plain)
+                .disabled(track.artworkID == nil)
+                .accessibilityLabel("Show Cover")
+                .coverViewer(app.coverURL(of: track), isPresented: $showsCover)
                 VStack(spacing: 4) {
                     Text(track.title ?? "Untitled").font(.title2.bold())
                     Text([track.artist, track.album].compactMap(\.self).joined(separator: " · "))
@@ -39,6 +48,8 @@ struct NowPlayingView: View {
                         .foregroundStyle(player.rules.shuffle ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
                         .accessibilityValue(player.rules.shuffle ? "On" : "Off")
                     Spacer()
+                    if let format = track.format { FormatBadge(format: format) }
+                    Spacer()
                     RepeatButton(player: player)
                 }
                 .font(.subheadline)
@@ -46,6 +57,67 @@ struct NowPlayingView: View {
             .padding(24)
         } else {
             ContentUnavailableView("Nothing playing", systemImage: "music.note")
+        }
+    }
+}
+
+/// The playing track's codec in the accent color ("FLAC"), with a box when it's stored remuxed into MP4 (plan D2).
+/// A tap shows the details: sample rate, bit depth, channels, bitrate, how it's stored.
+struct FormatBadge: View {
+    let format: AudioFormat
+    @AppStorage(Accent.key) private var accent = Accent.red
+    @State private var showsDetails = false
+
+    var body: some View {
+        Button {
+            showsDetails = true
+        } label: {
+            HStack(spacing: 4) {
+                Text(format.codec)
+                if format.remuxed {
+                    Image(systemName: "shippingbox.fill").accessibilityLabel("Remuxed into MP4")
+                }
+            }
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(accent.color)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .background(accent.color.opacity(0.15), in: .capsule)
+            .contentShape(.capsule)
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Shows the format's details")
+        .popover(isPresented: $showsDetails) {
+            FormatDetails(format: format).presentationCompactAdaptation(.popover)
+        }
+    }
+}
+
+/// The format of the playing track, one line per property.
+struct FormatDetails: View {
+    let format: AudioFormat
+
+    var body: some View {
+        Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
+            row("Codec", "\(format.codec), \(format.isLossless ? "lossless" : "lossy")")
+            row(
+                "Sample rate",
+                "\((Double(format.sampleRate) / 1000).formatted(.number.precision(.fractionLength(0...1)))) kHz")
+            if let bitDepth = format.bitDepth { row("Bit depth", "\(bitDepth)-bit") }
+            if let channels = format.channels {
+                row("Channels", channels == 1 ? "Mono" : channels == 2 ? "Stereo" : "\(channels)")
+            }
+            if let bitrate = format.bitrate { row("Bitrate", "\((bitrate / 1000).formatted()) kbps") }
+            row("Stored as", format.remuxed ? "Remuxed into MP4, sample-exact" : "The original file")
+        }
+        .font(.footnote)
+        .padding()
+    }
+
+    private func row(_ name: String, _ value: String) -> some View {
+        GridRow {
+            Text(name).foregroundStyle(.secondary)
+            Text(value)
         }
     }
 }
@@ -118,7 +190,8 @@ struct ProgressBar: View {
     }
 }
 
-/// The current track in the tab bar's accessory (the system draws its glass); a tap opens Now Playing.
+/// The current track in the tab bar's accessory (the system draws its glass and sets its height: the cover and text
+/// are as large as fits); a tap opens Now Playing.
 struct MiniPlayer: View {
     let player: PlaybackController
     let open: () -> Void
@@ -126,14 +199,14 @@ struct MiniPlayer: View {
 
     var body: some View {
         let track = player.queue?.current.flatMap(app.track)
-        HStack(spacing: 10) {
-            Cover(url: track.flatMap { app.coverURL(of: $0, thumbnail: true) }, thumbnail: 32)
-                .frame(width: 32, height: 32)
-                .clipShape(.rect(cornerRadius: 6))
-            VStack(alignment: .leading, spacing: 0) {
-                Text(track?.title ?? "Untitled").font(.subheadline.weight(.medium))
+        HStack(spacing: 12) {
+            Cover(url: track.flatMap { app.coverURL(of: $0, thumbnail: true) }, thumbnail: 38)
+                .frame(width: 38, height: 38)
+                .clipShape(.rect(cornerRadius: 8))
+            VStack(alignment: .leading, spacing: 1) {
+                Text(track?.title ?? "Untitled").font(.body.weight(.semibold))
                 if let artist = track?.artist {
-                    Text(artist).font(.caption).foregroundStyle(.secondary)
+                    Text(artist).font(.subheadline).foregroundStyle(.secondary)
                 }
             }
             .lineLimit(1)
@@ -141,11 +214,11 @@ struct MiniPlayer: View {
             Button(player.isPlaying ? "Pause" : "Play", systemImage: player.isPlaying ? "pause.fill" : "play.fill") {
                 player.togglePlayPause()
             }
-            .font(.title3)
+            .font(.title2)
             .labelStyle(.iconOnly)
             .tint(.primary)
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 14)
         .contentShape(.rect)
         .onTapGesture(perform: open)
         .accessibilityAddTraits(.isButton)

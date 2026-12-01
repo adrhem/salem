@@ -29,6 +29,7 @@ struct FolderView: View {
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarVisibility(.hidden, for: .tabBar)  // a playlist gets the whole screen; the mini player stays
         .toolbar { RulesButton(source: .folder(path: path), title: title) }
         .refreshable { await app.refresh() }
         .task(id: [app.libraryRevision, app.rulesRevision]) {
@@ -47,6 +48,8 @@ struct AlbumView: View {
     let id: AlbumID
     @Environment(AppDelegate.self) private var app
     @State private var album: Album?
+    @State private var artist: Artist?
+    @State private var showsArtist = false
     @State private var tracks: [Track] = []
 
     var body: some View {
@@ -54,8 +57,9 @@ struct AlbumView: View {
             if let album {
                 Section {
                     PlaylistHeader(
-                        source: .album(id: id), title: album.title, subtitle: album.artist, details: details(album),
-                        artworkID: album.artworkID, canPlay: !tracks.isEmpty)
+                        source: .album(id: id), title: album.title, subtitle: album.artist,
+                        showArtist: artist.map { _ in { showsArtist = true } },
+                        details: details(album), artworkID: album.artworkID, canPlay: !tracks.isEmpty)
                 }
             }
             Section {
@@ -72,14 +76,18 @@ struct AlbumView: View {
                 }
             }
         }
+        // On the List, not in its row: a destination inside a lazy container can be lost.
+        .navigationDestination(isPresented: $showsArtist) { artist.map(ArtistView.init) }
         .navigationTitle(album?.title ?? "")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarVisibility(.hidden, for: .tabBar)  // a playlist gets the whole screen; the mini player stays
         .toolbar { RulesButton(source: .album(id: id), title: album?.title ?? "") }
         .task(id: app.libraryRevision) {
             let found = try? await app.scanner?.database.album(id)
+            let foundArtist = try? await app.scanner?.database.artist(of: id)
             let loaded = (try? await app.scanner?.database.tracks(of: id)) ?? []
             guard !Task.isCancelled else { return }
-            (album, tracks) = (found, loaded)
+            (album, artist, tracks) = (found, foundArtist, loaded)
         }
     }
 
@@ -98,22 +106,42 @@ struct PlaylistHeader: View {
     let source: PlaylistSource
     let title: String
     let subtitle: String?
+    /// What tapping the subtitle does: an album's artist opens their albums. Nil leaves it plain text.
+    var showArtist: (() -> Void)?
     let details: String
     let artworkID: String?
     var placeholder = "music.note"
     let canPlay: Bool
     @Environment(AppDelegate.self) private var app
     @State private var resumes = false
+    @State private var showsCover = false
 
     var body: some View {
         VStack(spacing: 6) {
-            Cover(url: app.coverURL(artworkID), placeholder: placeholder)
-                .frame(maxWidth: 240)
-                .clipShape(.rect(cornerRadius: 12))
-                .shadow(color: .black.opacity(0.2), radius: 12, y: 6)
-                .padding(.bottom, 10)
+            // Borderless: in a List row, only the cover itself takes the tap.
+            Button {
+                showsCover = true
+            } label: {
+                Cover(url: app.coverURL(artworkID), placeholder: placeholder)
+                    .frame(maxWidth: 240)
+                    .clipShape(.rect(cornerRadius: 12))
+                    .shadow(color: .black.opacity(0.2), radius: 12, y: 6)
+            }
+            .buttonStyle(.borderless)
+            .disabled(artworkID == nil)
+            .accessibilityLabel("Show Cover")
+            .coverViewer(app.coverURL(artworkID), isPresented: $showsCover)
+            .padding(.bottom, 10)
             Text(title).font(.title2.bold())
-            if let subtitle { Text(subtitle).font(.title3).foregroundStyle(.tint) }
+            if let subtitle, let showArtist {
+                // A button, not a link: a NavigationLink in a List row turns the whole row into the link.
+                Button(subtitle, action: showArtist)
+                    .font(.title3)
+                    .buttonStyle(.borderless)
+                    .accessibilityHint("Shows their albums")
+            } else if let subtitle {
+                Text(subtitle).font(.title3).foregroundStyle(.tint)
+            }
             Text(details).font(.footnote).foregroundStyle(.secondary)
             if canPlay {
                 HStack(spacing: 12) {

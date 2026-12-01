@@ -60,6 +60,7 @@ public struct LibraryDatabase: Sendable {
                 t.column("duration", .double).notNull()
                 t.column("tags", .jsonText).notNull()
                 t.column("artworkID", .text)
+                t.column("format", .jsonText)
             }
             try db.create(table: "syncEntry") { t in
                 t.column("sourceID", .integer).notNull().references("source", onDelete: .cascade)
@@ -102,6 +103,12 @@ public struct LibraryDatabase: Sendable {
                 t.primaryKey("playlistID", .integer).references("playlist", onDelete: .cascade)
                 t.column("queue", .jsonText).notNull()
                 t.column("playedAt", .double).notNull().indexed()
+            }
+            // Plays per track (a blob): what "Most Played" sorts by. Gone with the blob, so a retagged file starts over.
+            try db.create(table: "trackPlay") { t in
+                t.primaryKey("blobID", .text).references("blob", onDelete: .cascade)
+                t.column("count", .integer).notNull()
+                t.column("lastPlayedAt", .double).notNull()
             }
         }
         return migrator
@@ -167,6 +174,8 @@ public struct Track: Codable, Equatable, Sendable, FetchableRecord, PersistableR
     public var tags: [String: [String]]
     /// The cover's id in the `ArtworkStore`; many tracks share one.
     public var artworkID: String?
+    /// Codec, sample rate and bit depth as read at import; nil when the file didn't say.
+    public var format: AudioFormat?
 
     public init(
         blobID: String,
@@ -179,7 +188,8 @@ public struct Track: Codable, Equatable, Sendable, FetchableRecord, PersistableR
         year: Int? = nil,
         duration: Double,
         tags: [String: [String]] = [:],
-        artworkID: String? = nil
+        artworkID: String? = nil,
+        format: AudioFormat? = nil
     ) {
         self.blobID = blobID
         self.title = title
@@ -192,6 +202,7 @@ public struct Track: Codable, Equatable, Sendable, FetchableRecord, PersistableR
         self.duration = duration
         self.tags = tags
         self.artworkID = artworkID
+        self.format = format
         updateAlbumKey()  // property observers don't run inside init
     }
 

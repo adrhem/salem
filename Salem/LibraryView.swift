@@ -28,6 +28,89 @@ enum Layout: String {
     case grid
 }
 
+/// List or grid, both in sight with the current one selected.
+struct LayoutPicker: View {
+    @Binding var layout: Layout
+
+    var body: some View {
+        Picker("Layout", selection: $layout.animation()) {
+            Label("List", systemImage: "list.bullet").tag(Layout.list)
+            Label("Grid", systemImage: "square.grid.2x2").tag(Layout.grid)
+        }
+        .pickerStyle(.segmented)
+        .labelStyle(.iconOnly)
+        .controlSize(.small)
+        .fixedSize()
+    }
+}
+
+/// How the folders shelf is sorted.
+enum FolderOrder: String, CaseIterable {
+    case name, nameDescending
+    /// The plays of the tracks under each, the most first; then by name.
+    case plays
+}
+
+/// A sort order a menu can offer.
+protocol SortOrder: Hashable, CaseIterable where AllCases: RandomAccessCollection {
+    var label: String { get }
+}
+
+extension AlbumOrder: SortOrder {
+    var label: String {
+        switch self {
+        case .artist: "Artist A–Z"
+        case .artistDescending: "Artist Z–A"
+        case .title: "Album A–Z"
+        case .titleDescending: "Album Z–A"
+        case .plays: "Most Played"
+        }
+    }
+}
+
+extension AlbumOrder {
+    var isDescending: Bool { self == .artistDescending || self == .titleDescending }
+
+    /// Where the letter index jumps to in `albums`, sorted in this order; nil by plays or with few albums.
+    func index(of albums: [Album]) -> [IndexSection: AlbumID]? {
+        guard albums.count >= LetterIndex.minimumItems else { return nil }
+        return switch self {
+        case .artist, .artistDescending: IndexSection.firsts(of: albums) { $0.artist ?? "" }
+        case .title, .titleDescending: IndexSection.firsts(of: albums, name: \.title)
+        case .plays: nil
+        }
+    }
+}
+
+extension FolderOrder: SortOrder {
+    var label: String {
+        switch self {
+        case .name: "Name A–Z"
+        case .nameDescending: "Name Z–A"
+        case .plays: "Most Played"
+        }
+    }
+}
+
+/// The orders a shelf offers, the current one checked.
+struct SortMenu<Order: SortOrder>: View {
+    @Binding var order: Order
+
+    var body: some View {
+        Menu {
+            Picker("Sort By", selection: $order.animation()) {
+                ForEach(Order.allCases, id: \.self) { Text($0.label) }
+            }
+        } label: {
+            Label(order.label, systemImage: "arrow.up.arrow.down").font(.footnote.weight(.medium))
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .accessibilityLabel("Sort")
+        .accessibilityValue(order.label)
+    }
+}
+
 /// The library's three shelves.
 enum Shelf: String, CaseIterable {
     case playlists = "Playlists"
@@ -41,6 +124,8 @@ struct LibraryHome: View {
     @AppStorage("layout.playlists") private var playlistsLayout = Layout.grid
     @AppStorage("layout.albums") private var albumsLayout = Layout.grid
     @AppStorage("layout.folders") private var foldersLayout = Layout.list
+    @AppStorage("order.albums") private var albumOrder = AlbumOrder.artist
+    @AppStorage("order.folders") private var folderOrder = FolderOrder.name
     @State private var query = ""
 
     var body: some View {
@@ -52,9 +137,9 @@ struct LibraryHome: View {
                 // stays at the top while scrolling. A bar outside the scroll view changed the safe area whenever the
                 // large title collapsed, which moved the content, which expanded the title: on a slow pull it shook.
                 switch shelf {
-                case .playlists: RecentlyPlayedShelf(layout: playlistsLayout) { picker }
-                case .albums: AlbumShelf(layout: albumsLayout) { picker }
-                case .folders: FolderShelf(layout: foldersLayout) { picker }
+                case .playlists: RecentlyPlayedShelf(layout: playlistsLayout) { header }
+                case .albums: AlbumShelf(layout: albumsLayout, order: albumOrder) { header }
+                case .folders: FolderShelf(layout: foldersLayout, order: folderOrder) { header }
                 }
             }
         }
@@ -62,24 +147,25 @@ struct LibraryHome: View {
         .searchable(
             text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Titles, artists, albums"
         )
-        .toolbar {
-            if query.isEmpty {
-                let layout = layout
-                Button(
-                    layout.wrappedValue == .grid ? "Show as List" : "Show as Grid",
-                    systemImage: layout.wrappedValue == .grid ? "list.bullet" : "square.grid.2x2"
-                ) {
-                    withAnimation { layout.wrappedValue = layout.wrappedValue == .grid ? .list : .grid }
-                }
-            }
-        }
     }
 
-    private var picker: some View {
-        Picker("Show", selection: $shelf) {
-            ForEach(Shelf.allCases, id: \.self) { Text($0.rawValue) }
+    /// The shelf picker, and under it the shelf's sort order (Playlists have one: latest played first) and layout.
+    private var header: some View {
+        VStack(spacing: 10) {
+            Picker("Show", selection: $shelf) {
+                ForEach(Shelf.allCases, id: \.self) { Text($0.rawValue) }
+            }
+            .pickerStyle(.segmented)
+            HStack {
+                switch shelf {
+                case .playlists: EmptyView()
+                case .albums: SortMenu(order: $albumOrder)
+                case .folders: SortMenu(order: $folderOrder)
+                }
+                Spacer()
+                LayoutPicker(layout: layout)
+            }
         }
-        .pickerStyle(.segmented)
     }
 
     /// The layout of the shelf showing.
@@ -96,15 +182,60 @@ struct LibraryHome: View {
 /// or cell is built when it scrolls near the screen, and its cover is decoded then, off the main thread, and dropped
 /// when it leaves (`Cover`), so scrolling costs the same with 20 albums or 2,000 (plan D16).
 struct CoverCollection<Data: RandomAccessCollection, Tile: View, Header: View, Footer: View>: View
-where Data.Element: Identifiable {
+where Data.Element: Identifiable, Data.Element.ID: Sendable {
     let layout: Layout
     let data: Data
+    /// The first item of each A–Z section, for a `LetterIndex` on the right; nil for none (sorted by plays, or few).
+    var index: [IndexSection: Data.Element.ID]?
+    /// Whether `data` runs Z to A, and so the index.
+    var descending = false
     @ViewBuilder let tile: (Data.Element) -> Tile
     @ViewBuilder var header: () -> Header
     /// Below the playlists: loose tracks, or what to show when there's nothing.
     @ViewBuilder var footer: () -> Footer
 
+    @State private var position = ScrollPosition()
+    /// The pinned header's height: a jump lands this far down, below it.
+    @State private var headerHeight: CGFloat = 0
+    /// Set by a jump to an item, until the scroll that follows moves it out from under the header.
+    @State private var clearsHeader = false
+
     var body: some View {
+        scrollView
+            .scrollPosition($position)
+            // A jump puts the item at the top, under the pinned header: once there, scroll back by the header's height.
+            // `scrollTo(y:)` counts from the content's top; `contentOffset` from above the bars over it.
+            .onScrollGeometryChange(for: CGFloat.self, of: { $0.contentOffset.y + $0.contentInsets.top }) {
+                _, offset in
+                guard clearsHeader else { return }
+                clearsHeader = false
+                position.scrollTo(y: offset - headerHeight)
+            }
+            // A jump that didn't scroll (its item was already as far as the list goes) leaves no change to wait for:
+            // the user's next drag must not be the one moved.
+            .onScrollPhaseChange { _, phase in
+                if phase == .interacting { clearsHeader = false }
+            }
+            .overlay(alignment: .trailing) {
+                if let index {
+                    GeometryReader { geometry in
+                        LetterIndex(
+                            sections: descending ? IndexSection.all.reversed() : IndexSection.all,
+                            present: Set(index.keys), height: geometry.size.height
+                        ) { section in
+                            guard let id = index[section] else { return }
+                            clearsHeader = true
+                            position.scrollTo(id: id, anchor: .top)
+                        }
+                        .padding(.trailing, 2)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+                    }
+                    .padding(.top, headerHeight)  // below the pinned header, clear of its controls
+                }
+            }
+    }
+
+    private var scrollView: some View {
         ScrollView {
             LazyVStack(spacing: 16, pinnedViews: [.sectionHeaders]) {
                 Section {
@@ -116,6 +247,7 @@ where Data.Element: Identifiable {
                             ForEach(data, content: tile)
                         }
                         .padding(.horizontal)
+                        .padding(.trailing, index == nil ? 0 : 10)  // clear of the index
                     case .list:
                         if !data.isEmpty {
                             LazyVStack(spacing: 0) {
@@ -125,6 +257,7 @@ where Data.Element: Identifiable {
                                 }
                             }
                             .card()
+                            .padding(.trailing, index == nil ? 0 : 10)
                         }
                     }
                     footer()
@@ -133,6 +266,7 @@ where Data.Element: Identifiable {
                         .padding(.horizontal)
                         .padding(.vertical, 8)
                         .background(Color(.systemGroupedBackground))
+                        .onGeometryChange(for: CGFloat.self, of: \.size.height) { headerHeight = $0 }
                 }
             }
             .padding(.bottom)
@@ -166,7 +300,14 @@ struct PlaylistTile: View {
             case .grid: cell
             }
         }
-        if inList { link } else { link.buttonStyle(.plain) }
+        Group { if inList { link } else { link.buttonStyle(.plain) } }
+            .contextMenu {
+                Button("Play", systemImage: "play.fill") { Task { await app.play(summary.source) } }
+                Button("Shuffle", systemImage: "shuffle") { Task { await app.shuffle(summary.source) } }
+            }
+            // VoiceOver focuses the link, not the play button inside it.
+            .accessibilityAction(named: "Play") { Task { await app.play(summary.source) } }
+            .accessibilityAction(named: "Shuffle") { Task { await app.shuffle(summary.source) } }
     }
 
     private var isPlaying: Bool { app.player?.playlist?.source == summary.source }
@@ -184,7 +325,7 @@ struct PlaylistTile: View {
             }
             .lineLimit(1)
             Spacer()
-            if isPlaying { PlayingIndicator() }
+            PlayOrPlaying(isPlaying: isPlaying, title: summary.title) { await app.play(summary.source) }
             if !inList { Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary) }
         }
         .contentShape(.rect)
@@ -195,9 +336,9 @@ struct PlaylistTile: View {
             Cover(url: app.coverURL(summary.artworkID, thumbnail: true), thumbnail: 200, placeholder: placeholder)
                 .clipShape(.rect(cornerRadius: 10))
                 .overlay(alignment: .bottomTrailing) {
-                    if isPlaying {
-                        PlayingIndicator().padding(6).background(.regularMaterial, in: .circle).padding(6)
-                    }
+                    PlayOrPlaying(isPlaying: isPlaying, title: summary.title) { await app.play(summary.source) }
+                        .background(.regularMaterial, in: .circle)
+                        .padding(4)
                 }
                 .padding(.bottom, 6)
             Text(summary.title).font(.subheadline.weight(.semibold))
@@ -206,6 +347,28 @@ struct PlaylistTile: View {
         }
         .lineLimit(1)
         .contentShape(.rect)
+    }
+}
+
+/// On a tile: the playing mark on the one playing, a play button on the others, so a playlist starts (or resumes,
+/// per its rules) without opening it. A button inside the tile's link: the innermost control takes the tap.
+struct PlayOrPlaying: View {
+    let isPlaying: Bool
+    let title: String
+    let play: () async -> Void
+
+    var body: some View {
+        Group {
+            if isPlaying {
+                PlayingIndicator()
+            } else {
+                Button("Play \(title)", systemImage: "play.fill") { Task { await play() } }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+            }
+        }
+        .frame(width: 36, height: 36)
+        .contentShape(.circle)
     }
 }
 
@@ -257,13 +420,16 @@ struct RecentlyPlayedShelf<Header: View>: View {
 /// Every album, or an artist's.
 struct AlbumShelf<Header: View>: View {
     let layout: Layout
+    var order = AlbumOrder.artist
+    /// Only this artist's albums, by title (`order` doesn't apply).
     var artist: Artist?
     @ViewBuilder let header: () -> Header
     @Environment(AppDelegate.self) private var app
     @State private var albums: [Album] = []
+    @State private var index: [IndexSection: AlbumID]?
 
     var body: some View {
-        CoverCollection(layout: layout, data: albums) {
+        CoverCollection(layout: layout, data: albums, index: index, descending: order.isDescending) {
             PlaylistTile(summary: PlaylistSummary($0), layout: layout)
         } header: {
             header()
@@ -271,14 +437,16 @@ struct AlbumShelf<Header: View>: View {
             EmptyView()
         }
         .refreshable { await app.refresh() }
-        .task(id: app.libraryRevision) {
+        // By plays, again at each track change: a play is counted by then.
+        .task(id: "\(app.libraryRevision) \(order) \(order == .plays ? app.player?.queue?.current ?? "" : "")") {
             guard let database = app.scanner?.database else { return }
             let loaded =
                 if let artist { (try? await database.albums(by: artist)) ?? [] } else {
-                    (try? await database.albums()) ?? []
+                    (try? await database.albums(order)) ?? []
                 }
             guard !Task.isCancelled else { return }
             albums = loaded
+            index = artist == nil ? order.index(of: loaded) : nil
         }
     }
 }
@@ -289,28 +457,31 @@ struct ArtistView: View {
     @AppStorage("layout.albums") private var layout = Layout.grid
 
     var body: some View {
-        AlbumShelf(layout: layout, artist: artist) { EmptyView() }
-            .navigationTitle(artist.name)
-            .toolbar {
-                Button(
-                    layout == .grid ? "Show as List" : "Show as Grid",
-                    systemImage: layout == .grid ? "list.bullet" : "square.grid.2x2"
-                ) {
-                    withAnimation { layout = layout == .grid ? .list : .grid }
-                }
+        AlbumShelf(layout: layout, artist: artist) {
+            HStack {
+                Spacer()
+                LayoutPicker(layout: $layout)
             }
+        }
+        .navigationTitle(artist.name)
     }
 }
 
 /// The folders at the top of Documents, then the files loose there.
 struct FolderShelf<Header: View>: View {
     let layout: Layout
+    let order: FolderOrder
     @ViewBuilder let header: () -> Header
     @Environment(AppDelegate.self) private var app
     @State private var contents: FolderContents?
+    /// Plays by folder name, loaded only for `.plays`.
+    @State private var plays: [String: Int] = [:]
+    @State private var index: [IndexSection: String]?
 
     var body: some View {
-        CoverCollection(layout: layout, data: (contents?.folders ?? []).map(FolderName.init)) { folder in
+        CoverCollection(
+            layout: layout, data: sorted.map(FolderName.init), index: index, descending: order == .nameDescending
+        ) { folder in
             FolderTile(path: folder.id, layout: layout)
         } header: {
             header()
@@ -328,10 +499,26 @@ struct FolderShelf<Header: View>: View {
             }
         }
         .refreshable { await app.refresh() }
-        .task(id: app.libraryRevision) {
-            let loaded = (try? await app.scanner?.database.contents(of: "")) ?? FolderContents()
+        // By plays, again at each track change: a play is counted by then.
+        .task(id: "\(app.libraryRevision) \(order) \(order == .plays ? app.player?.queue?.current ?? "" : "")") {
+            guard let database = app.scanner?.database else { return }
+            let loaded = (try? await database.contents(of: "")) ?? FolderContents()
+            let counted = order == .plays ? (try? await database.plays(byFolderIn: "")) ?? [:] : [:]
             guard !Task.isCancelled else { return }
-            contents = loaded
+            (contents, plays) = (loaded, counted)
+            index =
+                order == .plays || loaded.folders.count < LetterIndex.minimumItems
+                ? nil : IndexSection.firsts(of: sorted.map(FolderName.init), name: \.id)
+        }
+    }
+
+    /// The top folders in `order`. They come sorted by name.
+    private var sorted: [String] {
+        let names = contents?.folders ?? []
+        switch order {
+        case .name: return names
+        case .nameDescending: return names.reversed()
+        case .plays: return names.sorted(byPlays: plays)
         }
     }
 

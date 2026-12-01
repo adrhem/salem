@@ -12,6 +12,7 @@ struct RootView: View {
             Tab("Sources", systemImage: "externaldrive") { NavigationStack { SourcesView() } }
             Tab("Settings", systemImage: "gear") { NavigationStack { SettingsView() } }
         }
+        .tabBarMinimizeBehavior(.onScrollDown)  // the tabs shrink to one while scrolling down, back on scrolling up
         .tabViewBottomAccessory(isEnabled: app.player?.queue?.current != nil) {
             if let player = app.player {
                 MiniPlayer(player: player) { showsNowPlaying = true }

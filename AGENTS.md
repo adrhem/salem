@@ -108,3 +108,4 @@ Adding a module: create `Sources/<Name>/` and `Tests/<Name>Tests/` with at least
 | D14 | An album is album artist (else artist) + album title, case-insensitive; discs join one album | Approved | Works with partial tags; a MusicBrainz ID would split an album when only some tracks carry it (plan D14). |
 | D15 | App-wide defaults and view preferences in `UserDefaults` | Approved | They are preferences, not library data. |
 | D16 | Covers stored as JPEG, downsampled (max 1,500 px) plus a 600 px thumbnail; only JPEG, PNG or HEIC in; the original is not kept | Approved | Bounded disk and decode cost; the original stays in Documents or on the server (plan D16). |
+| D17 | Play counts per track: one per listen (its end, or half of it played); albums and folders sum their tracks' | Approved | "Most Played" without a listening history; a retagged file starts over (plan D17). |
