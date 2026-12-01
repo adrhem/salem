@@ -2,13 +2,14 @@
 
 A native, simple and stable music player for iOS, built for large local libraries and organized around playlists.
 
-> **Status:** local playback and the library are done (Phases 0–3); WebDAV sync (Phase 4) works and is being verified against a real server. See [docs/plan.md](docs/plan.md).
+> **Status:** the MVP is done (Phases 0–4): local playback, the library and WebDAV sync. Custom playlists (Phase 5) are next. See [docs/plan.md](docs/plan.md).
 
 ## What works today
 
 - **Playback:** FLAC, ALAC and AAC in the background, with the lock screen, Control Center and headphone controls. FLAC is stored remuxed into MP4 (lossless, verified bit for bit), so seeks are sample-exact and albums play gapless.
 - **Library:** playlists played (latest first), albums and folders, each as a list or a grid of covers; search as you type across artists, albums, folders and songs, ignoring case and accents. Smooth with 20,000 tracks.
-- **Playlists:** every folder (subfolders included, so an artist's folder plays every album) and every album is a playlist with its own rules: shuffle, repeat, and whether coming back resumes or starts a new cycle. New playlists start from defaults set in Settings.
+- **Playlists:** every folder (subfolders included, so an artist's folder plays every album) and every album is a playlist with its own rules: shuffle, repeat, and whether coming back resumes or starts a new cycle. New playlists start from defaults set in Settings. A folder that holds playlists can be hidden from Albums.
+- **Sync:** add a WebDAV server, choose its folders, and Salem downloads them in the background and keeps them up to date: new and changed files are downloaded, deleted ones removed. A file in two folders is stored once. Pause a server, download on Wi-Fi only, and see progress and skipped files in Sources.
 - **Queue:** a correct shuffle (every cycle a fresh order that never starts with the track just played), and each playlist's queue and position are remembered, across restarts too.
 
 ## Goals
