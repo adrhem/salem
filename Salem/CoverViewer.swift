@@ -9,6 +9,8 @@ struct CoverViewer: View {
     @State private var zoomAtStart: CGFloat = 1
     @State private var offset: CGSize = .zero
     @State private var offsetAtStart: CGSize = .zero
+    /// During a drag, whether it can close the viewer: it started not zoomed and no pinch joined it. Nil between drags.
+    @State private var swipeCloses: Bool?
 
     var body: some View {
         GeometryReader { geometry in
@@ -21,7 +23,10 @@ struct CoverViewer: View {
                 .contentShape(.rect)
                 .gesture(
                     MagnifyGesture()
-                        .onChanged { zoom = min(max(zoomAtStart * $0.magnification, 1), 5) }
+                        .onChanged {
+                            swipeCloses = false  // a pinch back to 1× moves the fingers too: that's not a swipe
+                            zoom = min(max(zoomAtStart * $0.magnification, 1), 5)
+                        }
                         .onEnded { _ in
                             zoomAtStart = zoom
                             withAnimation(.snappy) { offset = clamped(offset, side: side) }
@@ -31,15 +36,18 @@ struct CoverViewer: View {
                 .simultaneousGesture(
                     DragGesture()
                         .onChanged { drag in
+                            if swipeCloses == nil { swipeCloses = zoom == 1 }
                             let moved = CGSize(
                                 width: offsetAtStart.width + drag.translation.width,
                                 height: offsetAtStart.height + drag.translation.height)
                             // Not zoomed, the cover follows the finger down, to be swiped away.
                             offset =
-                                zoom > 1 ? clamped(moved, side: side) : CGSize(width: 0, height: max(moved.height, 0))
+                                swipeCloses == true
+                                ? CGSize(width: 0, height: max(moved.height, 0)) : clamped(moved, side: side)
                         }
                         .onEnded { drag in
-                            if zoom == 1, drag.translation.height > 120 { return dismiss() }
+                            defer { swipeCloses = nil }
+                            if swipeCloses == true, zoom == 1, drag.translation.height > 120 { return dismiss() }
                             withAnimation(.snappy) { if zoom == 1 { offset = .zero } }
                             offsetAtStart = offset
                         }

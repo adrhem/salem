@@ -160,7 +160,9 @@ public final class PlaybackController {
     public func previous() {
         guard let queue else { return }
         if engine.elapsed > 3 || queue.position == 0 {
+            countPlay()  // past half before the restart: that listen counts
             engine.seek(to: 0)
+            playCounted = false  // and the restart is a new one
         } else {
             load(queue.previous(), playing: engine.isPlaying)
         }

@@ -14,8 +14,9 @@ public enum IndexSection: Hashable, Sendable {
 
     // ponytail: Latin letters outside A–Z even without their accent (Æ, Ø, Þ) go under "#", and every non-Latin
     // script shares one group. Sort tags (ALBUMARTISTSORT) or a transliteration would place them better.
+    /// A leading space isn't skipped: names sort by it too (before digits), so it goes under "#".
     public init(_ name: String) {
-        guard let first = name.first(where: { !$0.isWhitespace }) else {
+        guard let first = name.first else {
             self = .number
             return
         }
@@ -28,5 +29,16 @@ public enum IndexSection: Hashable, Sendable {
         } else {
             self = .number
         }
+    }
+
+    /// The first of `items` in each section, `name` giving each item's: where the index jumps to. `items` come sorted
+    /// by that name.
+    public static func firsts<Item: Identifiable>(of items: [Item], name: (Item) -> String) -> [IndexSection: Item.ID] {
+        var firsts: [IndexSection: Item.ID] = [:]
+        for item in items {
+            let section = IndexSection(name(item))
+            if firsts[section] == nil { firsts[section] = item.id }
+        }
+        return firsts
     }
 }

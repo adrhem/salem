@@ -8,6 +8,8 @@ struct LetterIndex: View {
     /// In the order the shelf shows them.
     let sections: [IndexSection]
     let present: Set<IndexSection>
+    /// The height there is: rows shrink below 16 points to fit it (landscape, a small phone).
+    let height: CGFloat
     let jump: (IndexSection) -> Void
 
     /// Below this many albums or folders, a shelf has no index: they fit in a screen or two.
@@ -17,14 +19,14 @@ struct LetterIndex: View {
     /// Where VoiceOver's swipes left the index.
     @State private var adjusted: IndexSection?
 
-    private let rowHeight: CGFloat = 16
     private let padding: CGFloat = 6
+    private var rowHeight: CGFloat { min(16, max((height - 2 * padding) / CGFloat(sections.count), 6)) }
 
     var body: some View {
         VStack(spacing: 0) {
             ForEach(sections.indices, id: \.self) { row in
                 label(sections[row])
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.system(size: min(11, rowHeight * 0.75), weight: .semibold))
                     .frame(width: 22, height: rowHeight)
                     .foregroundStyle(present.contains(sections[row]) ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
                     .background {
@@ -96,17 +98,5 @@ struct LetterIndex: View {
     /// The section at `row` if it has something, else the next one down that has, else the closest one up.
     private func nearestPresent(to row: Int) -> IndexSection? {
         sections[row...].first(where: present.contains) ?? sections[..<row].last(where: present.contains)
-    }
-}
-
-extension IndexSection {
-    /// The first of `items` in each section, `name` giving each item's: where the index jumps to. `items` come sorted
-    /// by that name.
-    static func firsts<Item: Identifiable>(of items: [Item], name: (Item) -> String) -> [IndexSection: Item.ID] {
-        var firsts: [IndexSection: Item.ID] = [:]
-        for item in items where firsts[IndexSection(name(item))] == nil {
-            firsts[IndexSection(name(item))] = item.id
-        }
-        return firsts
     }
 }

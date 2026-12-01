@@ -211,17 +211,25 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
                 clearsHeader = false
                 position.scrollTo(y: offset - headerHeight)
             }
+            // A jump that didn't scroll (its item was already as far as the list goes) leaves no change to wait for:
+            // the user's next drag must not be the one moved.
+            .onScrollPhaseChange { _, phase in
+                if phase == .interacting { clearsHeader = false }
+            }
             .overlay(alignment: .trailing) {
                 if let index {
-                    LetterIndex(
-                        sections: descending ? IndexSection.all.reversed() : IndexSection.all,
-                        present: Set(index.keys)
-                    ) { section in
-                        guard let id = index[section] else { return }
-                        clearsHeader = true
-                        position.scrollTo(id: id, anchor: .top)
+                    GeometryReader { geometry in
+                        LetterIndex(
+                            sections: descending ? IndexSection.all.reversed() : IndexSection.all,
+                            present: Set(index.keys), height: geometry.size.height
+                        ) { section in
+                            guard let id = index[section] else { return }
+                            clearsHeader = true
+                            position.scrollTo(id: id, anchor: .top)
+                        }
+                        .padding(.trailing, 2)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
                     }
-                    .padding(.trailing, 2)
                 }
             }
     }
@@ -296,6 +304,9 @@ struct PlaylistTile: View {
                 Button("Play", systemImage: "play.fill") { Task { await app.play(summary.source) } }
                 Button("Shuffle", systemImage: "shuffle") { Task { await app.shuffle(summary.source) } }
             }
+            // VoiceOver focuses the link, not the play button inside it.
+            .accessibilityAction(named: "Play") { Task { await app.play(summary.source) } }
+            .accessibilityAction(named: "Shuffle") { Task { await app.shuffle(summary.source) } }
     }
 
     private var isPlaying: Bool { app.player?.playlist?.source == summary.source }
@@ -506,11 +517,7 @@ struct FolderShelf<Header: View>: View {
         switch order {
         case .name: return names
         case .nameDescending: return names.reversed()
-        case .plays:
-            // The offset breaks ties by name: `sorted` isn't guaranteed stable.
-            return names.enumerated()
-                .sorted { (plays[$0.element] ?? 0, -$0.offset) > (plays[$1.element] ?? 0, -$1.offset) }
-                .map(\.element)
+        case .plays: return names.sorted(byPlays: plays)
         }
     }
 

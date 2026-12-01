@@ -92,6 +92,43 @@ struct PlaybackControllerTests {
         #expect(try tracks.map(database.plays) == [1, 0, 1, 2])
     }
 
+    /// Restarting a track (previous after 3 seconds) begins a new listen; the end of the queue counts once.
+    @Test func aRestartIsANewListenAndTheLastTrackCountsOnce() throws {
+        try insertTracks()
+        controller.play(tracks, in: album, startingAt: "d")
+        engine.seek(to: 60)
+        controller.previous()  // counted at 60 of 100, then a new listen from 0
+        engine.seek(to: 50)
+        engine.finishTrack()  // the end, with repeat off: stops at the top
+        #expect(try database.plays(of: "d") == 2)
+        #expect(try database.plays(of: "a") == 0)
+    }
+
+    /// A restored queue isn't a listen until it plays: skipping it past half counts nothing.
+    @Test func aRestoredTrackDoesntCountUntilItPlays() throws {
+        try insertTracks()
+        controller.play(tracks, in: album)
+        engine.seek(to: 80)
+        controller.pause()
+        controller.save()
+        let engine = FakeEngine()
+        let relaunched = Self.controller(engine, database)
+        relaunched.restore()
+        relaunched.next()
+        // Left at 80 of 100 without leaving the track or a 5-second check: nothing counted before the relaunch, and a
+        // skip of the restored track, never played, adds nothing.
+        #expect(try database.plays(of: "a") == 0)
+    }
+
+    private func insertTracks() throws {
+        try database.writer.write { db in
+            for id in tracks {
+                try Blob(id: id, size: 1, fileExtension: "m4a").insert(db)
+                try Track(blobID: id, duration: 100).insert(db)
+            }
+        }
+    }
+
     @Test func aSkipOnTheLastTrackWithRepeatOffStops() {
         controller.play(tracks, in: album, startingAt: "d")
         controller.next()

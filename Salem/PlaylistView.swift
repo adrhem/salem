@@ -49,6 +49,7 @@ struct AlbumView: View {
     @Environment(AppDelegate.self) private var app
     @State private var album: Album?
     @State private var artist: Artist?
+    @State private var showsArtist = false
     @State private var tracks: [Track] = []
 
     var body: some View {
@@ -56,7 +57,8 @@ struct AlbumView: View {
             if let album {
                 Section {
                     PlaylistHeader(
-                        source: .album(id: id), title: album.title, subtitle: album.artist, artist: artist,
+                        source: .album(id: id), title: album.title, subtitle: album.artist,
+                        showArtist: artist.map { _ in { showsArtist = true } },
                         details: details(album), artworkID: album.artworkID, canPlay: !tracks.isEmpty)
                 }
             }
@@ -74,6 +76,8 @@ struct AlbumView: View {
                 }
             }
         }
+        // On the List, not in its row: a destination inside a lazy container can be lost.
+        .navigationDestination(isPresented: $showsArtist) { artist.map(ArtistView.init) }
         .navigationTitle(album?.title ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarVisibility(.hidden, for: .tabBar)  // a playlist gets the whole screen; the mini player stays
@@ -102,15 +106,14 @@ struct PlaylistHeader: View {
     let source: PlaylistSource
     let title: String
     let subtitle: String?
-    /// Where the subtitle leads: an album's artist opens their albums.
-    var artist: Artist?
+    /// What tapping the subtitle does: an album's artist opens their albums. Nil leaves it plain text.
+    var showArtist: (() -> Void)?
     let details: String
     let artworkID: String?
     var placeholder = "music.note"
     let canPlay: Bool
     @Environment(AppDelegate.self) private var app
     @State private var resumes = false
-    @State private var showsArtist = false
     @State private var showsCover = false
 
     var body: some View {
@@ -130,13 +133,12 @@ struct PlaylistHeader: View {
             .coverViewer(app.coverURL(artworkID), isPresented: $showsCover)
             .padding(.bottom, 10)
             Text(title).font(.title2.bold())
-            if let subtitle, let artist {
+            if let subtitle, let showArtist {
                 // A button, not a link: a NavigationLink in a List row turns the whole row into the link.
-                Button(subtitle) { showsArtist = true }
+                Button(subtitle, action: showArtist)
                     .font(.title3)
                     .buttonStyle(.borderless)
                     .accessibilityHint("Shows their albums")
-                    .navigationDestination(isPresented: $showsArtist) { ArtistView(artist: artist) }
             } else if let subtitle {
                 Text(subtitle).font(.title3).foregroundStyle(.tint)
             }

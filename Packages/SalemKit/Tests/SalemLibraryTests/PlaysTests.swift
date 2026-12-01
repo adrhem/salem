@@ -45,4 +45,21 @@ struct PlaysTests {
         #expect(try await database.plays(byFolderIn: "") == ["A": 3])  // the loose track is in no folder
         #expect(try await database.plays(byFolderIn: "A").isEmpty)  // its tracks are loose in it
     }
+
+    /// The same file in two subfolders of "A" is one track of "A" (D8): its plays count once there.
+    @Test func aTrackStoredTwiceInAFolderCountsOnce() async throws {
+        try await database.writer.write { db in
+            let source = try #require(try Source.fetchOne(db))
+            try SyncEntry(sourceID: source.id!, path: "A/Best of/1.m4a", size: 1, modified: .now, blobID: "a1").insert(
+                db)
+        }
+        try database.recordPlay(of: "a1", at: .now)
+        #expect(try await database.plays(byFolderIn: "") == ["A": 1])
+        #expect(try await database.plays(byFolderIn: "A") == ["Best of": 1])
+    }
+
+    @Test func namesSortByPlaysThenStayByName() {
+        let names = ["Alpha", "Beta", "Gamma", "Delta"]
+        #expect(names.sorted(byPlays: ["Gamma": 5, "Beta": 1, "Delta": 1]) == ["Gamma", "Beta", "Delta", "Alpha"])
+    }
 }
