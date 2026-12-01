@@ -72,6 +72,20 @@ extension AlbumOrder: SortOrder {
     }
 }
 
+extension AlbumOrder {
+    var isDescending: Bool { self == .artistDescending || self == .titleDescending }
+
+    /// Where the letter index jumps to in `albums`, sorted in this order; nil by plays or with few albums.
+    func index(of albums: [Album]) -> [IndexSection: AlbumID]? {
+        guard albums.count >= LetterIndex.minimumItems else { return nil }
+        return switch self {
+        case .artist, .artistDescending: IndexSection.firsts(of: albums) { $0.artist ?? "" }
+        case .title, .titleDescending: IndexSection.firsts(of: albums, name: \.title)
+        case .plays: nil
+        }
+    }
+}
+
 extension FolderOrder: SortOrder {
     var label: String {
         switch self {
@@ -167,15 +181,51 @@ struct LibraryHome: View {
 /// or cell is built when it scrolls near the screen, and its cover is decoded then, off the main thread, and dropped
 /// when it leaves (`Cover`), so scrolling costs the same with 20 albums or 2,000 (plan D16).
 struct CoverCollection<Data: RandomAccessCollection, Tile: View, Header: View, Footer: View>: View
-where Data.Element: Identifiable {
+where Data.Element: Identifiable, Data.Element.ID: Sendable {
     let layout: Layout
     let data: Data
+    /// The first item of each A–Z section, for a `LetterIndex` on the right; nil for none (sorted by plays, or few).
+    var index: [IndexSection: Data.Element.ID]?
+    /// Whether `data` runs Z to A, and so the index.
+    var descending = false
     @ViewBuilder let tile: (Data.Element) -> Tile
     @ViewBuilder var header: () -> Header
     /// Below the playlists: loose tracks, or what to show when there's nothing.
     @ViewBuilder var footer: () -> Footer
 
+    @State private var position = ScrollPosition()
+    /// The pinned header's height: a jump lands this far down, below it.
+    @State private var headerHeight: CGFloat = 0
+    /// Set by a jump to an item, until the scroll that follows moves it out from under the header.
+    @State private var clearsHeader = false
+
     var body: some View {
+        scrollView
+            .scrollPosition($position)
+            // A jump puts the item at the top, under the pinned header: once there, scroll back by the header's height.
+            // `scrollTo(y:)` counts from the content's top; `contentOffset` from above the bars over it.
+            .onScrollGeometryChange(for: CGFloat.self, of: { $0.contentOffset.y + $0.contentInsets.top }) {
+                _, offset in
+                guard clearsHeader else { return }
+                clearsHeader = false
+                position.scrollTo(y: offset - headerHeight)
+            }
+            .overlay(alignment: .trailing) {
+                if let index {
+                    LetterIndex(
+                        sections: descending ? IndexSection.all.reversed() : IndexSection.all,
+                        present: Set(index.keys)
+                    ) { section in
+                        guard let id = index[section] else { return }
+                        clearsHeader = true
+                        position.scrollTo(id: id, anchor: .top)
+                    }
+                    .padding(.trailing, 2)
+                }
+            }
+    }
+
+    private var scrollView: some View {
         ScrollView {
             LazyVStack(spacing: 16, pinnedViews: [.sectionHeaders]) {
                 Section {
@@ -187,6 +237,7 @@ where Data.Element: Identifiable {
                             ForEach(data, content: tile)
                         }
                         .padding(.horizontal)
+                        .padding(.trailing, index == nil ? 0 : 10)  // clear of the index
                     case .list:
                         if !data.isEmpty {
                             LazyVStack(spacing: 0) {
@@ -196,6 +247,7 @@ where Data.Element: Identifiable {
                                 }
                             }
                             .card()
+                            .padding(.trailing, index == nil ? 0 : 10)
                         }
                     }
                     footer()
@@ -204,6 +256,7 @@ where Data.Element: Identifiable {
                         .padding(.horizontal)
                         .padding(.vertical, 8)
                         .background(Color(.systemGroupedBackground))
+                        .onGeometryChange(for: CGFloat.self, of: \.size.height) { headerHeight = $0 }
                 }
             }
             .padding(.bottom)
@@ -360,9 +413,10 @@ struct AlbumShelf<Header: View>: View {
     @ViewBuilder let header: () -> Header
     @Environment(AppDelegate.self) private var app
     @State private var albums: [Album] = []
+    @State private var index: [IndexSection: AlbumID]?
 
     var body: some View {
-        CoverCollection(layout: layout, data: albums) {
+        CoverCollection(layout: layout, data: albums, index: index, descending: order.isDescending) {
             PlaylistTile(summary: PlaylistSummary($0), layout: layout)
         } header: {
             header()
@@ -379,6 +433,7 @@ struct AlbumShelf<Header: View>: View {
                 }
             guard !Task.isCancelled else { return }
             albums = loaded
+            index = artist == nil ? order.index(of: loaded) : nil
         }
     }
 }
@@ -404,9 +459,12 @@ struct FolderShelf<Header: View>: View {
     @State private var contents: FolderContents?
     /// Plays by folder name, loaded only for `.plays`.
     @State private var plays: [String: Int] = [:]
+    @State private var index: [IndexSection: String]?
 
     var body: some View {
-        CoverCollection(layout: layout, data: sorted.map(FolderName.init)) { folder in
+        CoverCollection(
+            layout: layout, data: sorted.map(FolderName.init), index: index, descending: order == .nameDescending
+        ) { folder in
             FolderTile(path: folder.id, layout: layout)
         } header: {
             header()
@@ -431,6 +489,9 @@ struct FolderShelf<Header: View>: View {
             let counted = order == .plays ? (try? await database.plays(byFolderIn: "")) ?? [:] : [:]
             guard !Task.isCancelled else { return }
             (contents, plays) = (loaded, counted)
+            index =
+                order == .plays || loaded.folders.count < LetterIndex.minimumItems
+                ? nil : IndexSection.firsts(of: sorted.map(FolderName.init), name: \.id)
         }
     }
 
