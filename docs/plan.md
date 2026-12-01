@@ -304,6 +304,12 @@ Ordered by dependency. Every step ends with something verifiable and a proposed 
 
 ### Phase 5: Custom playlists
 - [ ] Create, rename, reorder and delete playlists; add tracks from the library.
+- Candidates from device testing, each to be proposed (options, tradeoffs) before any code:
+  - **Forget a played playlist.** Playing a folder or album makes it a playlist with its own state (D10), and it shows in Playlists. Remove one from that list, and from Settings, which forgets its queue and position.
+  - **Play controls that follow playback.** A playlist that's playing shows Pause (and Stop) instead of Resume.
+  - **Up Next.** See the current queue: what plays, in what order, and whether it's shuffled.
+  - **Playlist covers.** Pick one: a generated cover with text (the folder's name or custom) in a few preset styles, or up to four album covers in a grid.
+  - **Shuffle by plays.** Explore weighting the shuffle by how often each track was played in that playlist, keeping the order visible in Up Next.
 
 ### Phase 6: CarPlay (Simulator)
 - [ ] CarPlay scene, templates, Now Playing with shuffle/repeat, simulator-only entitlement.
