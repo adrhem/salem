@@ -25,7 +25,9 @@ public struct WebDAVSource: RemoteSource {
         root: URL, user: String, password: String, wifiOnly: Bool = true, session: URLSession = .shared,
         downloads: DownloadSession
     ) {
-        self.root = root.path().hasSuffix("/") ? root : root.appending(path: "", directoryHint: .isDirectory)
+        // By text: `appending(path: "")` on a URL bridged from NSURL (as GRDB returns one) adds a second "/".
+        let address = root.absoluteString
+        self.root = address.hasSuffix("/") ? root : URL(string: address + "/") ?? root
         self.wifiOnly = wifiOnly
         authorization = "Basic " + Data("\(user):\(password)".utf8).base64EncodedString()
         self.session = session
@@ -40,7 +42,11 @@ public struct WebDAVSource: RemoteSource {
         request.httpBody = Data(Self.propfind.utf8)
         let (data, response) = try await Self.reaching { try await session.data(for: request) }
         try Self.check((response as? HTTPURLResponse)?.statusCode, expected: 207)
-        return try entries(in: data).filter { $0.path != path }  // Depth 1 includes the folder itself
+        let entries = try entries(in: data)
+        // Depth 1 includes the folder itself. Without it, the listing can't be trusted: an empty one would read as a
+        // folder emptied on the server, and its files would be deleted (plan D8.6).
+        guard entries.contains(where: { $0.path == path }) else { throw WebDAVError.invalidResponse }
+        return entries.filter { $0.path != path }
     }
 
     public func download(_ entry: RemoteEntry, to local: URL) async throws {

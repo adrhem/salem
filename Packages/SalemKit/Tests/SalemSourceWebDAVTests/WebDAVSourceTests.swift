@@ -78,6 +78,24 @@ struct WebDAVSourceTests {
         #expect(throws: WebDAVError.invalidResponse) { try source.entries(in: Data("<html>".utf8)) }
     }
 
+    /// An address read back from the database is bridged from NSURL, where `appending(path: "")` adds a second "/":
+    /// every href then looked outside the root, and the listing came back empty.
+    @Test func anAddressFromTheDatabaseKeepsOneSlash() throws {
+        let source = source("example.com")
+        let bridged = WebDAVSource(
+            root: NSURL(string: "http://192.168.1.20:8080")! as URL, user: user, password: password,
+            downloads: source.downloads)
+        #expect(bridged.root.absoluteString == "http://192.168.1.20:8080/")
+    }
+
+    /// A listing without the folder itself can't be trusted: read as an empty folder, it would delete every file.
+    @Test func aListingWithoutTheFolderItselfIsInvalid() async throws {
+        let host = FakeWebDAV.serve { _ in
+            (207, Data("<multistatus xmlns=\"DAV:\"><response><href>/elsewhere/</href></response></multistatus>".utf8))
+        }
+        await #expect(throws: WebDAVError.invalidResponse) { try await source(host).list("Albums") }
+    }
+
     @Test func failuresSayWhy() async throws {
         let host = FakeWebDAV.serve { request in
             switch request.url?.path() {
