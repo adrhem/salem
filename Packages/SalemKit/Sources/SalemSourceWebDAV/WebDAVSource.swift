@@ -26,13 +26,14 @@ public struct WebDAVSource: RemoteSource {
         request.setValue("1", forHTTPHeaderField: "Depth")
         request.setValue("application/xml; charset=utf-8", forHTTPHeaderField: "Content-Type")
         request.httpBody = Data(Self.propfind.utf8)
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await Self.reaching { try await session.data(for: request) }
         try Self.check(response, expected: 207)
         return try entries(in: data).filter { $0.path != path }  // Depth 1 includes the folder itself
     }
 
     public func download(_ path: RemotePath, to local: URL) async throws {
-        let (file, response) = try await session.download(for: try request(path, directory: false))
+        let request = try request(path, directory: false)
+        let (file, response) = try await Self.reaching { try await session.download(for: request) }
         defer { try? FileManager.default.removeItem(at: file) }  // gone already once moved
         try Self.check(response, expected: 200)
         try? FileManager.default.removeItem(at: local)
@@ -62,10 +63,24 @@ public struct WebDAVSource: RemoteSource {
         guard let status = (response as? HTTPURLResponse)?.statusCode else { throw WebDAVError.invalidResponse }
         switch status {
         case expected: return
-        case 401: throw WebDAVError.unauthorized
+        case 401: throw RemoteSourceError.unauthorized
         default: throw WebDAVError.status(status)
         }
     }
+
+    /// Runs a request, reporting a connection failure as `RemoteSourceError.unreachable`.
+    static func reaching<T>(_ body: () async throws -> T) async throws -> T {
+        do {
+            return try await body()
+        } catch let error as URLError where unreachable.contains(error.code) {
+            throw RemoteSourceError.unreachable
+        }
+    }
+
+    static let unreachable: Set<URLError.Code> = [
+        .notConnectedToInternet, .networkConnectionLost, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed,
+        .timedOut, .dataNotAllowed, .internationalRoamingOff,
+    ]
 
     /// The entries of a `207 Multi-Status` body, with paths relative to `root`. A response outside `root` is skipped.
     func entries(in data: Data) throws -> [RemoteEntry] {
@@ -96,12 +111,10 @@ public struct WebDAVSource: RemoteSource {
     }
 }
 
-/// Why a WebDAV request failed.
+/// Why a WebDAV request failed, besides `RemoteSourceError` (a wrong password, no connection).
 public enum WebDAVError: Error, Equatable {
     /// The address isn't `https`: credentials are never sent in clear text (plan D7).
     case notHTTPS
-    /// Wrong user or password: the sync stops and asks for them (plan D8.7).
-    case unauthorized
     /// Any other HTTP status: `403` (no permission), `404` (gone), `5xx` (server error)...
     case status(Int)
     /// Not HTTP, or not a WebDAV listing.

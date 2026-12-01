@@ -8,6 +8,9 @@ import SalemCore
 /// read; a file that disappeared leaves the library, but only after a complete listing (plan D8: a partial
 /// listing never deletes). Blobs and covers nothing refers to anymore are deleted afterwards.
 /// Don't run two scans at once: the caller owns a single scan task.
+///
+/// Its import pipeline (`importAlone`, `previousFailure`, `sweep`) is shared with the sync from a server (SalemSync).
+
 public struct LibraryScanner: Sendable {
     public let database: LibraryDatabase
     public let blobs: BlobStore
@@ -34,6 +37,11 @@ public struct LibraryScanner: Sendable {
     public struct Failure: Equatable, Sendable {
         public var path: String
         public var reason: String
+
+        public init(path: String, reason: String) {
+            self.path = path
+            self.reason = reason
+        }
     }
 
     /// Scans `root` as the `documents` source. `@concurrent`: hashing, remuxing and decoding never run on the
@@ -104,11 +112,7 @@ public struct LibraryScanner: Sendable {
             let gone = entries.keys.filter { !present.contains($0) }
             report.removed = gone.count
             let goneAttempts = attempts.keys.filter { !present.contains($0) }
-            try await database.writer.write { db in
-                _ = try SyncEntry.filter(Column("sourceID") == sourceID && gone.contains(Column("path"))).deleteAll(db)
-                _ = try ImportAttempt.filter(Column("sourceID") == sourceID && goneAttempts.contains(Column("path")))
-                    .deleteAll(db)
-            }
+            try await database.removeEntries(Array(Set(gone + goneAttempts)), of: sourceID)
         }
         try await sweep()
         return report
@@ -122,6 +126,26 @@ public struct LibraryScanner: Sendable {
 
     /// The `reason` of a file imported alone (see `suspects`): left behind, it stopped the app on its own.
     static let importingAlone = "importing alone"
+
+    /// Imports `file` with nothing else importing (a sync: one file at a time). Nil when it was added; its failure
+    /// otherwise, remembered so `previousFailure` skips it until it changes. Throws only when the database does.
+    public func importAlone(_ file: File, sourceID: Int64) async throws -> Failure? {
+        try await importFile(file, sourceID: sourceID, marker: Self.importingAlone)
+    }
+
+    /// Why `file` isn't worth importing again, if it failed before with the same size and date: its reason (unless
+    /// `retryingFailures`), or that it stopped the app (always). Nil to import it. For imports made one at a time
+    /// (`importAlone`): a mark left behind then names the file that stopped the app.
+    public func previousFailure(of file: File, sourceID: Int64, retryingFailures: Bool) async throws -> Failure? {
+        let attempt = try await database.writer.read { db in
+            try ImportAttempt.filter(Column("sourceID") == sourceID && Column("path") == file.path).fetchOne(db)
+        }
+        guard let attempt, attempt.size == file.size, attempt.modified == file.modified else { return nil }
+        switch attempt.reason {
+        case nil, Self.importingAlone?: return Failure(path: file.path, reason: Self.crashedReason)
+        case let reason?: return retryingFailures ? nil : Failure(path: file.path, reason: reason)
+        }
+    }
 
     /// Imports `file`, marking it in `importAttempt` meanwhile (`marker` as the reason). Nil when it was added; its
     /// failure otherwise, remembered so it's skipped until it changes. Throws only when the database does.
@@ -159,12 +183,21 @@ public struct LibraryScanner: Sendable {
         }
     }
 
-    /// One file found on disk, with its path relative to the scanned root.
-    struct File {
-        var url: URL
-        var path: String
-        var size: Int64
-        var modified: Date
+    /// One file to import: where it is now, and the path, size and date (and ETag) it has in its source.
+    public struct File: Sendable {
+        public var url: URL
+        public var path: String
+        public var size: Int64
+        public var modified: Date
+        public var etag: String?
+
+        public init(url: URL, path: String, size: Int64, modified: Date, etag: String? = nil) {
+            self.url = url
+            self.path = path
+            self.size = size
+            self.modified = modified
+            self.etag = etag
+        }
     }
 
     /// Every `.flac` and `.m4a` under `root`, sorted by path, and whether the whole tree could be listed.
@@ -203,7 +236,7 @@ public struct LibraryScanner: Sendable {
     private func add(_ file: File, sourceID: Int64) async throws {
         let id = try BlobStore.sha256(of: file.url)
         let entry = SyncEntry(
-            sourceID: sourceID, path: file.path, size: file.size, modified: file.modified, blobID: id)
+            sourceID: sourceID, path: file.path, size: file.size, modified: file.modified, etag: file.etag, blobID: id)
         if try await database.writer.read({ try Blob.exists($0, id: id) }) {
             try await database.writer.write { try entry.save($0) }
             return
@@ -223,7 +256,7 @@ public struct LibraryScanner: Sendable {
 
     /// Deletes blobs no path points to, then the files on disk that no row refers to: those blobs' files, covers
     /// no track uses, and leftovers from a crash between a file move and its database commit (plan D8).
-    private func sweep() async throws {
+    public func sweep() async throws {
         let (blobFiles, artworkFiles) = try await database.writer.write { db in
             _ = try Blob.filter(sql: "id NOT IN (SELECT blobID FROM syncEntry)").deleteAll(db)
             let blobFiles = Set(try Blob.fetchAll(db).map { "\($0.id).\($0.fileExtension)" })

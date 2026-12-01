@@ -297,6 +297,7 @@ Ordered by dependency. Every step ends with something verifiable and a proposed 
 - [ ] `SalemSourceWebDAV`: `PROPFIND` listing, background `URLSession` downloads.
 - [ ] UI: add a server, browse it, pick folders, see progress and errors.
 - [ ] Docs: a minimal WebDAV server example (Docker + TLS).
+- [ ] Playlist folders: a folder marked as playlists (and its subfolders) doesn't form albums; a track also stored under an album folder stays in its album (D19, to be written when it lands).
 - **Verify:** against a real server: initial sync; add, change and delete a file on the server, then re-sync; sync two overlapping folders and check that shared files are stored once and survive deleting one of the folders; cut the network mid-sync; lock the phone during a long sync.
 
 **→ MVP complete.**

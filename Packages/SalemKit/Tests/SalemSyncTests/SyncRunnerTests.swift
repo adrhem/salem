@@ -1,0 +1,233 @@
+import AVFoundation
+import Foundation
+import SalemCore
+import SalemLibrary
+import Synchronization
+import Testing
+
+@testable import SalemSync
+
+/// The runner against an in-memory server and database, with real blob and artwork stores in a temporary folder.
+struct SyncRunnerTests {
+    let server = FakeRemote()
+    let library: LibraryScanner
+    let sourceID: Int64
+
+    init() async throws {
+        let directory = URL.temporaryDirectory.appending(path: "sync-\(UUID().uuidString)")
+        let database = try LibraryDatabase.inMemory()
+        library = LibraryScanner(
+            database: database, blobs: BlobStore(directory: directory.appending(path: "blobs")),
+            artwork: ArtworkStore(directory: directory.appending(path: "artwork")))
+        sourceID = try await database.add(Source(kind: .webdav, name: "Server"))
+    }
+
+    @Test func storesEachFileOnceThenFollowsChangesOnTheServer() async throws {
+        let (one, two, three) = (try silence(frames: 4_410), try silence(frames: 8_820), try silence(frames: 13_230))
+        server.put("Albums/A/1.m4a", one)
+        server.put("Albums/A/2.m4a", two)
+        server.put("Albums/A/cover.jpg", Data("not audio".utf8))
+        server.put("Playlists/P/1.m4a", one)  // the same track in a playlist (plan D8.5)
+        var report = try await runner().sync()
+        #expect(report == .init(added: 3))
+        #expect(try await paths() == ["Albums/A/1.m4a", "Albums/A/2.m4a", "Playlists/P/1.m4a"])
+        #expect(try blobFiles() == 2)
+
+        server.put("Albums/A/2.m4a", three, modified: 2)  // retagged
+        server.rename("Playlists/P/1.m4a", to: "Playlists/P/one.m4a")
+        server.remove("Albums/A/1.m4a")
+        report = try await runner().sync()
+        #expect(report == .init(added: 2, removed: 2))
+        #expect(try await paths() == ["Albums/A/2.m4a", "Playlists/P/one.m4a"])
+        #expect(try blobFiles() == 2)  // `one` survives the rename, `two` is replaced by `three`
+
+        report = try await runner().sync()
+        #expect(report == .init(unchanged: 2))
+    }
+
+    @Test func aPartialListingRemovesNothing() async throws {
+        server.put("Albums/A/1.m4a", try silence(frames: 4_410))
+        server.put("Playlists/P/2.m4a", try silence(frames: 8_820))
+        _ = try await runner().sync()
+
+        server.remove("Albums/A/1.m4a")
+        server.failFolder("Playlists", with: URLError(.badServerResponse))
+        let report = try await runner().sync()
+        #expect(report == .init(unlisted: ["Playlists"]))
+        #expect(try await paths() == ["Albums/A/1.m4a", "Playlists/P/2.m4a"])
+    }
+
+    /// Three attempts, 1 and 2 seconds apart; a short download counts as a failed one. After the third, the file
+    /// fails alone and the sync goes on.
+    @Test func retriesADownloadThenGivesUpOnThatFileOnly() async throws {
+        server.put("Albums/a.m4a", try silence(frames: 4_410))
+        server.put("Albums/b.m4a", try silence(frames: 8_820))
+        server.failDownload("Albums/a.m4a", with: [URLError(.badServerResponse)])  // then it comes short, twice
+        server.state.withLock { $0.shortened = ["Albums/a.m4a"] }
+        server.failDownload("Albums/b.m4a", with: Array(repeating: URLError(.badServerResponse), count: 3))
+
+        var report = try await runner().sync()
+        #expect(report.added == 0 && report.failures.map(\.path) == ["Albums/a.m4a", "Albums/b.m4a"])
+        #expect(report.failures[0].reason.contains("instead of"))
+        #expect(server.state.withLock { $0.waits } == [.seconds(1), .seconds(2), .seconds(1), .seconds(2)])
+
+        server.state.withLock { $0.shortened = [] }
+        report = try await runner().sync()  // download failures aren't remembered: the next sync tries again
+        #expect(report == .init(added: 2))
+    }
+
+    @Test func aWrongPasswordOrNoConnectionStopsTheSync() async throws {
+        server.put("Albums/a.m4a", try silence(frames: 4_410))
+        server.put("Albums/b.m4a", try silence(frames: 8_820))
+        server.failFolder("Albums", with: RemoteSourceError.unauthorized)
+        #expect(try await runner().sync() == .init(unlisted: ["Albums"], stopped: .unauthorized))
+
+        server.state.withLock { $0.failingFolders = [:] }
+        server.failDownload("Albums/a.m4a", with: Array(repeating: RemoteSourceError.unreachable, count: 3))
+        #expect(try await runner().sync() == .init(stopped: .unreachable))
+        #expect(server.state.withLock { $0.downloads } == Array(repeating: "Albums/a.m4a", count: 3))  // b: not tried
+        #expect(try await paths().isEmpty)
+    }
+
+    @Test func downloadsNothingWhenItDoesntFit() async throws {
+        let audio = try silence(frames: 4_410)
+        server.put("Albums/a.m4a", audio)
+        var runner = runner()
+        runner.freeSpace = { Int64(audio.count) }  // the file fits, its remux beside it doesn't
+        let needed = Int64(audio.count) * 2
+        #expect(
+            try await runner.sync() == .init(stopped: .notEnoughSpace(needed: needed, available: Int64(audio.count))))
+        #expect(server.state.withLock { $0.downloads }.isEmpty)
+    }
+
+    /// A file that downloads fine but can't be stored isn't downloaded again until it changes, or the user retries.
+    @Test func aFileThatCantBeStoredIsSkippedUntilItChanges() async throws {
+        server.put("Albums/broken.m4a", Data("not audio".utf8))
+        #expect(try await runner().sync().failures.map(\.path) == ["Albums/broken.m4a"])
+        #expect(try await runner().sync().failures.map(\.path) == ["Albums/broken.m4a"])
+        #expect(server.state.withLock { $0.downloads }.count == 1)
+
+        _ = try await runner().sync(retryingFailures: true)
+        #expect(server.state.withLock { $0.downloads }.count == 2)
+        server.put("Albums/broken.m4a", Data("still not audio".utf8), modified: 2)
+        _ = try await runner().sync()
+        #expect(server.state.withLock { $0.downloads }.count == 3)
+    }
+
+    // MARK: Helpers
+
+    func runner() -> SyncRunner {
+        var runner = SyncRunner(remote: server, sourceID: sourceID, roots: ["Albums", "Playlists"], library: library)
+        runner.freeSpace = { nil }
+        runner.sleep = { [server] in server.wait($0) }
+        return runner
+    }
+
+    func paths() async throws -> [String] {
+        try await library.database.syncEntries(of: sourceID).map(\.path).sorted()
+    }
+
+    func blobFiles() throws -> Int {
+        try FileManager.default.contentsOfDirectory(atPath: library.blobs.directory.path).count
+    }
+
+    /// `frames` of ALAC silence as .m4a bytes: other lengths, other content.
+    func silence(frames: AVAudioFrameCount) throws -> Data {
+        let url = URL.temporaryDirectory.appending(path: "silence-\(UUID().uuidString).m4a")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1))
+        let settings: [String: Any] = [
+            AVFormatIDKey: kAudioFormatAppleLossless, AVSampleRateKey: 44_100, AVNumberOfChannelsKey: 1,
+            AVEncoderBitDepthHintKey: 16,
+        ]
+        do {  // the file is finished when it goes out of scope
+            let file = try AVAudioFile(forWriting: url, settings: settings)
+            let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames))
+            buffer.frameLength = frames
+            try file.write(from: buffer)
+        }
+        return try Data(contentsOf: url)
+    }
+}
+
+extension SyncRunner.Report {
+    init(
+        added: Int = 0, unchanged: Int = 0, removed: Int = 0, unlisted: [RemotePath] = [],
+        stopped: SyncRunner.Stop? = nil
+    ) {
+        self.init()
+        (self.added, self.unchanged, self.removed, self.unlisted, self.stopped) =
+            (added, unchanged, removed, unlisted, stopped)
+    }
+}
+
+/// A server made of a dictionary of files; folders are implied by their paths. Records downloads and waits.
+final class FakeRemote: RemoteSource {
+    struct State {
+        var files: [RemotePath: (data: Data, modified: Date)] = [:]
+        var failingFolders: [RemotePath: any Error] = [:]
+        /// Thrown by the next downloads of a path, one per attempt.
+        var downloadErrors: [RemotePath: [any Error]] = [:]
+        /// Paths whose download comes one byte short.
+        var shortened: Set<RemotePath> = []
+        var downloads: [RemotePath] = []
+        var waits: [Duration] = []
+    }
+
+    let state = Mutex(State())
+
+    func put(_ path: RemotePath, _ data: Data, modified: TimeInterval = 1) {
+        state.withLock { $0.files[path] = (data, Date(timeIntervalSinceReferenceDate: modified)) }
+    }
+
+    func remove(_ path: RemotePath) {
+        state.withLock { _ = $0.files.removeValue(forKey: path) }
+    }
+
+    func rename(_ path: RemotePath, to new: RemotePath) {
+        state.withLock { $0.files[new] = $0.files.removeValue(forKey: path) }
+    }
+
+    func failFolder(_ path: RemotePath, with error: any Error) {
+        state.withLock { $0.failingFolders[path] = error }
+    }
+
+    func failDownload(_ path: RemotePath, with errors: [any Error]) {
+        state.withLock { $0.downloadErrors[path] = errors }
+    }
+
+    func wait(_ duration: Duration) {
+        state.withLock { $0.waits.append(duration) }
+    }
+
+    func list(_ path: RemotePath) async throws -> [RemoteEntry] {
+        try state.withLock { state in
+            if let error = state.failingFolders[path] { throw error }
+            let prefix = path.isEmpty ? "" : path + "/"
+            var folders = Set<RemotePath>()
+            var entries: [RemoteEntry] = []
+            for (filePath, file) in state.files where filePath.hasPrefix(prefix) {
+                let rest = filePath.dropFirst(prefix.count)
+                if let slash = rest.firstIndex(of: "/") {
+                    folders.insert(prefix + rest[..<slash])
+                } else {
+                    entries.append(RemoteEntry(path: filePath, size: Int64(file.data.count), modified: file.modified))
+                }
+            }
+            return entries + folders.map { RemoteEntry(path: $0, isDirectory: true, size: 0, modified: .distantPast) }
+        }
+    }
+
+    func download(_ path: RemotePath, to local: URL) async throws {
+        let data = try state.withLock { state in
+            state.downloads.append(path)
+            if let error = state.downloadErrors[path]?.first {
+                state.downloadErrors[path]?.removeFirst()
+                throw error
+            }
+            guard let file = state.files[path] else { throw URLError(.fileDoesNotExist) }
+            return state.shortened.contains(path) ? file.data.dropLast() : file.data
+        }
+        try data.write(to: local)
+    }
+}

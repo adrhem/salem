@@ -83,12 +83,14 @@ struct WebDAVSourceTests {
             switch request.url?.path() {
             case "/music/Locked/": (401, Data())
             case "/music/Hidden/": (403, Data())
+            case "/music/Away/": (FakeWebDAV.unreachable, Data())
             default: (207, Data("not xml".utf8))
             }
         }
         let source = source(host)
-        await #expect(throws: WebDAVError.unauthorized) { try await source.list("Locked") }
+        await #expect(throws: RemoteSourceError.unauthorized) { try await source.list("Locked") }
         await #expect(throws: WebDAVError.status(403)) { try await source.list("Hidden") }
+        await #expect(throws: RemoteSourceError.unreachable) { try await source.list("Away") }
         await #expect(throws: WebDAVError.invalidResponse) { try await source.list("Broken") }
 
         let plain = WebDAVSource(root: URL(string: "http://\(host)/music/")!, user: user, password: password)
@@ -128,6 +130,8 @@ struct WebDAVSourceTests {
 final class FakeWebDAV: URLProtocol {
     typealias Handler = @Sendable (URLRequest) -> (status: Int, body: Data)
     static let handlers = Mutex<[String: Handler]>([:])
+    /// A status that makes the request fail as if the server's name didn't resolve.
+    static let unreachable = -1
 
     /// Registers `handler` and returns the host it answers on.
     static func serve(_ handler: @escaping Handler) -> String {
@@ -143,6 +147,9 @@ final class FakeWebDAV: URLProtocol {
     override func startLoading() {
         let handler = Self.handlers.withLock { $0[request.url?.host() ?? ""] }
         let (status, body) = handler?(request) ?? (404, Data())
+        guard status != Self.unreachable else {
+            return client?.urlProtocol(self, didFailWithError: URLError(.cannotFindHost)) ?? ()
+        }
         let response = HTTPURLResponse(
             url: request.url!, statusCode: status, httpVersion: "HTTP/1.1", headerFields: nil)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)

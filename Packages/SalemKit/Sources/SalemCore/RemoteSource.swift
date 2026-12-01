@@ -37,6 +37,15 @@ public protocol RemoteSource: Sendable {
     func download(_ path: RemotePath, to local: URL) async throws
 }
 
+/// Failures every backend reports the same way, so the sync can act on them (plan D8.7). Anything else a backend
+/// throws fails only the file or folder at hand.
+public enum RemoteSourceError: Error, Equatable {
+    /// Wrong user or password: the sync stops and asks for them.
+    case unauthorized
+    /// No way to the server: no network, an unknown name (away from home), a refused or dropped connection, a timeout.
+    case unreachable
+}
+
 /// Every file under some folders, and the folders that couldn't be listed.
 public struct RemoteListing: Sendable {
     public struct Failure: Sendable {

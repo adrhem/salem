@@ -115,6 +115,33 @@ public struct LibraryDatabase: Sendable {
     }
 }
 
+extension LibraryDatabase {
+    /// Adds `source` and returns its ID.
+    public func add(_ source: Source) async throws -> Int64 {
+        try await writer.write { db in
+            var source = source
+            try source.insert(db)
+            return source.id!
+        }
+    }
+
+    /// What's stored from a source: one entry per path.
+    public func syncEntries(of sourceID: Int64) async throws -> [SyncEntry] {
+        try await writer.read { try SyncEntry.filter(Column("sourceID") == sourceID).fetchAll($0) }
+    }
+
+    /// Drops `paths` of a source from the library, with their failed imports. A blob no other path points to goes
+    /// in the next sweep (`LibraryScanner.sweep`, plan D8.5).
+    public func removeEntries(_ paths: [String], of sourceID: Int64) async throws {
+        guard !paths.isEmpty else { return }
+        try await writer.write { db in
+            _ = try SyncEntry.filter(Column("sourceID") == sourceID && paths.contains(Column("path"))).deleteAll(db)
+            _ = try LibraryScanner.ImportAttempt
+                .filter(Column("sourceID") == sourceID && paths.contains(Column("path"))).deleteAll(db)
+        }
+    }
+}
+
 /// Where files come from: the app's Documents folder (copied in by hand, before sync) or a server (Phase 4).
 public struct Source: Codable, Identifiable, Equatable, Sendable, FetchableRecord, MutablePersistableRecord {
     public enum Kind: String, Codable, Sendable {
