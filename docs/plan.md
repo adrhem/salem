@@ -104,7 +104,7 @@ iOS only lets downloads continue while the app is suspended or terminated when t
 
 | Option | Pros | Cons |
 |---|---|---|
-| **WebDAV over HTTPS** | `URLSession` only, so no dependencies. System-managed background downloads that resume with HTTP Range. `PROPFIND` gives size, modification date and ETag | Requires a WebDAV server with TLS, e.g. `rclone serve webdav --read-only`, Caddy or Apache `mod_dav`, often in Docker |
+| **WebDAV over HTTPS** | `URLSession` only, so no dependencies. System-managed background downloads that resume with HTTP Range. `PROPFIND` gives size, modification date and ETag | Requires a WebDAV server with TLS, e.g. [hacdias/webdav](webdav-server.md) (tested), `rclone serve webdav --read-only` or Apache `mod_dav`, often in Docker |
 | SMB via AMSMB2 (wraps libsmb2) | Works with existing Samba shares; SMB2/3; mature | LGPL-2.1; no system background downloads; a C dependency |
 | SMB via SMBClient (pure Swift) | No C code | Documents SMB2 only; young project (0.3.x) |
 | SFTP (SwiftNIO SSH based) | Reuses SSH | Heavy dependency; same background limits as SMB |
@@ -293,10 +293,10 @@ Ordered by dependency. Every step ends with something verifiable and a proposed 
 - **Verify:** smooth scrolling and instant search with 20,000 tracks; changing a playlist's `onReturn` changes what happens when you come back to it.
 
 ### Phase 4: WebDAV sync (MVP part 2)
-- [ ] `RemoteSource`, `SyncPlanner` + tests, `SyncRunner`, Keychain wrapper.
-- [ ] `SalemSourceWebDAV`: `PROPFIND` listing, background `URLSession` downloads.
-- [ ] UI: add a server, browse it, pick folders, see progress and errors.
-- [ ] Docs: a minimal WebDAV server example (Docker + TLS).
+- [x] `RemoteSource`, `SyncPlanner` + tests, `SyncRunner`, Keychain wrapper.
+- [x] `SalemSourceWebDAV`: `PROPFIND` listing, background `URLSession` downloads.
+- [x] UI: add a server, browse it, pick folders, see progress and errors.
+- [x] Docs: a minimal WebDAV server example (Docker + TLS): [webdav-server.md](webdav-server.md).
 - [ ] Playlist folders: a folder marked as playlists (and its subfolders) doesn't form albums; a track also stored under an album folder stays in its album (D19, to be written when it lands).
 - **Verify:** against a real server: initial sync; add, change and delete a file on the server, then re-sync; sync two overlapping folders and check that shared files are stored once and survive deleting one of the folders; cut the network mid-sync; lock the phone during a long sync.
 
