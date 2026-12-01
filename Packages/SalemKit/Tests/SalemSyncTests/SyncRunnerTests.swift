@@ -74,7 +74,7 @@ struct SyncRunnerTests {
 
         var report = try await runner().sync()
         #expect(report.added == 0 && report.failures.map(\.path) == ["Albums/a.m4a", "Albums/b.m4a"])
-        #expect(report.failures[0].reason.contains("instead of"))
+        #expect(report.failures[0].reason == SizeMismatch(expected: 0, received: 0).localizedDescription)
         #expect(server.state.withLock { $0.waits }.sorted() == [.seconds(1), .seconds(1), .seconds(2), .seconds(2)])
 
         server.state.withLock { $0.shortened = [] }

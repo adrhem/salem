@@ -107,12 +107,29 @@ struct LibraryScannerTests {
         try FileManager.default.setAttributes([.modificationDate: modified], ofItemAtPath: url.path)
         let first = try await scanner.scan(documents)
         #expect(first.failures.count == 1)
+        let source = try await scanner.database.documentsSource().id!
+        #expect(try await scanner.skippedFiles(of: source) == first.failures)
 
         // Fixed in place with the same size and date: a scan can't tell, so it skips it with the same reason.
         try original.write(to: url)
         try FileManager.default.setAttributes([.modificationDate: modified], ofItemAtPath: url.path)
         #expect(try await scanner.scan(documents).failures == first.failures)
         #expect(try await scanner.scan(documents, retryingFailures: true).added == 1)
+        #expect(try await scanner.skippedFiles(of: source).isEmpty)
+    }
+
+    @Test func removingASourceRemovesItsMusic() async throws {
+        try put("tagged.flac", at: "a.flac")
+        try put("tagged.m4a", at: "b.m4a")
+        _ = try await scanner.scan(documents)
+        let source = try await scanner.database.documentsSource().id!
+        let summary = try await scanner.database.summary(of: source)
+        #expect(summary.files == 2 && summary.bytes > 0)
+
+        try await scanner.database.remove(source)
+        try await scanner.sweep()
+        #expect(try await contents().blobs.isEmpty)
+        #expect(try files(in: scanner.blobs.directory).isEmpty)
     }
 
     @Test func anIncompleteListingRemovesNothing() async throws {

@@ -103,6 +103,44 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         }
     }
 
+    /// A server to browse while adding or editing it. Listings only, so on any network, Wi-Fi only or not.
+    func browser(url: URL, user: String, password: String) -> (any RemoteSource)? {
+        downloads.map { WebDAVSource(root: url, user: user, password: password, wifiOnly: false, downloads: $0) }
+    }
+
+    /// A saved server to browse, signed in with its password from the Keychain.
+    func browser(for source: Source) throws -> (any RemoteSource)? {
+        guard let url = source.url, let user = source.user,
+            let password = try Keychain().password(for: url, user: user)
+        else { throw RemoteSourceError.unauthorized }
+        return browser(url: url, user: user, password: password)
+    }
+
+    /// Saves a new or changed server, with its password when given (the one stored is kept otherwise), and syncs it.
+    func save(_ source: Source, password: String?, replacing previous: Source? = nil) async throws {
+        guard let sync, let url = source.url, let user = source.user else { return }
+        if let password { try Keychain().setPassword(password, for: url, user: user) }
+        if let old = previous?.url, let oldUser = previous?.user, old != url || oldUser != user {
+            if password == nil, let stored = try Keychain().password(for: old, user: oldUser) {
+                try Keychain().setPassword(stored, for: url, user: user)
+            }
+            try Keychain().deletePassword(for: old, user: oldUser)
+        }
+        var source = source
+        if source.id == nil {
+            source.id = try await sync.library.database.add(source)
+        } else {
+            try await sync.library.database.update(source)
+        }
+        Task { await sync.sync(source, retryingFailures: true) }
+    }
+
+    /// Removes a server, its music and its password.
+    func remove(_ source: Source) async {
+        await sync?.remove(source)
+        if let url = source.url, let user = source.user { try? Keychain().deletePassword(for: url, user: user) }
+    }
+
     /// The system woke the app for its downloads, all finished (in staging): a sync stores them.
     func application(
         _ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,

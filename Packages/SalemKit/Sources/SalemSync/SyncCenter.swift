@@ -29,6 +29,8 @@ public final class SyncCenter {
     /// What each source is doing; a source that's idle isn't in it.
     public private(set) var states: [SourceID: State] = [:]
     public private(set) var outcomes: [SourceID: Outcome] = [:]
+    /// The only connection is cellular data or a hotspot: with `wifiOnly`, servers wait for Wi-Fi.
+    public private(set) var isOnlyExpensiveNetwork = false
 
     public let library: LibraryScanner
     /// Whether downloads keep off cellular data and hotspots: then a connection that's only those doesn't retry.
@@ -96,6 +98,7 @@ public final class SyncCenter {
 
     /// The network changed: servers stopped for lack of a connection sync again once there's one they may use.
     public func networkChanged(available: Bool, expensive: Bool) {
+        isOnlyExpensiveNetwork = available && expensive
         guard available, !(expensive && wifiOnly()) else { return }
         let unreachable = outcomes.compactMap { id, outcome in
             if case .finished(let report) = outcome, report.stopped == .unreachable { id } else { nil }
@@ -105,6 +108,27 @@ public final class SyncCenter {
                 if let source = try? await library.database.source(id) { await sync(source) }
             }
         }
+    }
+
+    /// Deletes `source` with its music, after the jobs queued before it (its own is cancelled): the sweep that frees
+    /// its blobs must not run beside another job.
+    public func remove(_ source: Source) async {
+        guard let id = source.id else { return }
+        jobs[id]?.cancel()
+        let previous = lane
+        let job = Task {
+            await previous?.value
+            do {
+                try await library.database.remove(id)
+                try await library.sweep()
+            } catch {
+                log.error("Couldn't remove \(source.name): \(error)")
+            }
+            outcomes[id] = nil
+            await onLibraryChanged?()
+        }
+        lane = job
+        await job.value
     }
 
     // MARK: Internals

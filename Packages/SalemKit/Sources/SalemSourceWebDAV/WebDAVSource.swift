@@ -139,6 +139,19 @@ public enum WebDAVError: Error, Equatable {
     case invalidResponse
 }
 
+extension WebDAVError: LocalizedError {
+    public var errorDescription: String? {
+        switch self {
+        case .notHTTPS: "The address must start with https://."
+        case .status(403): "The server doesn't allow access."
+        case .status(404): "Not found on the server."
+        case .status(let status) where status >= 500: "The server had an error (\(status))."
+        case .status(let status): "The server answered with error \(status)."
+        case .invalidResponse: "That address isn't a WebDAV server."
+        }
+    }
+}
+
 /// Collects each `<response>` of a multistatus body. Elements are matched by local name in the `DAV:` namespace,
 /// whatever prefix the server uses (`D:`, `d:`, `lp1:` or none). An empty property (listed as missing) reads as nil.
 final class MultiStatusReader: NSObject, XMLParserDelegate {

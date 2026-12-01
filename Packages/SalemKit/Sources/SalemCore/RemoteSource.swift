@@ -48,6 +48,15 @@ public enum RemoteSourceError: Error, Equatable {
     case unreachable
 }
 
+extension RemoteSourceError: LocalizedError {
+    public var errorDescription: String? {
+        switch self {
+        case .unauthorized: "Wrong user or password."
+        case .unreachable: "Can't reach the server."
+        }
+    }
+}
+
 /// Every file under some folders, and the folders that couldn't be listed.
 public struct RemoteListing: Sendable {
     public struct Failure: Sendable {

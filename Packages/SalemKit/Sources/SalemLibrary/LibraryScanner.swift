@@ -118,7 +118,7 @@ public struct LibraryScanner: Sendable {
         return report
     }
 
-    static let crashedReason = "The app stopped while importing this file; it's skipped until the file changes."
+    static let crashedReason = "The app stopped while importing it."
 
     /// Imports at once. Each one hashes, remuxes and decodes on its own core; a phone has six, and the UI and the
     /// music playing need theirs.
@@ -147,6 +147,20 @@ public struct LibraryScanner: Sendable {
         }
     }
 
+    /// The files of a source that failed to import, and why, by path: skipped until they change. Ask between jobs:
+    /// during one, a file being imported alone would read as one that stopped the app.
+    public func skippedFiles(of sourceID: Int64) async throws -> [Failure] {
+        try await database.writer.read { db in
+            try ImportAttempt.filter(Column("sourceID") == sourceID).order(Column("path")).fetchAll(db)
+                .compactMap { attempt in
+                    // nil: one of several imported at once when the app stopped; the next job tries it again alone.
+                    attempt.reason.map {
+                        Failure(path: attempt.path, reason: $0 == Self.importingAlone ? Self.crashedReason : $0)
+                    }
+                }
+        }
+    }
+
     /// Imports `file`, marking it in `importAttempt` meanwhile (`marker` as the reason). Nil when it was added; its
     /// failure otherwise, remembered so it's skipped until it changes. Throws only when the database does.
     private func importFile(_ file: File, sourceID: Int64, marker: String? = nil) async throws -> Failure? {
@@ -159,7 +173,7 @@ public struct LibraryScanner: Sendable {
             return nil
         } catch {
             var failed = attempt
-            failed.reason = String(describing: error)
+            failed.reason = error.localizedDescription
             try await database.writer.write { [failed] in try failed.save($0) }
             return Failure(path: file.path, reason: failed.reason ?? "")
         }

@@ -107,6 +107,17 @@ struct SyncCenterTests {
         #expect(try await library.database.syncEntries(of: a.id!).isEmpty)
     }
 
+    @Test func removingAServerDeletesItAndForgetsItsOutcome() async throws {
+        let a = try await add("A")
+        let b = try await add("B")
+        await center.sync(b)
+        async let job: Void = center.sync(a)
+        async let removal: Void = center.remove(b)
+        _ = await (job, removal)
+        #expect(try await library.database.sources().map(\.name) == ["A"])
+        #expect(center.outcomes[b.id!] == nil && center.outcomes[a.id!] != nil)
+    }
+
     func add(_ name: String) async throws -> Source {
         var source = Source(kind: .webdav, name: name, url: URL(string: "https://\(name).test/"), folders: ["Music"])
         source.id = try await library.database.add(source)

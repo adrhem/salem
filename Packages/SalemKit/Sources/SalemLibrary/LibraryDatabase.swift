@@ -130,6 +130,35 @@ extension LibraryDatabase {
         }
     }
 
+    /// Saves a changed source: its name, address, user or folders.
+    public func update(_ source: Source) async throws {
+        try await writer.write { try source.update($0) }
+    }
+
+    /// Deletes a source with what came from it. Its blobs no other source points to go in the next sweep
+    /// (`LibraryScanner.sweep`).
+    ///
+    /// ponytail: its saved playlists (folder rules, queues) stay in `playlist`, unreachable: source IDs are never
+    /// reused. Delete them here if the table ever grows enough to matter.
+    public func remove(_ id: SourceID) async throws {
+        _ = try await writer.write { try Source.deleteOne($0, id: id) }
+    }
+
+    /// How many files a source has in the library, and the bytes they take (a file shared with another source counts
+    /// in both).
+    public func summary(of id: SourceID) async throws -> (files: Int, bytes: Int64) {
+        try await writer.read { db in
+            let row = try Row.fetchOne(
+                db,
+                sql: """
+                    SELECT COUNT(*) AS files, COALESCE(SUM(blob.size), 0) AS bytes
+                    FROM syncEntry JOIN blob ON blob.id = syncEntry.blobID WHERE syncEntry.sourceID = ?
+                    """,
+                arguments: [id])
+            return (row?["files"] ?? 0, row?["bytes"] ?? 0)
+        }
+    }
+
     /// Every source: Documents first, then the servers by name.
     public func sources() async throws -> [Source] {
         try await writer.read { try Source.order(sql: "kind = 'documents' DESC, name").fetchAll($0) }

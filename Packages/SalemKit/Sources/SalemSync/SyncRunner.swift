@@ -153,7 +153,7 @@ public struct SyncRunner: Sendable {
                         report.stopped = report.stopped ?? stop
                         group.cancelAll()
                     } else {
-                        report.failures.append(.init(path: file.path, reason: String(describing: error)))
+                        report.failures.append(.init(path: file.path, reason: error.localizedDescription))
                     }
                 }
             }
@@ -190,9 +190,9 @@ public struct SyncRunner: Sendable {
 }
 
 /// A download that ended with another size than the listing said: cut short, or changed meanwhile.
-struct SizeMismatch: Error, CustomStringConvertible {
+struct SizeMismatch: LocalizedError {
     let expected: Int64
     let received: Int64
 
-    var description: String { "Downloaded \(received) bytes instead of \(expected)." }
+    var errorDescription: String? { "The download was cut short or changed on the server." }
 }

@@ -24,9 +24,7 @@ public struct SyncPlan: Equatable, Sendable {
     ///   - stored: each stored path as the server described it when it was downloaded (`syncEntry`).
     ///   - roots: the folders selected on this server (plan D8.1).
     public init(listing: RemoteListing, stored: [RemoteEntry], roots: [RemotePath]) {
-        let selected = { (path: RemotePath) in
-            roots.contains { $0.isEmpty || path.hasPrefix($0 + "/") }
-        }
+        let selected = FolderChoice(roots).covers
         var remote: [RemotePath: RemoteEntry] = [:]  // overlapping roots may list a file twice
         for file in listing.files
         where !file.isDirectory && selected(file.path)
