@@ -48,6 +48,8 @@ struct NowPlayingView: View {
                         .foregroundStyle(player.rules.shuffle ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
                         .accessibilityValue(player.rules.shuffle ? "On" : "Off")
                     Spacer()
+                    if let format = track.format { FormatBadge(format: format) }
+                    Spacer()
                     RepeatButton(player: player)
                 }
                 .font(.subheadline)
@@ -56,6 +58,38 @@ struct NowPlayingView: View {
         } else {
             ContentUnavailableView("Nothing playing", systemImage: "music.note")
         }
+    }
+}
+
+/// What's playing, in the accent color: "FLAC · 96 kHz/24-bit", with a box when it's stored remuxed into MP4 (plan D2).
+struct FormatBadge: View {
+    let format: AudioFormat
+    @AppStorage(Accent.key) private var accent = Accent.red
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(format.label)
+            if format.remuxed {
+                Image(systemName: "shippingbox.fill").accessibilityLabel("Remuxed into MP4")
+            }
+        }
+        .font(.caption2.weight(.semibold))
+        .monospacedDigit()
+        .lineLimit(1)
+        .foregroundStyle(accent.color)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(accent.color.opacity(0.15), in: .capsule)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+extension AudioFormat {
+    /// "FLAC · 96 kHz/24-bit", "AAC · 44.1 kHz".
+    var label: String {
+        let kilohertz = (Double(sampleRate) / 1000).formatted(.number.precision(.fractionLength(0...1)))
+        let rate = ["\(kilohertz) kHz", bitDepth.map { "\($0)-bit" }].compactMap(\.self).joined(separator: "/")
+        return "\(codec) · \(rate)"
     }
 }
 

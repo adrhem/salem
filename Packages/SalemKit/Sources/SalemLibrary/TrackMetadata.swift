@@ -8,11 +8,57 @@ public struct TrackMetadata: Equatable, Sendable {
     public var tags: [String: [String]]
     /// The cover's encoded image bytes (JPEG, PNG...).
     public var cover: Data?
+    /// Nil when the file doesn't say.
+    public var format: AudioFormat?
 
-    public init(duration: Double, tags: [String: [String]] = [:], cover: Data? = nil) {
+    public init(duration: Double, tags: [String: [String]] = [:], cover: Data? = nil, format: AudioFormat? = nil) {
         self.duration = duration
         self.tags = tags
         self.cover = cover
+        self.format = format
+    }
+}
+
+/// How a track is encoded, as Now Playing shows it: "FLAC · 96 kHz/24-bit".
+public struct AudioFormat: Codable, Equatable, Sendable {
+    /// "FLAC", "ALAC", "AAC", or the codec's four-character code for anything else.
+    public var codec: String
+    /// Hertz.
+    public var sampleRate: Int
+    /// The source's bits per sample; nil for a lossy codec, which has none.
+    public var bitDepth: Int?
+    /// Stored remuxed from FLAC into MP4 (plan D2), not as the original file.
+    public var remuxed = false
+
+    public init(codec: String, sampleRate: Int, bitDepth: Int?, remuxed: Bool = false) {
+        self.codec = codec
+        self.sampleRate = sampleRate
+        self.bitDepth = bitDepth
+        self.remuxed = remuxed
+    }
+
+    /// From an MP4 audio track's format description. ALAC states its source bit depth in its format flags.
+    init(_ description: AudioStreamBasicDescription) {
+        let alacBits: [UInt32: Int] = [
+            kAppleLosslessFormatFlag_16BitSourceData: 16, kAppleLosslessFormatFlag_20BitSourceData: 20,
+            kAppleLosslessFormatFlag_24BitSourceData: 24, kAppleLosslessFormatFlag_32BitSourceData: 32,
+        ]
+        let id = description.mFormatID
+        let codec =
+            switch id {
+            case kAudioFormatAppleLossless: "ALAC"
+            case kAudioFormatFLAC: "FLAC"
+            case kAudioFormatMPEG4AAC, kAudioFormatMPEG4AAC_HE, kAudioFormatMPEG4AAC_HE_V2, kAudioFormatMPEG4AAC_LD,
+                kAudioFormatMPEG4AAC_ELD:
+                "AAC"
+            default:
+                String(bytes: withUnsafeBytes(of: id.bigEndian, Array.init), encoding: .ascii)?
+                    .trimmingCharacters(in: .whitespaces).uppercased() ?? "?"
+            }
+        let lossless = id == kAudioFormatAppleLossless || id == kAudioFormatFLAC
+        self.init(
+            codec: codec, sampleRate: Int(description.mSampleRate),
+            bitDepth: lossless ? alacBits[description.mFormatFlags] : nil)
     }
 }
 
@@ -20,7 +66,11 @@ extension TrackMetadata {
     /// From a FLAC file's own metadata. The cover is the front-cover picture, or else the first one.
     public init(flac: FLACMetadata) {
         let front = flac.pictures.first { $0.type == 3 } ?? flac.pictures.first
-        self.init(duration: flac.streamInfo.duration, tags: flac.tags, cover: front?.data)
+        let info = flac.streamInfo
+        self.init(
+            duration: info.duration, tags: flac.tags, cover: front?.data,
+            format: AudioFormat(codec: "FLAC", sampleRate: info.sampleRate, bitDepth: info.bitsPerSample, remuxed: true)
+        )
     }
 
     /// Reads an M4A file (AAC or ALAC) through AVFoundation, mapping iTunes atoms to Vorbis comment names.
@@ -28,9 +78,10 @@ extension TrackMetadata {
     public init(m4a url: URL) async throws {
         let asset = AVURLAsset(url: url)
         // A video, or anything else renamed .m4a, is not a track.
-        guard try await !asset.loadTracks(withMediaType: .audio).isEmpty else {
+        guard let audio = try await asset.loadTracks(withMediaType: .audio).first else {
             throw CocoaError(.fileReadCorruptFile, userInfo: [NSURLErrorKey: url])
         }
+        let format = try await audio.load(.formatDescriptions).first?.audioStreamBasicDescription.map(AudioFormat.init)
         var tags: [String: [String]] = [:]
         var cover: Data?
         for item in try await asset.loadMetadata(for: .iTunesMetadata) {
@@ -53,7 +104,7 @@ extension TrackMetadata {
                 tags[key, default: []].append(value)
             }
         }
-        self.init(duration: try await asset.load(.duration).seconds, tags: tags, cover: cover)
+        self.init(duration: try await asset.load(.duration).seconds, tags: tags, cover: cover, format: format)
     }
 
     /// iTunes atoms (as AVFoundation identifiers) and their usual Vorbis comment names.
@@ -96,7 +147,8 @@ extension Track {
             year: number("DATE") ?? number("YEAR"),
             duration: metadata.duration,
             tags: tags,
-            artworkID: artworkID
+            artworkID: artworkID,
+            format: metadata.format
         )
     }
 }

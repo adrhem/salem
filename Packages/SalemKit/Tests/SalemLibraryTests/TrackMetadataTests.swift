@@ -24,6 +24,13 @@ struct TrackMetadataTests {
         #expect(metadata.cover?.starts(with: [0x89, 0x50, 0x4E, 0x47]) == true)  // PNG
     }
 
+    @Test func theFormatComesFromTheStreamInfoOrTheMP4Track() async throws {
+        let flac = TrackMetadata(flac: try FLACMetadata(contentsOf: fixture("stereo24", "flac")))
+        #expect(flac.format == AudioFormat(codec: "FLAC", sampleRate: 96_000, bitDepth: 24, remuxed: true))
+        let alac = try await TrackMetadata(m4a: fixture("tagged", "m4a"))
+        #expect(alac.format == AudioFormat(codec: "ALAC", sampleRate: 44_100, bitDepth: 16))
+    }
+
     @Test func fromM4AKeepsFreeformAtoms() async throws {
         // What rsgain writes for ReplayGain (plan D12).
         let m4a = try addingFreeformAtom(
