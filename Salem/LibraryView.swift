@@ -39,12 +39,8 @@ struct LayoutPicker: View {
         }
         .pickerStyle(.segmented)
         .labelStyle(.iconOnly)
+        .controlSize(.small)
         .fixedSize()
-    }
-
-    /// In the toolbar, without the glass the toolbar would draw around the picker's own.
-    static func item(_ layout: Binding<Layout>) -> some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) { LayoutPicker(layout: layout) }.sharedBackgroundVisibility(.hidden)
     }
 }
 
@@ -101,11 +97,16 @@ struct SortMenu<Order: SortOrder>: View {
     @Binding var order: Order
 
     var body: some View {
-        Menu("Sort", systemImage: "arrow.up.arrow.down") {
+        Menu {
             Picker("Sort By", selection: $order.animation()) {
                 ForEach(Order.allCases, id: \.self) { Text($0.label) }
             }
+        } label: {
+            Label(order.label, systemImage: "arrow.up.arrow.down").font(.footnote.weight(.medium))
         }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .accessibilityLabel("Sort")
         .accessibilityValue(order.label)
     }
 }
@@ -136,9 +137,9 @@ struct LibraryHome: View {
                 // stays at the top while scrolling. A bar outside the scroll view changed the safe area whenever the
                 // large title collapsed, which moved the content, which expanded the title: on a slow pull it shook.
                 switch shelf {
-                case .playlists: RecentlyPlayedShelf(layout: playlistsLayout) { picker }
-                case .albums: AlbumShelf(layout: albumsLayout, order: albumOrder) { picker }
-                case .folders: FolderShelf(layout: foldersLayout, order: folderOrder) { picker }
+                case .playlists: RecentlyPlayedShelf(layout: playlistsLayout) { header }
+                case .albums: AlbumShelf(layout: albumsLayout, order: albumOrder) { header }
+                case .folders: FolderShelf(layout: foldersLayout, order: folderOrder) { header }
                 }
             }
         }
@@ -146,25 +147,25 @@ struct LibraryHome: View {
         .searchable(
             text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Titles, artists, albums"
         )
-        .toolbar {
-            if query.isEmpty {
-                ToolbarItem(placement: .topBarTrailing) {
-                    switch shelf {
-                    case .playlists: EmptyView()  // the latest played first: that's what the shelf is
-                    case .albums: SortMenu(order: $albumOrder)
-                    case .folders: SortMenu(order: $folderOrder)
-                    }
-                }
-                LayoutPicker.item(layout)
-            }
-        }
     }
 
-    private var picker: some View {
-        Picker("Show", selection: $shelf) {
-            ForEach(Shelf.allCases, id: \.self) { Text($0.rawValue) }
+    /// The shelf picker, and under it the shelf's sort order (Playlists have one: latest played first) and layout.
+    private var header: some View {
+        VStack(spacing: 10) {
+            Picker("Show", selection: $shelf) {
+                ForEach(Shelf.allCases, id: \.self) { Text($0.rawValue) }
+            }
+            .pickerStyle(.segmented)
+            HStack {
+                switch shelf {
+                case .playlists: EmptyView()
+                case .albums: SortMenu(order: $albumOrder)
+                case .folders: SortMenu(order: $folderOrder)
+                }
+                Spacer()
+                LayoutPicker(layout: layout)
+            }
         }
-        .pickerStyle(.segmented)
     }
 
     /// The layout of the shelf showing.
@@ -444,9 +445,13 @@ struct ArtistView: View {
     @AppStorage("layout.albums") private var layout = Layout.grid
 
     var body: some View {
-        AlbumShelf(layout: layout, artist: artist) { EmptyView() }
-            .navigationTitle(artist.name)
-            .toolbar { LayoutPicker.item($layout) }
+        AlbumShelf(layout: layout, artist: artist) {
+            HStack {
+                Spacer()
+                LayoutPicker(layout: $layout)
+            }
+        }
+        .navigationTitle(artist.name)
     }
 }
 
