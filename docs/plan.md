@@ -79,6 +79,7 @@ Draft schema:
 - `sync_entry`: one row per remote path `(source, relative path)` with its remote size, mtime, ETag and the blob it points to. Many paths can point to one blob.
 - `playlist`: one per source (folder or album), created the first time it's played or its rules are edited, with its rules as JSON (D10).
 - `playlist_state`: one per playlist, its queue as JSON (order, position, second) and when it was last played; the latest is what launch restores.
+- `track_play`: plays per track (a blob): a count and when it was last played (D17).
 - `track_fts` (FTS5).
 
 Albums are derived with `GROUP BY` or a view. Because tracks are per blob, a song present in several synced folders shows up once in albums and search.
@@ -236,6 +237,12 @@ Rules are edited in a per-playlist settings screen (Phase 3). New playlists star
 
 ---
 
+### D17. Play counts ✅
+
+- A play is counted per track (per blob), once per listen: when the track ends, or once half of it has played (checked every 5 seconds while playing and when leaving the track). Repeat one counts each time around.
+- An album's or a folder's plays are the sum of its tracks', wherever they were played from (an album's tracks played from a folder count for the album). "Most Played" sorts the Albums and Folders shelves by it; Playlists stay latest played first.
+- Limits accepted: a retagged file is a new blob and starts at zero; the halfway mark is a position, so a seek past half counts, and a track resumed past half after a relaunch counts again.
+
 ## 3. Phases
 
 Ordered by dependency. Every step ends with something verifiable and a proposed commit message.
@@ -275,6 +282,14 @@ Ordered by dependency. Every step ends with something verifiable and a proposed 
   - [x] Delete vanished paths in chunks: not needed. Apple's SQLite allows 500,000 variables (measured on macOS and the iOS Simulator, SQLite 3.54), far above any library.
   - [x] A faster CRC-16 (slicing-by-8 between 0xFF bytes found with memchr: about 4× faster) and three imports in parallel (3× faster for M4A; FLAC gains little, as AVFoundation decodes one file at a time per process). A file in flight when the app stopped is retried alone, so a second stop names the culprit.
   - [x] Native FLAC with neither length nor MD5: the original is decoded with AudioToolbox (`ExtAudioFile`), which opens it sample-exact where AVFoundation can't (-12780). The remux is still decoded with AVFoundation, the reader that plays it.
+- Adjustments before Phase 4:
+  - [x] An album's artist opens their albums.
+  - [x] List or grid as a segmented control showing the current one.
+  - [x] Sort Albums by artist or title (A–Z, Z–A) or Most Played (D17), and Folders by name or Most Played; remembered per shelf (D15).
+  - [x] An A–Z index on the right of Albums and Folders (30 or more, sorted by name): the letter under the finger is magnified, letting go scrolls there. Digits and symbols under #, other scripts (Cyrillic, Japanese…) under a last globe entry.
+  - [x] A play button on every album, folder and playlist tile (the one playing keeps its mark); a long press offers Play and Shuffle.
+  - [x] The tab bar shrinks while scrolling down and is hidden on album and folder screens; the mini player is larger.
+  - [x] Covers full screen with pinch to zoom, from Now Playing and album and folder screens.
 - **Verify:** smooth scrolling and instant search with 20,000 tracks; changing a playlist's `onReturn` changes what happens when you come back to it.
 
 ### Phase 4: WebDAV sync (MVP part 2)
@@ -313,6 +328,7 @@ Ideas worth keeping, not commitments. Each one starts with a proposal (options, 
   - Out of scope: Ogg Vorbis, which iOS doesn't play natively.
 - **Import and remove originals ("inbox" mode).** Files copied into Documents are imported, verified and then deleted, so a local FLAC isn't stored twice; tracks stay in the library until removed in the app. Needs a way to delete tracks in the app and a setting to choose between mirror and inbox. Synced files already keep only the stored copy (D8).
 - **Free space by evicting playlists.** When a new playlist (folder, album, artist, custom) doesn't fit, offer to remove the local copies of the playlists played least recently. The user confirms, and a playlist can be pinned so it's never offered. A blob is freed only when no kept playlist references it (D8 reference counting). An evicted playlist stays in the library as "not downloaded" and downloads again on demand. The server copy is never touched. Needs a per-playlist last-played date from an injected clock.
+- **Sort names.** Read the sort tags (`ALBUMARTISTSORT`, `ARTISTSORT`, `ALBUMSORT`; M4A `soaa`, `soar`, `soal`) and sort and index by them when present, so "The Beatles" goes under B. Without them, a rule that ignores a leading "The" is the fallback to consider. Non-Latin names could be indexed by a transliteration instead of one shared group.
 - **Listen without downloading.** Stream from WebDAV first, then SMB once its backend exists (Phase 9). Spike first. The D2 remux needs the whole file, so a remote native FLAC would take the inaccurate seek path that D2 measured. Options to compare: progressive download into a cache with the remux at the end, accepting approximate seeks while streaming; serving MP4 from the server; an `AVAssetResourceLoaderDelegate` serving byte ranges (also the way to stream over SMB, which AVFoundation can't open). The cache shares its size limit with playlist eviction.
 
 ---
