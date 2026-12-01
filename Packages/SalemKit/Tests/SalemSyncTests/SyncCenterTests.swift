@@ -118,6 +118,27 @@ struct SyncCenterTests {
         #expect(center.outcomes[b.id!] == nil && center.outcomes[a.id!] != nil)
     }
 
+    /// Paused: its downloads stop and nothing syncs it, until it's resumed. The app is told, to keep it.
+    @Test func aPausedServerSyncsOnlyOnceResumed() async throws {
+        var kept: [Set<SourceID>] = []
+        center.onPausedChanged = { kept.append($0) }
+        let a = try await add("A")
+        await center.pause(a)
+        await center.sync(a, retryingFailures: true)
+        #expect(calls.all == ["A stop"])
+        #expect(center.paused == [a.id!])
+
+        await center.resume(a)
+        #expect(calls.all == ["A stop", "A list Music"])
+        #expect(kept == [[a.id!], []])
+    }
+
+    @Test func removingAServerStopsItsDownloads() async throws {
+        let a = try await add("A")
+        await center.remove(a)
+        #expect(calls.all == ["A stop"])
+    }
+
     func add(_ name: String) async throws -> Source {
         var source = Source(kind: .webdav, name: name, url: URL(string: "https://\(name).test/"), folders: ["Music"])
         source.id = try await library.database.add(source)

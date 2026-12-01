@@ -160,7 +160,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         configuration.sessionSendsLaunchEvents = true
         configuration.isDiscretionary = false  // the user asked for it: don't wait for a charger
         let downloads = DownloadSession(configuration: configuration, staging: library.appending(path: "staging"))
-        let sync = SyncCenter(library: scanner, documents: .documentsDirectory) { source in
+        let paused = UserDefaults.standard.array(forKey: Self.pausedKey) as? [SourceID] ?? []
+        let sync = SyncCenter(library: scanner, documents: .documentsDirectory, paused: Set(paused)) { source in
             guard let url = source.url, let user = source.user,
                 let password = try Keychain().password(for: url, user: user)
             else { throw RemoteSourceError.unauthorized }
@@ -168,6 +169,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
                 root: url, user: user, password: password, wifiOnly: Self.wifiOnly, downloads: downloads)
         }
         sync.wifiOnly = { Self.wifiOnly }
+        sync.onPausedChanged = { UserDefaults.standard.set(Array($0), forKey: Self.pausedKey) }
         sync.keepAlive = { cancel in
             let time = BackgroundTime("Library sync", onExpiry: cancel)
             return { time.end() }
@@ -194,6 +196,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             await reconcilePlayer(with: playlist.source, playlist.rules)
         }
     }
+
+    /// The servers paused in Sources, kept between launches (plan D15).
+    private static let pausedKey = "sync.paused"
 
     /// "Wi-Fi only" in Settings (plan D8.7, D15), on unless turned off.
     static let wifiOnlyKey = "sync.wifiOnly"

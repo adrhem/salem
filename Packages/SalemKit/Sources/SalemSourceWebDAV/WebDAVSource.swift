@@ -58,6 +58,12 @@ public struct WebDAVSource: RemoteSource {
         }
     }
 
+    /// ponytail: by address, so a second source on the same server whose folder is inside this one's loses its
+    /// downloads too; they start again at its next sync. Exact: tag each download with its source.
+    public func stopDownloads() async {
+        await downloads.cancel(under: root.absoluteString)
+    }
+
     // MARK: Internals
 
     /// Only what the planner needs (plan D8.2).

@@ -183,6 +183,26 @@ struct WebDAVSourceTests {
         }
     }
 
+    /// A paused or removed server's downloads stop; another server's, in the same session, go on.
+    @Test(.timeLimit(.minutes(1))) func stopsOnlyThisServersDownloads() async throws {
+        let source = source(FakeWebDAV.serve { _ in (FakeWebDAV.hang, Data()) })
+        let other = WebDAVSource(
+            root: URL(string: "https://other.test/music")!, user: user, password: password,
+            downloads: source.downloads)
+        let local = URL.temporaryDirectory.appending(path: "download-\(UUID().uuidString).flac")
+        let download = Task { try await source.download(file("a.flac"), to: local) }
+        var waited = 0
+        while await source.downloads.session.allTasks.isEmpty && waited < 200 {
+            try await Task.sleep(for: .milliseconds(5))
+            waited += 1
+        }
+
+        await other.stopDownloads()
+        #expect(await source.downloads.session.allTasks.map(\.state) == [.running])
+        await source.stopDownloads()
+        await #expect(throws: URLError.self) { try await download.value }
+    }
+
     /// No trailing "/" in the address: the root is a folder anyway. Downloads stage in a folder of their own.
     func source(_ host: String, root: String? = nil) -> WebDAVSource {
         let configuration = URLSessionConfiguration.ephemeral
@@ -210,6 +230,8 @@ final class FakeWebDAV: URLProtocol {
     static let handlers = Mutex<[String: Handler]>([:])
     /// A status that makes the request fail as if the server's name didn't resolve.
     static let unreachable = -1
+    /// A status that never answers: the request runs until it's cancelled.
+    static let hang = -2
 
     /// Registers `handler` and returns the host it answers on.
     static func serve(_ handler: @escaping Handler) -> String {
@@ -225,6 +247,7 @@ final class FakeWebDAV: URLProtocol {
     override func startLoading() {
         let handler = Self.handlers.withLock { $0[request.url?.host() ?? ""] }
         let (status, body) = handler?(request) ?? (404, Data())
+        guard status != Self.hang else { return }
         guard status != Self.unreachable else {
             return client?.urlProtocol(self, didFailWithError: URLError(.cannotFindHost)) ?? ()
         }

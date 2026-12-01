@@ -28,6 +28,7 @@ struct SourcesView: View {
                         .swipeActions {
                             if summary.source.kind == .webdav {
                                 Button("Remove", systemImage: "trash") { removing = summary.source }.tint(.red)
+                                PauseButton(source: summary.source)
                             }
                         }
                     }
@@ -119,7 +120,7 @@ private struct StatusLine: View {
 
 /// What a source is doing, or how its last job went, in a few words; what the user can do about it.
 struct SourceStatus {
-    enum Action { case syncNow, signIn, chooseFolders }
+    enum Action { case syncNow, signIn, chooseFolders, resume }
 
     var text: String
     var isProblem = false
@@ -131,13 +132,21 @@ struct SourceStatus {
     @MainActor
     init(of source: Source, in sync: SyncCenter?) {
         let id = source.id ?? 0
+        if sync?.paused.contains(id) == true {
+            text = "Paused"
+            action = .resume
+            return
+        }
         switch sync?.states[id] {
         case .waiting?:
             text = "Waiting to sync"
             isSyncing = true
             return
         case .syncing(let progress?)? where progress.totalFiles > 0:
-            text = "Downloading \(progress.files.formatted()) of \(counting(progress.totalFiles, "track"))"
+            let bytes = progress.bytes.formatted(.byteCount(style: .file))
+            let total = progress.totalBytes.formatted(.byteCount(style: .file))
+            text =
+                "Downloading \(progress.files.formatted()) of \(counting(progress.totalFiles, "track")) · \(bytes) of \(total)"
             isSyncing = true
             self.progress = progress.fraction
             return
@@ -272,9 +281,13 @@ private struct SourceDetail: View {
                     switch status.action {
                     case .signIn: Button("Sign In…") { editing = true }
                     case .chooseFolders: Button("Choose Folders…") { choosing = true }
+                    case .resume: PauseButton(source: source).labelStyle(.titleOnly)
                     case .syncNow:
                         Button("Sync Now") { Task { await app.sync?.sync(source, retryingFailures: true) } }
                             .disabled(status.isSyncing)
+                    }
+                    if source.kind == .webdav && status.action != .resume {
+                        PauseButton(source: source).labelStyle(.titleOnly)
                     }
                 } footer: {
                     HStack(alignment: .firstTextBaseline) {
@@ -352,6 +365,20 @@ private struct SourceDetail: View {
             failures += report.failures.filter { !known.contains($0.path) }
         }
         skipped = failures.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
+    }
+}
+
+/// Pause Syncing, or Resume Syncing for a paused server.
+private struct PauseButton: View {
+    let source: Source
+    @Environment(AppDelegate.self) private var app
+
+    var body: some View {
+        if app.sync?.paused.contains(source.id ?? 0) == true {
+            Button("Resume Syncing", systemImage: "play") { Task { await app.sync?.resume(source) } }
+        } else {
+            Button("Pause Syncing", systemImage: "pause") { Task { await app.sync?.pause(source) } }
+        }
     }
 }
 

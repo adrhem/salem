@@ -31,10 +31,14 @@ public final class SyncCenter {
     public private(set) var outcomes: [SourceID: Outcome] = [:]
     /// The only connection is cellular data or a hotspot: with `wifiOnly`, servers wait for Wi-Fi.
     public private(set) var isOnlyExpensiveNetwork = false
+    /// Servers the user paused: nothing syncs them until they're resumed.
+    public private(set) var paused: Set<SourceID>
 
     public let library: LibraryScanner
     /// Whether downloads keep off cellular data and hotspots: then a connection that's only those doesn't retry.
     @ObservationIgnored public var wifiOnly: () -> Bool = { true }
+    /// Each time `paused` changes, so the app can keep it for the next launch.
+    @ObservationIgnored public var onPausedChanged: (Set<SourceID>) -> Void = { _ in }
     /// After a job that added or removed files: views reload, the queue playing follows.
     @ObservationIgnored public var onLibraryChanged: (() async -> Void)?
     /// Called as each job starts, with what cancels it; what it returns, as it ends. The app asks for background time
@@ -53,19 +57,22 @@ public final class SyncCenter {
     ///   - documents: the folder the Documents source scans.
     ///   - makeRemote: the server behind a source, signed in; throws `RemoteSourceError.unauthorized` without a
     ///     password.
+    ///   - paused: the servers paused when the app last ran.
     public init(
-        library: LibraryScanner, documents: URL, makeRemote: @escaping (Source) throws -> any RemoteSource
+        library: LibraryScanner, documents: URL, paused: Set<SourceID> = [],
+        makeRemote: @escaping (Source) throws -> any RemoteSource
     ) {
         self.library = library
         self.documents = documents
+        self.paused = paused
         self.makeRemote = makeRemote
     }
 
     /// Syncs `source` (scans it, for Documents) after the jobs queued before it, and returns once it's done. If it's
     /// already queued or running, waits for that job instead; with `retryingFailures`, then runs once more, retrying
-    /// files that failed before (the user asked).
+    /// files that failed before (the user asked). Not while it's paused.
     public func sync(_ source: Source, retryingFailures: Bool = false) async {
-        guard let id = source.id else { return }
+        guard let id = source.id, !paused.contains(id) else { return }
         if let job = jobs[id] {
             await job.value
             guard retryingFailures else { return }
@@ -75,7 +82,8 @@ public final class SyncCenter {
         let previous = lane
         let job = Task {
             await previous?.value
-            await run(source, id: id, retryingFailures: retryingFailures)
+            // Paused or removed while queued.
+            if !Task.isCancelled { await run(source, id: id, retryingFailures: retryingFailures) }
             states[id] = nil
             jobs[id] = nil
         }
@@ -110,11 +118,28 @@ public final class SyncCenter {
         }
     }
 
+    /// Stops syncing `source` until it's resumed: its job is cancelled, between two files, and its downloads stop.
+    /// What's stored stays; resuming downloads what's left, a file cut short from its start.
+    public func pause(_ source: Source) async {
+        guard let id = source.id, source.kind != .documents else { return }
+        paused.insert(id)
+        onPausedChanged(paused)
+        await stop(source)
+    }
+
+    /// Syncs `source` again, and from now on as any other.
+    public func resume(_ source: Source) async {
+        guard let id = source.id, paused.remove(id) != nil else { return }
+        onPausedChanged(paused)
+        await sync(source)
+    }
+
     /// Deletes `source` with its music, after the jobs queued before it (its own is cancelled): the sweep that frees
     /// its blobs must not run beside another job.
     public func remove(_ source: Source) async {
         guard let id = source.id else { return }
-        jobs[id]?.cancel()
+        await stop(source)
+        if paused.remove(id) != nil { onPausedChanged(paused) }
         let previous = lane
         let job = Task {
             await previous?.value
@@ -132,6 +157,14 @@ public final class SyncCenter {
     }
 
     // MARK: Internals
+
+    /// Cancels `source`'s job and its downloads still running in the background.
+    private func stop(_ source: Source) async {
+        guard let id = source.id else { return }
+        jobs[id]?.cancel()
+        guard source.kind != .documents, let remote = try? makeRemote(source) else { return }
+        await remote.stopDownloads()
+    }
 
     private func isDue(_ source: Source, _ interval: TimeInterval?) -> Bool {
         guard source.kind != .documents, let interval, let synced = source.syncedAt else { return true }

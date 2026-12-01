@@ -223,6 +223,10 @@ final class FakeRemote: RemoteSource {
         }
     }
 
+    func stopDownloads() async {
+        record("\(name) stop")
+    }
+
     func download(_ entry: RemoteEntry, to local: URL) async throws {
         let path = entry.path
         record("\(name) download \(path)")

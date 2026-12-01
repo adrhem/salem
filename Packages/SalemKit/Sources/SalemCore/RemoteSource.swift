@@ -37,6 +37,14 @@ public protocol RemoteSource: Sendable {
     /// path: a backend that keeps finished downloads for later (a background session) must tell one version of a file
     /// from another.
     func download(_ entry: RemoteEntry, to local: URL) async throws
+    /// Stops this server's downloads still running: a cancelled `download` may leave one going on in the background
+    /// (to be picked up by the next sync), and a paused or removed server must not go on downloading.
+    func stopDownloads() async
+}
+
+extension RemoteSource {
+    /// A backend whose downloads end with their `download` call has nothing to stop.
+    public func stopDownloads() async {}
 }
 
 /// Failures every backend reports the same way, so the sync can act on them (plan D8.7). Anything else a backend

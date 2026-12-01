@@ -67,6 +67,12 @@ public final class DownloadSession: Sendable {
         try FileManager.default.moveItem(at: staged, to: local)
     }
 
+    /// Cancels the downloads whose key starts with `prefix` (keys start with the file's address); whoever waits for
+    /// one gets the error.
+    public func cancel(under prefix: String) async {
+        for task in await session.allTasks where task.taskDescription?.hasPrefix(prefix) == true { task.cancel() }
+    }
+
     /// The keys of the downloads that were running when this process first asked: started before a relaunch.
     private func runningAtStart() async -> Set<String> {
         if let running = delegate.state.withLock({ $0.running }) { return running }
