@@ -15,7 +15,7 @@ extension LibraryDatabase {
     public func fillSynthetic(tracks count: Int = 20_000, seed: UInt64 = 1) throws {
         try writer.write { db in
             guard try Source.fetchCount(db) == 0 else { return }
-            var source = Source(kind: .documents, name: "Documents")
+            var source = Source(kind: .documents, name: "On This iPhone")
             try source.insert(db)
             let sourceID = source.id!
 

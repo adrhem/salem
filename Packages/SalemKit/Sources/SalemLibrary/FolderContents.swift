@@ -36,14 +36,14 @@ public struct FolderContents: Sendable {
 }
 
 extension LibraryDatabase {
-    /// What `folder` holds ("" for the top) in Documents. Async: the read runs off the main thread.
+    /// What `folder` holds. Async: the read runs off the main thread.
     ///
     /// Everything under the folder is read as paths and blob IDs only; whole tracks only for the folder's own files.
     /// Decoding a `Track` (its tags JSON included) for each of 20,000 paths took the top folder ~0.5 s (`make bench`).
-    public func contents(of folder: String) async throws -> FolderContents {
-        let (low, high) = Self.pathRange(under: folder)
-        let prefix = folder.isEmpty ? "" : folder + "/"
-        let documents = Self.inDocuments
+    public func contents(of folder: Folder) async throws -> FolderContents {
+        let (low, high) = Self.pathRange(under: folder.path)
+        let prefix = folder.path.isEmpty ? "" : folder.path + "/"
+        let sourceID = folder.sourceID
         return try await writer.read { db in
             var contents = FolderContents()
             var folders = Set<String>()
@@ -51,8 +51,8 @@ extension LibraryDatabase {
             let entries = try Row.fetchCursor(
                 db,
                 sql: """
-                    SELECT path, blobID FROM syncEntry WHERE \(documents) AND path >= ? AND path < ? ORDER BY path
-                    """, arguments: [low, high])
+                    SELECT path, blobID FROM syncEntry WHERE sourceID = ? AND path >= ? AND path < ? ORDER BY path
+                    """, arguments: [sourceID, low, high])
             while let row = try entries.next() {
                 let (path, blobID): (String, TrackID) = (row[0], row[1])
                 let rest = path.dropFirst(prefix.count)
@@ -65,9 +65,9 @@ extension LibraryDatabase {
                 db,
                 sql: """
                     SELECT syncEntry.path, track.* FROM syncEntry JOIN track ON track.blobID = syncEntry.blobID
-                    WHERE \(documents) AND path >= ? AND path < ? AND instr(substr(path, ?), '/') = 0
+                    WHERE sourceID = ? AND path >= ? AND path < ? AND instr(substr(path, ?), '/') = 0
                     ORDER BY path
-                    """, arguments: [low, high, prefix.unicodeScalars.count + 1]
+                    """, arguments: [sourceID, low, high, prefix.unicodeScalars.count + 1]
             ).map { FolderContents.Entry(path: $0["path"], track: try Track(row: $0)) }
             contents.folders = folders.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
             return contents
@@ -80,7 +80,4 @@ extension LibraryDatabase {
     static func pathRange(under folder: String) -> (low: String, high: String) {
         folder.isEmpty ? ("", "\u{10FFFF}") : (folder + "/", folder + "0")
     }
-
-    /// SQL: the `syncEntry` row is in Documents (the only source until sync, Phase 4).
-    static let inDocuments = "syncEntry.sourceID IN (SELECT id FROM source WHERE kind = 'documents')"
 }

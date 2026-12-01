@@ -72,7 +72,9 @@ extension LibraryDatabase {
     /// Nil for a custom playlist (Phase 5).
     public func trackIDs(of source: PlaylistSource, includeSubfolders: Bool = true) async throws -> [TrackID]? {
         switch source {
-        case .folder(let path): try await contents(of: path).trackIDs(includeSubfolders: includeSubfolders)
+        case .folder(let sourceID, let path):
+            try await contents(of: Folder(sourceID: sourceID, path: path)).trackIDs(
+                includeSubfolders: includeSubfolders)
         case .album(let id): try await tracks(of: id).map(\.blobID)
         case .custom: nil
         }
@@ -96,13 +98,17 @@ extension LibraryDatabase {
         try await writer.read { try Self.summary(of: source, $0) }
     }
 
-    /// The folder a track is in (the first, by path, when it's in several); nil if it's in none.
-    public func folder(of track: TrackID) async throws -> String? {
+    /// The folder a track is in (the first, by source and path, when it's in several); nil if it's in none.
+    public func folder(of track: TrackID) async throws -> Folder? {
         try await writer.read { db in
-            try String.fetchOne(
-                db, sql: "SELECT path FROM syncEntry WHERE \(Self.inDocuments) AND blobID = ? ORDER BY path LIMIT 1",
+            try Row.fetchOne(
+                db, sql: "SELECT sourceID, path FROM syncEntry WHERE blobID = ? ORDER BY sourceID, path LIMIT 1",
                 arguments: [track]
-            ).map { path in path.lastIndex(of: "/").map { String(path[..<$0]) } ?? "" }
+            ).map { row in
+                let path: String = row["path"]
+                return Folder(
+                    sourceID: row["sourceID"], path: path.lastIndex(of: "/").map { String(path[..<$0]) } ?? "")
+            }
         }
     }
 
@@ -113,24 +119,29 @@ extension LibraryDatabase {
 
     private static func summary(of source: PlaylistSource, _ db: Database) throws -> PlaylistSummary? {
         switch source {
-        case .folder(let path):
+        case .folder(let sourceID, let path):
             // Two lookups that stop at the first row in path order, both on the (sourceID, path) index.
             let (low, high) = pathRange(under: path)
-            let range = "\(inDocuments) AND path >= ? AND path < ?"
+            let range = "sourceID = ? AND path >= ? AND path < ?"
             guard
                 try Bool.fetchOne(
-                    db, sql: "SELECT EXISTS (SELECT 1 FROM syncEntry WHERE \(range))", arguments: [low, high]) == true
+                    db, sql: "SELECT EXISTS (SELECT 1 FROM syncEntry WHERE \(range))",
+                    arguments: [sourceID, low, high]) == true
             else { return nil }
             let artworkID = try String.fetchOne(
                 db,
                 sql: """
                     SELECT track.artworkID FROM syncEntry JOIN track ON track.blobID = syncEntry.blobID
                     WHERE \(range) AND track.artworkID IS NOT NULL ORDER BY path LIMIT 1
-                    """, arguments: [low, high])
+                    """, arguments: [sourceID, low, high])
             let components = path.split(separator: "/")
+            // A source's top folder is called by the source's name.
+            let title =
+                try components.last.map(String.init)
+                ?? String.fetchOne(db, sql: "SELECT name FROM source WHERE id = ?", arguments: [sourceID]) ?? ""
             return PlaylistSummary(
-                source: source, title: components.last.map(String.init) ?? "All Music",
-                subtitle: components.dropLast().last.map(String.init), artworkID: artworkID)
+                source: source, title: title, subtitle: components.dropLast().last.map(String.init),
+                artworkID: artworkID)
         case .album(let id):
             guard let album = try Album.fetchOne(db, sql: Album.sql(where: "albumKey = ?"), arguments: [id]) else {
                 return nil

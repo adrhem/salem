@@ -153,7 +153,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         if let album = track.albumKey {
             await play(.album(id: album), startingAt: track.blobID)
         } else if let folder = try? await scanner?.database.folder(of: track.blobID) {
-            await play(.folder(path: folder), startingAt: track.blobID)
+            await play(.folder(folder), startingAt: track.blobID)
         }
     }
 

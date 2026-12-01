@@ -13,7 +13,7 @@ struct PlaybackControllerTests {
     let engine = FakeEngine()
     let controller: PlaybackController
     let tracks = ["a", "b", "c", "d"]
-    let album = PlaylistSource.folder(path: "Album")
+    let album = PlaylistSource.folder(sourceID: 1, path: "Album")
 
     init() throws {
         database = try .inMemory()
@@ -199,7 +199,7 @@ extension PlaybackControllerTests {
     @Test func comingBackToAPlaylistResumesWhereItWasLeft() {
         controller.play(tracks, in: album, startingAt: "c")
         engine.elapsed = 30
-        controller.play(["x", "y"], in: .folder(path: "Other"))
+        controller.play(["x", "y"], in: .folder(sourceID: 1, path: "Other"))
         #expect(engine.playing == "x")
         controller.play(tracks, in: album)
         #expect(engine.playing == "c" && engine.elapsed == 30)
@@ -210,7 +210,7 @@ extension PlaybackControllerTests {
         var playlist = try #require(controller.playlist)
         playlist.rules.onReturn = .newCycle  // the per-playlist settings screen (Phase 3)
         try database.update(playlist)
-        controller.play(["x"], in: .folder(path: "Other"))
+        controller.play(["x"], in: .folder(sourceID: 1, path: "Other"))
         controller.play(tracks, in: album)
         #expect(engine.playing == "a" && engine.elapsed == 0)
     }
@@ -263,7 +263,7 @@ extension PlaybackControllerTests {
         controller.play(tracks, in: album, startingAt: "d")
         #expect(engine.queued == "a")  // repeat all wraps around
         controller.defaultRules = { PlaybackRules() }  // existing playlists keep theirs
-        controller.play(["x"], in: .folder(path: "Other"))
+        controller.play(["x"], in: .folder(sourceID: 1, path: "Other"))
         #expect(try database.playlist(for: album).rules.repeatMode == .all)
     }
 
@@ -297,7 +297,7 @@ extension PlaybackControllerTests {
     @Test func rulesArePerPlaylistAndSaved() throws {
         controller.play(tracks, in: album)
         controller.setShuffle(true)
-        controller.play(["x"], in: .folder(path: "Other"))
+        controller.play(["x"], in: .folder(sourceID: 1, path: "Other"))
         #expect(!controller.rules.shuffle)
         #expect(try database.playlist(for: album).rules.shuffle)
     }

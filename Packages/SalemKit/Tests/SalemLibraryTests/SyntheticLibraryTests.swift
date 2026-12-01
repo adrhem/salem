@@ -16,7 +16,7 @@ struct SyntheticLibraryTests {
         }
         #expect(try tracks(first) == tracks(second) && tracks(first).count == 500)
 
-        let top = try await first.contents(of: "")
+        let top = try await first.contents(of: .documents(""))
         #expect(top.playlist.count == 500)  // the copies in Favorites are the same tracks
         #expect(top.folders.contains("Favorites") && top.folders.contains("Various Artists"))
     }
@@ -47,16 +47,16 @@ struct LibraryBenchmark {
         let library = try LibraryDatabase.open(at: temporaryDirectory().appending(path: "library.sqlite"))
         print("fill: \(format(try ContinuousClock().measure { try library.fillSynthetic() }))")
 
-        let top = try await library.contents(of: "")
+        let top = try await library.contents(of: .documents(""))
         #expect(top.playlist.count == 20_000)
         let artist = try #require(top.folders.first { $0 != "Favorites" && $0 != "Various Artists" })
-        let album = try #require(try await library.contents(of: artist).folders.first)
+        let album = try #require(try await library.contents(of: .documents(artist)).folders.first)
 
         await time("top folder (\(top.folders.count) folders, every track)") {
-            _ = try? await library.contents(of: "")
+            _ = try? await library.contents(of: .documents(""))
         }
-        await time("artist folder") { _ = try? await library.contents(of: artist) }
-        await time("album folder") { _ = try? await library.contents(of: "\(artist)/\(album)") }
+        await time("artist folder") { _ = try? await library.contents(of: .documents(artist)) }
+        await time("album folder") { _ = try? await library.contents(of: .documents("\(artist)/\(album)")) }
         let albums = try await library.albums()
         await time("album list (\(albums.count) albums)") { _ = try? await library.albums() }
         await time("album tracks") { _ = try? await library.tracks(of: albums[albums.count / 2].id) }
@@ -70,7 +70,7 @@ struct LibraryBenchmark {
         // Playing the top folder ("All Music"): its queue is saved on every track change, on the main thread.
         var rng = SplitMix64(seed: 1)
         let queue = QueueState(trackIDs: top.playlist, rules: PlaybackRules(shuffle: true), using: &rng)
-        let id = try #require(try library.playlist(for: .folder(path: "")).id)
+        let id = try #require(try library.playlist(for: .folder(sourceID: 1, path: "")).id)
         await time("save a 20,000-track queue") { try? library.save(queue, of: id, at: .now) }
         await time("read it back") { _ = try? library.savedQueue(of: id) }
         await time("check it's there") { _ = try? library.hasSavedQueue(id) }

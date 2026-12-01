@@ -41,6 +41,10 @@ public struct LibraryDatabase: Sendable {
                 t.autoIncrementedPrimaryKey("id")
                 t.column("kind", .text).notNull()
                 t.column("name", .text).notNull()
+                // A server's address and user (its password is in the Keychain), and the folders chosen on it.
+                t.column("url", .text)
+                t.column("user", .text)
+                t.column("folders", .jsonText).notNull().defaults(to: "[]")
             }
             try db.create(table: "blob") { t in
                 t.primaryKey("id", .text)
@@ -125,6 +129,17 @@ extension LibraryDatabase {
         }
     }
 
+    /// The sources that have files in the library, by name.
+    public func sourcesWithFiles() async throws -> [Source] {
+        try await writer.read { db in
+            try Source.fetchAll(
+                db,
+                sql:
+                    "SELECT * FROM source WHERE EXISTS (SELECT 1 FROM syncEntry WHERE sourceID = source.id) ORDER BY name"
+            )
+        }
+    }
+
     /// What's stored from a source: one entry per path.
     public func syncEntries(of sourceID: Int64) async throws -> [SyncEntry] {
         try await writer.read { try SyncEntry.filter(Column("sourceID") == sourceID).fetchAll($0) }
@@ -149,14 +164,26 @@ public struct Source: Codable, Identifiable, Equatable, Sendable, FetchableRecor
     }
 
     /// Nil until inserted; SQLite assigns it.
-    public var id: Int64?
+    public var id: SourceID?
     public var kind: Kind
+    /// What the library calls it: a server's name, "On This iPhone" for Documents.
     public var name: String
+    /// A server's address: the folder its paths are relative to. Nil for Documents.
+    public var url: URL?
+    /// The user a server is signed in as; the password is in the Keychain (plan D8.11).
+    public var user: String?
+    /// The folders chosen on a server, synced with everything under them (plan D8.1).
+    public var folders: [String]
 
-    public init(id: Int64? = nil, kind: Kind, name: String) {
+    public init(
+        id: SourceID? = nil, kind: Kind, name: String, url: URL? = nil, user: String? = nil, folders: [String] = []
+    ) {
         self.id = id
         self.kind = kind
         self.name = name
+        self.url = url
+        self.user = user
+        self.folders = folders
     }
 
     public mutating func didInsert(_ inserted: InsertionSuccess) {

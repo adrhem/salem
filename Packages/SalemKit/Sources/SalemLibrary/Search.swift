@@ -92,19 +92,21 @@ extension LibraryDatabase {
         }
     }
 
-    /// Every folder in Documents, as paths ("Artist", "Artist/Album"), sorted: what search matches folder names
+    /// Every folder of every source ("Artist", "Artist/Album"), by path, then source: what search matches folder names
     /// against. One pass over the paths; the app keeps the result until the library changes.
-    public func allFolders() async throws -> [String] {
+    public func allFolders() async throws -> [Folder] {
         try await writer.read { db in
-            var folders = Set<String>()
-            let paths = try String.fetchCursor(db, sql: "SELECT path FROM syncEntry WHERE \(Self.inDocuments)")
-            while let path = try paths.next() {
+            var folders = Set<Folder>()
+            let rows = try Row.fetchCursor(db, sql: "SELECT sourceID, path FROM syncEntry")
+            while let row = try rows.next() {
+                let (sourceID, path): (SourceID, String) = (row[0], row[1])
                 var end = path.lastIndex(of: "/")
-                while let slash = end, folders.insert(String(path[..<slash])).inserted {
+                while let slash = end, folders.insert(Folder(sourceID: sourceID, path: String(path[..<slash]))).inserted
+                {
                     end = path[..<slash].lastIndex(of: "/")
                 }
             }
-            return folders.sorted()
+            return folders.sorted { ($0.path, $0.sourceID) < ($1.path, $1.sourceID) }
         }
     }
 }

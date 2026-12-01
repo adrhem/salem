@@ -9,14 +9,50 @@ public let audioFileExtensions: Set<String> = ["flac", "m4a"]
 /// An album's identity in the library: `Track.albumKey`, album artist (else artist) + title, lowercased (plan D14).
 public typealias AlbumID = String
 
+/// A source's ID in the library (`source.id`): Documents, or a server.
+public typealias SourceID = Int64
+
+/// A folder of one source. The same path in two sources is two folders.
+public struct Folder: Hashable, Codable, Sendable {
+    public var sourceID: SourceID
+    /// Relative to the source's top, "/"-separated; "" is the top.
+    public var path: String
+
+    public init(sourceID: SourceID, path: String) {
+        self.sourceID = sourceID
+        self.path = path
+    }
+
+    /// The last part of the path; "" for the top.
+    public var name: String { path.split(separator: "/").last.map(String.init) ?? "" }
+
+    /// The folder `name` directly inside this one.
+    public func appending(_ name: String) -> Folder {
+        Folder(sourceID: sourceID, path: path.isEmpty ? name : "\(path)/\(name)")
+    }
+}
+
 /// Where a playlist's tracks come from (plan D10).
 public enum PlaylistSource: Codable, Hashable, Sendable {
-    /// Tracks under a synced folder (and its subfolders, per `PlaybackRules.includeSubfolders`).
-    case folder(path: String)
+    /// Tracks under a folder of one source (and its subfolders, per `PlaybackRules.includeSubfolders`).
+    case folder(sourceID: SourceID, path: String)
     /// An album, treated as an implicit playlist.
     case album(id: AlbumID)
     /// Hand-picked tracks (Phase 5).
     case custom
+}
+
+extension PlaylistSource {
+    /// The playlist of `folder`.
+    public static func folder(_ folder: Folder) -> PlaylistSource {
+        .folder(sourceID: folder.sourceID, path: folder.path)
+    }
+
+    /// The folder, for a folder playlist.
+    public var asFolder: Folder? {
+        guard case .folder(let sourceID, let path) = self else { return nil }
+        return Folder(sourceID: sourceID, path: path)
+    }
 }
 
 public enum RepeatMode: String, Codable, Sendable {

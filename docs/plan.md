@@ -73,7 +73,7 @@ Either way, the engine sits behind a small `PlaybackEngine` protocol (load curre
 | **GRDB** (SQLite, MIT) | Explicit SQL, FTS5, versioned migrations, `ValueObservation` for reactive UI, in-memory databases for tests | One mature dependency |
 
 Draft schema:
-- `source`: a configured server.
+- `source`: where files come from: Documents or a server, with its address, user (the password is in the Keychain) and the folders chosen on it, as JSON.
 - `blob`: one row per unique file content: SHA-256, size, local file name. This is the track identity (D8 dedup).
 - `track`: tags read from a blob: title, artist, album artist, album, the album key (D14), disc, track number, year, duration, every tag as JSON (ReplayGain, MusicBrainz IDs), and the cover's file name in the artwork store (covers are files named by their SHA-256, shared by an album's tracks). One per blob.
 - `sync_entry`: one row per remote path `(source, relative path)` with its remote size, mtime, ETag and the blob it points to. Many paths can point to one blob.
@@ -155,7 +155,7 @@ Salem is playlist-oriented. A **playlist** has a source and its own rules:
 
 ```swift
 enum PlaylistSource: Codable, Hashable {
-    case folder(path: String)          // tracks under a synced folder
+    case folder(sourceID: SourceID, path: String)   // tracks under a folder of one source: the same path on two servers is two folders
     case album(id: AlbumID)            // an album, treated as an implicit playlist
     case custom                        // hand-picked tracks (after the MVP)
 }

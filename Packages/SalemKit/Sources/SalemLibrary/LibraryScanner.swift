@@ -279,7 +279,7 @@ public struct LibraryScanner: Sendable {
             if let id = try Source.filter(Column("kind") == Source.Kind.documents.rawValue).fetchOne(db)?.id {
                 return id
             }
-            var source = Source(kind: .documents, name: "Documents")
+            var source = Source(kind: .documents, name: "On This iPhone")
             try source.insert(db)
             return source.id!
         }
