@@ -69,7 +69,7 @@ struct SyncRunnerTests {
         var report = try await runner().sync()
         #expect(report.added == 0 && report.failures.map(\.path) == ["Albums/a.m4a", "Albums/b.m4a"])
         #expect(report.failures[0].reason.contains("instead of"))
-        #expect(server.state.withLock { $0.waits } == [.seconds(1), .seconds(2), .seconds(1), .seconds(2)])
+        #expect(server.state.withLock { $0.waits }.sorted() == [.seconds(1), .seconds(1), .seconds(2), .seconds(2)])
 
         server.state.withLock { $0.shortened = [] }
         report = try await runner().sync()  // download failures aren't remembered: the next sync tries again
@@ -84,9 +84,10 @@ struct SyncRunnerTests {
 
         server.state.withLock { $0.failingFolders = [:] }
         server.failDownload("Albums/a.m4a", with: Array(repeating: RemoteSourceError.unreachable, count: 3))
-        #expect(try await runner().sync() == .init(stopped: .unreachable))
-        #expect(server.state.withLock { $0.downloads } == Array(repeating: "Albums/a.m4a", count: 3))  // b: not tried
-        #expect(try await paths().isEmpty)
+        // Every download started at once: b may arrive (and be stored) before a gives up, or be cancelled.
+        #expect(try await runner().sync().stopped == .unreachable)
+        #expect(server.state.withLock { $0.downloads }.filter { $0 == "Albums/a.m4a" }.count == 3)
+        #expect(try await !paths().contains("Albums/a.m4a"))
     }
 
     @Test func downloadsNothingWhenItDoesntFit() async throws {
@@ -218,7 +219,8 @@ final class FakeRemote: RemoteSource {
         }
     }
 
-    func download(_ path: RemotePath, to local: URL) async throws {
+    func download(_ entry: RemoteEntry, to local: URL) async throws {
+        let path = entry.path
         let data = try state.withLock { state in
             state.downloads.append(path)
             if let error = state.downloadErrors[path]?.first {

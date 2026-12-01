@@ -143,7 +143,7 @@ iOS only lets downloads continue while the app is suspended or terminated when t
 ```swift
 protocol RemoteSource: Sendable {
     func list(_ path: RemotePath) async throws -> [RemoteEntry]   // name, isDirectory, size, modified, etag?
-    func download(_ path: RemotePath, to local: URL) async throws
+    func download(_ entry: RemoteEntry, to local: URL) async throws   // the whole entry: a kept download must match its version
 }
 ```
 

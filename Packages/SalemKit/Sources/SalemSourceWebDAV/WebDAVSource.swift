@@ -11,13 +11,23 @@ import SalemCore
 public struct WebDAVSource: RemoteSource {
     /// The folder the source's paths are relative to; always ends in "/".
     public let root: URL
+    /// Off cellular data and personal hotspots (plan D8.7): requests wait for Wi-Fi (downloads) or fail as
+    /// `unreachable` (listings).
+    public let wifiOnly: Bool
     private let authorization: String
     private let session: URLSession
+    let downloads: DownloadSession
 
-    public init(root: URL, user: String, password: String, session: URLSession = .shared) {
+    /// `session` lists folders; `downloads` downloads files, in the background in the app.
+    public init(
+        root: URL, user: String, password: String, wifiOnly: Bool = true, session: URLSession = .shared,
+        downloads: DownloadSession
+    ) {
         self.root = root.path().hasSuffix("/") ? root : root.appending(path: "", directoryHint: .isDirectory)
+        self.wifiOnly = wifiOnly
         authorization = "Basic " + Data("\(user):\(password)".utf8).base64EncodedString()
         self.session = session
+        self.downloads = downloads
     }
 
     public func list(_ path: RemotePath) async throws -> [RemoteEntry] {
@@ -27,17 +37,17 @@ public struct WebDAVSource: RemoteSource {
         request.setValue("application/xml; charset=utf-8", forHTTPHeaderField: "Content-Type")
         request.httpBody = Data(Self.propfind.utf8)
         let (data, response) = try await Self.reaching { try await session.data(for: request) }
-        try Self.check(response, expected: 207)
+        try Self.check((response as? HTTPURLResponse)?.statusCode, expected: 207)
         return try entries(in: data).filter { $0.path != path }  // Depth 1 includes the folder itself
     }
 
-    public func download(_ path: RemotePath, to local: URL) async throws {
-        let request = try request(path, directory: false)
-        let (file, response) = try await Self.reaching { try await session.download(for: request) }
-        defer { try? FileManager.default.removeItem(at: file) }  // gone already once moved
-        try Self.check(response, expected: 200)
-        try? FileManager.default.removeItem(at: local)
-        try FileManager.default.moveItem(at: file, to: local)
+    public func download(_ entry: RemoteEntry, to local: URL) async throws {
+        let request = try request(entry.path, directory: false)
+        do {
+            try await Self.reaching { try await downloads.download(request, key: key(for: entry), to: local) }
+        } catch let error as HTTPStatusError {
+            try Self.check(error.status, expected: 200)
+        }
     }
 
     // MARK: Internals
@@ -56,11 +66,19 @@ public struct WebDAVSource: RemoteSource {
             path.isEmpty ? root : root.appending(path: path, directoryHint: directory ? .isDirectory : .notDirectory)
         var request = URLRequest(url: url)
         request.setValue(authorization, forHTTPHeaderField: "Authorization")
+        request.allowsExpensiveNetworkAccess = !wifiOnly
         return request
     }
 
-    static func check(_ response: URLResponse, expected: Int) throws {
-        guard let status = (response as? HTTPURLResponse)?.statusCode else { throw WebDAVError.invalidResponse }
+    /// Names one version of one file for `DownloadSession`: its address, size, date and ETag.
+    func key(for entry: RemoteEntry) throws -> String {
+        let url = try request(entry.path, directory: false).url?.absoluteString ?? entry.path
+        return [url, String(entry.size), String(entry.modified.timeIntervalSinceReferenceDate), entry.etag ?? ""]
+            .joined(separator: "\n")
+    }
+
+    static func check(_ status: Int?, expected: Int) throws {
+        guard let status else { throw WebDAVError.invalidResponse }
         switch status {
         case expected: return
         case 401: throw RemoteSourceError.unauthorized

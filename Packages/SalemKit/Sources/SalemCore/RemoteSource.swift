@@ -33,8 +33,10 @@ public struct RemoteEntry: Hashable, Sendable {
 public protocol RemoteSource: Sendable {
     /// The direct children of the folder at `path`, files and folders, without the folder itself.
     func list(_ path: RemotePath) async throws -> [RemoteEntry]
-    /// Downloads the file at `path` to `local`, replacing anything there.
-    func download(_ path: RemotePath, to local: URL) async throws
+    /// Downloads the file `entry` describes to `local`, replacing anything there. The whole entry, not only its
+    /// path: a backend that keeps finished downloads for later (a background session) must tell one version of a file
+    /// from another.
+    func download(_ entry: RemoteEntry, to local: URL) async throws
 }
 
 /// Failures every backend reports the same way, so the sync can act on them (plan D8.7). Anything else a backend

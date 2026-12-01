@@ -70,7 +70,7 @@ struct WebDAVSourceTests {
               <response><href>https://elsewhere.example/outside/c.flac</href></response>
             </multistatus>
             """
-        let source = WebDAVSource(root: URL(string: "https://example.com")!, user: user, password: password)
+        let source = source("example.com", root: "https://example.com")
         let entries = try source.entries(in: Data(body.utf8))
         #expect(entries.map(\.path) == ["", "A #1", "b.flac"])  // another host's href is skipped
         #expect(entries[1].isDirectory && !entries[2].isDirectory && entries[2].size == 7 && entries[2].etag == nil)
@@ -93,35 +93,81 @@ struct WebDAVSourceTests {
         await #expect(throws: RemoteSourceError.unreachable) { try await source.list("Away") }
         await #expect(throws: WebDAVError.invalidResponse) { try await source.list("Broken") }
 
-        let plain = WebDAVSource(root: URL(string: "http://\(host)/music/")!, user: user, password: password)
+        let plain = self.source(host, root: "http://\(host)/music/")
         await #expect(throws: WebDAVError.notHTTPS) { try await plain.list("") }
     }
 
     @Test func downloadsToTheGivenFileReplacingItAndKeepsItOnAnError() async throws {
         let host = FakeWebDAV.serve { request in
-            // Each character a path can't hold, encoded.
+            // Each character a path can't hold, encoded; off cellular data (Wi-Fi only, plan D8.7).
             request.url?.absoluteString.hasSuffix("/music/Albums/It%20Is%20(Explicit)/01%20%231%20%3F50%25.flac")
-                == true
-                && request.httpMethod == "GET" ? (200, Data("audio".utf8)) : (404, Data())
+                == true && request.httpMethod == "GET" && !request.allowsExpensiveNetworkAccess
+                ? (200, Data("audio".utf8)) : (404, Data("error page".utf8))
         }
         let local = URL.temporaryDirectory.appending(path: "download-\(UUID().uuidString).flac")
         defer { try? FileManager.default.removeItem(at: local) }
         try Data("old".utf8).write(to: local)
+        let source = source(host)
 
-        try await source(host).download("Albums/It Is (Explicit)/01 #1 ?50%.flac", to: local)
+        try await source.download(file("Albums/It Is (Explicit)/01 #1 ?50%.flac"), to: local)
         #expect(try Data(contentsOf: local) == Data("audio".utf8))
 
-        await #expect(throws: WebDAVError.status(404)) { try await source(host).download("gone.flac", to: local) }
+        await #expect(throws: WebDAVError.status(404)) { try await source.download(file("gone.flac"), to: local) }
         #expect(try Data(contentsOf: local) == Data("audio".utf8))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: staging(of: source).path).isEmpty)
     }
 
-    /// No trailing "/" in the address: the root is a folder anyway.
-    func source(_ host: String) -> WebDAVSource {
+    /// A download that finished while the app was gone is in staging under its key: used without a request. Another
+    /// version of the same file (another size or date) isn't.
+    @Test func picksUpADownloadThatFinishedWhileTheAppWasGone() async throws {
+        let requests = Mutex(0)
+        let host = FakeWebDAV.serve { _ in
+            requests.withLock { $0 += 1 }
+            return (200, Data("new version".utf8))
+        }
+        let source = source(host)
+        let kept = file("a.flac", size: 4)
+        try FileManager.default.createDirectory(at: staging(of: source), withIntermediateDirectories: true)
+        try Data("kept".utf8).write(to: source.downloads.delegate.stagedURL(for: source.key(for: kept)))
+        let local = URL.temporaryDirectory.appending(path: "download-\(UUID().uuidString).flac")
+        defer { try? FileManager.default.removeItem(at: local) }
+
+        try await source.download(kept, to: local)
+        #expect(try Data(contentsOf: local) == Data("kept".utf8) && requests.withLock { $0 } == 0)
+        try await source.download(file("a.flac", size: 11), to: local)
+        #expect(try Data(contentsOf: local) == Data("new version".utf8) && requests.withLock { $0 } == 1)
+    }
+
+    @Test func aDownloadReportsAWrongPasswordAndNoConnection() async throws {
+        let host = FakeWebDAV.serve { request in
+            request.url?.path() == "/music/locked.flac" ? (401, Data()) : (FakeWebDAV.unreachable, Data())
+        }
+        let local = URL.temporaryDirectory.appending(path: "download-\(UUID().uuidString).flac")
+        await #expect(throws: RemoteSourceError.unauthorized) {
+            try await source(host).download(file("locked.flac"), to: local)
+        }
+        await #expect(throws: RemoteSourceError.unreachable) {
+            try await source(host).download(file("away.flac"), to: local)
+        }
+    }
+
+    /// No trailing "/" in the address: the root is a folder anyway. Downloads stage in a folder of their own.
+    func source(_ host: String, root: String? = nil) -> WebDAVSource {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [FakeWebDAV.self]
+        let staging = URL.temporaryDirectory.appending(path: "staging-\(UUID().uuidString)")
         return WebDAVSource(
-            root: URL(string: "https://\(host)/music")!, user: user, password: password,
-            session: URLSession(configuration: configuration))
+            root: URL(string: root ?? "https://\(host)/music")!, user: user, password: password,
+            session: URLSession(configuration: configuration),
+            downloads: DownloadSession(configuration: configuration, staging: staging))
+    }
+
+    func staging(of source: WebDAVSource) -> URL {
+        source.downloads.delegate.staging
+    }
+
+    func file(_ path: RemotePath, size: Int64 = 5) -> RemoteEntry {
+        RemoteEntry(path: path, size: size, modified: Date(timeIntervalSinceReferenceDate: 1))
     }
 }
 

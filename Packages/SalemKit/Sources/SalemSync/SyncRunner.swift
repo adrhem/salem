@@ -6,8 +6,8 @@ import SalemLibrary
 /// plans, drops what's gone, then downloads, verifies and stores each new or changed file in its own transaction.
 /// Idempotent: a sync cut short picks up where it was on the next run. Don't run two at once for the same source.
 ///
-/// ponytail: one file at a time, through `RemoteSource.download`, while the app runs. Next: a background session
-/// (plan D7), so downloads go on with the app suspended.
+/// Every download starts at once, so a background session (WebDAV, plan D7) gets them all while the app runs and
+/// goes on with it suspended; files are stored one at a time as they arrive.
 public struct SyncRunner: Sendable {
     public let remote: any RemoteSource
     public let sourceID: Int64
@@ -88,39 +88,55 @@ public struct SyncRunner: Sendable {
         return report
     }
 
-    /// Downloads and stores `files` in order, until one stops the sync.
+    /// Downloads `files` all at once and stores each as it arrives, one at a time. A wrong password or no connection
+    /// stops what's left; what already arrived is still stored.
     private func transfer(_ files: [RemoteEntry], retryingFailures: Bool, into report: inout Report) async throws {
+        var pending: [(RemoteEntry, LibraryScanner.File)] = []
         for entry in files {
-            try Task.checkCancellation()
             let local = FileManager.default.temporaryDirectory.appending(
                 path: "sync-\(UUID().uuidString).\((entry.path as NSString).pathExtension.lowercased())")
-            defer { try? FileManager.default.removeItem(at: local) }
             let file = LibraryScanner.File(
                 url: local, path: entry.path, size: entry.size, modified: entry.modified, etag: entry.etag)
             if let failure = try await library.previousFailure(
                 of: file, sourceID: sourceID, retryingFailures: retryingFailures)
             {
                 report.failures.append(failure)
-                continue
-            }
-            do {
-                try await download(entry, to: local)
-            } catch is CancellationError {
-                throw CancellationError()
-            } catch {
-                if let stop = Self.stop(for: error) {
-                    report.stopped = stop
-                    return
-                }
-                report.failures.append(.init(path: entry.path, reason: String(describing: error)))
-                continue
-            }
-            if let failure = try await library.importAlone(file, sourceID: sourceID) {
-                report.failures.append(failure)
             } else {
-                report.added += 1
+                pending.append((entry, file))
             }
         }
+        try await withThrowingTaskGroup(of: (LibraryScanner.File, (any Error)?).self) { group in
+            for (entry, file) in pending {
+                group.addTask {
+                    do {
+                        try await download(entry, to: file.url)
+                        return (file, nil)
+                    } catch {
+                        return (file, error)
+                    }
+                }
+            }
+            for try await (file, error) in group {
+                defer { try? FileManager.default.removeItem(at: file.url) }
+                switch error {
+                case nil:
+                    if let failure = try await library.importAlone(file, sourceID: sourceID) {
+                        report.failures.append(failure)
+                    } else {
+                        report.added += 1
+                    }
+                case is CancellationError?: continue  // stopped, below, or the sync was cancelled
+                case let error?:
+                    if let stop = Self.stop(for: error) {
+                        report.stopped = report.stopped ?? stop
+                        group.cancelAll()
+                    } else {
+                        report.failures.append(.init(path: file.path, reason: String(describing: error)))
+                    }
+                }
+            }
+        }
+        try Task.checkCancellation()
     }
 
     /// Downloads `entry` to `local` and checks its size, in up to 3 attempts 1 and 2 seconds apart (plan D8.7). A
@@ -128,7 +144,7 @@ public struct SyncRunner: Sendable {
     private func download(_ entry: RemoteEntry, to local: URL) async throws {
         for attempt in 1... {
             do {
-                try await remote.download(entry.path, to: local)
+                try await remote.download(entry, to: local)
                 let size = (try FileManager.default.attributesOfItem(atPath: local.path)[.size] as? NSNumber)?
                     .int64Value
                 guard size == entry.size else { throw SizeMismatch(expected: entry.size, received: size ?? 0) }
