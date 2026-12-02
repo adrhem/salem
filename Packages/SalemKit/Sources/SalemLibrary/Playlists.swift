@@ -50,33 +50,39 @@ public struct PlaylistSummary: Identifiable, Hashable, Sendable {
     public var title: String
     /// The folder it's in, or the album's artist.
     public var subtitle: String?
-    /// The album's cover, or the first one found in the folder by path.
-    public var artworkID: String?
+    /// The album's cover; for a folder or a custom playlist, its first four different covers, in path or playlist
+    /// order: four make a 2×2 cover.
+    public var artworkIDs: [String]
     public var id: PlaylistSource { source }
 
-    public init(source: PlaylistSource, title: String, subtitle: String? = nil, artworkID: String? = nil) {
+    /// The first cover, the one shown alone.
+    public var artworkID: String? { artworkIDs.first }
+
+    public init(source: PlaylistSource, title: String, subtitle: String? = nil, artworkIDs: [String] = []) {
         self.source = source
         self.title = title
         self.subtitle = subtitle
-        self.artworkID = artworkID
+        self.artworkIDs = artworkIDs
     }
 
     /// An album as a playlist.
     public init(_ album: Album) {
-        self.init(source: .album(id: album.id), title: album.title, subtitle: album.artist, artworkID: album.artworkID)
+        self.init(
+            source: .album(id: album.id), title: album.title, subtitle: album.artist,
+            artworkIDs: album.artworkID.map { [$0] } ?? [])
     }
 }
 
 extension LibraryDatabase {
     /// What a playlist of `source` plays now, in natural order: after a rescan, its queue is reconciled with this.
-    /// Nil for a custom playlist (Phase 5).
+    /// A custom playlist's tracks that are on this device, in its order; nil if it was deleted.
     public func trackIDs(of source: PlaylistSource, includeSubfolders: Bool = true) async throws -> [TrackID]? {
         switch source {
         case .folder(let sourceID, let path):
             try await contents(of: Folder(sourceID: sourceID, path: path)).trackIDs(
                 includeSubfolders: includeSubfolders)
         case .album(let id): try await tracks(of: id).map(\.blobID)
-        case .custom: nil
+        case .custom: try await customTrackIDs(of: source, availableOnly: true)
         }
     }
 
@@ -90,6 +96,27 @@ extension LibraryDatabase {
                     ORDER BY playlistState.playedAt DESC
                     """
             ).compactMap { try Self.summary(of: $0.source, db) }
+        }
+    }
+
+    /// The playlists on the Playlists shelf (plan D20), the latest played first, then those never played; those whose
+    /// folder or album is gone are left out.
+    public func listedPlaylists() async throws -> [PlaylistSummary] {
+        try await writer.read { db in
+            try Playlist.fetchAll(
+                db,
+                sql: """
+                    SELECT playlist.* FROM playlist LEFT JOIN playlistState ON playlistState.playlistID = playlist.id
+                    WHERE playlist.listed ORDER BY playlistState.playedAt DESC NULLS LAST, playlist.id DESC
+                    """
+            ).compactMap { try Self.summary(of: $0.source, db) }
+        }
+    }
+
+    /// The sources of the playlists on the Playlists shelf, gone or not: what menus offer to add or remove.
+    public func listedSources() async throws -> Set<PlaylistSource> {
+        try await writer.read { db in
+            Set(try Playlist.fetchAll(db, sql: "SELECT * FROM playlist WHERE listed").map(\.source))
         }
     }
 
@@ -112,6 +139,19 @@ extension LibraryDatabase {
         }
     }
 
+    /// Where a track's file came from: its source's name and its path there; the first copy when there are several.
+    public func location(of track: TrackID) async throws -> (source: String, path: String)? {
+        try await writer.read { db in
+            try Row.fetchOne(
+                db,
+                sql: """
+                    SELECT source.name, syncEntry.path FROM syncEntry JOIN source ON source.id = syncEntry.sourceID
+                    WHERE blobID = ? ORDER BY sourceID, path LIMIT 1
+                    """, arguments: [track]
+            ).map { (source: $0["name"], path: $0["path"]) }
+        }
+    }
+
     /// The album `id`, nil when no track has it anymore.
     public func album(_ id: AlbumID) async throws -> Album? {
         try await writer.read { try Album.fetchOne($0, sql: Album.sql(where: "albumKey = ?"), arguments: [id]) }
@@ -128,11 +168,11 @@ extension LibraryDatabase {
                     db, sql: "SELECT EXISTS (SELECT 1 FROM syncEntry WHERE \(range))",
                     arguments: [sourceID, low, high]) == true
             else { return nil }
-            let artworkID = try String.fetchOne(
+            let artworkIDs = try firstCovers(
                 db,
                 sql: """
                     SELECT track.artworkID FROM syncEntry JOIN track ON track.blobID = syncEntry.blobID
-                    WHERE \(range) AND track.artworkID IS NOT NULL ORDER BY path LIMIT 1
+                    WHERE \(range) AND track.artworkID IS NOT NULL ORDER BY path
                     """, arguments: [sourceID, low, high])
             let components = path.split(separator: "/")
             // A source's top folder is called by the source's name.
@@ -141,15 +181,37 @@ extension LibraryDatabase {
                 ?? String.fetchOne(db, sql: "SELECT name FROM source WHERE id = ?", arguments: [sourceID]) ?? ""
             return PlaylistSummary(
                 source: source, title: title, subtitle: components.dropLast().last.map(String.init),
-                artworkID: artworkID)
+                artworkIDs: artworkIDs)
         case .album(let id):
             guard let album = try Album.fetchOne(db, sql: Album.sql(where: "albumKey = ?"), arguments: [id]) else {
                 return nil
             }
             return PlaylistSummary(album)
         case .custom:
-            return nil
+            guard
+                let name = try String.fetchOne(
+                    db, sql: "SELECT name FROM playlist WHERE source = ?", arguments: [key(of: source)])
+            else { return nil }
+            let artworkIDs = try firstCovers(
+                db,
+                sql: """
+                    SELECT track.artworkID FROM playlistTrack JOIN track ON track.blobID = playlistTrack.blobID
+                    WHERE playlistID = (SELECT id FROM playlist WHERE source = ?) AND track.artworkID IS NOT NULL
+                    ORDER BY position
+                    """, arguments: [key(of: source)])
+            return PlaylistSummary(source: source, title: name, artworkIDs: artworkIDs)
         }
+    }
+
+    /// The first four different covers that `sql` lists, in its order. It stops reading at the fourth, so the top of
+    /// a 20,000-track source costs a few rows; one with fewer than four different covers is read to the end.
+    private static func firstCovers(_ db: Database, sql: String, arguments: StatementArguments) throws -> [String] {
+        var covers: [String] = []
+        let rows = try String.fetchCursor(db, sql: sql, arguments: arguments)
+        while covers.count < 4, let cover = try rows.next() {
+            if !covers.contains(cover) { covers.append(cover) }
+        }
+        return covers
     }
 }
 
@@ -179,6 +241,16 @@ extension LibraryDatabase {
     /// The `source` column's value: the same JSON GRDB writes for it (sorted keys), so a lookup matches it exactly.
     private static func key(of source: PlaylistSource) throws -> String {
         String(decoding: try Playlist.databaseJSONEncoder(for: "source").encode(source), as: UTF8.self)
+    }
+
+    /// Adds the playlist of `source` to the Playlists shelf, or takes it off (plan D20); created with `rules` the first
+    /// time. Only the shelf changes: its rules and queue stay. `listed` isn't a `Playlist` property on purpose, so a
+    /// copy held while it plays can't write it back stale.
+    public func setListed(_ listed: Bool, _ source: PlaylistSource, rules: PlaybackRules = PlaybackRules()) throws {
+        guard let id = try playlist(for: source, rules: rules).id else { return }
+        try writer.write {
+            try $0.execute(sql: "UPDATE playlist SET listed = ? WHERE id = ?", arguments: [listed, id])
+        }
     }
 
     public func update(_ playlist: Playlist) throws {
@@ -224,5 +296,96 @@ extension LibraryDatabase {
 
     public func track(_ id: TrackID) throws -> Track? {
         try writer.read { try Track.fetchOne($0, key: id) }
+    }
+}
+
+// Custom playlists (Phase 5): made by hand, on the Playlists shelf from the start (plan D20). A track is added once; an
+// album or folder added is a copy of its tracks at that moment, not a link.
+extension LibraryDatabase {
+    /// A new empty custom playlist named `name`, with `rules` (the app's defaults, plan D15), on the Playlists shelf.
+    public func createPlaylist(named name: String, rules: PlaybackRules = PlaybackRules()) throws -> Playlist {
+        try writer.write { db in
+            var playlist = Playlist(source: .custom(id: UUID()), rules: rules)
+            try playlist.insert(db)
+            try db.execute(
+                sql: "UPDATE playlist SET name = ?, listed = 1 WHERE id = ?", arguments: [name, playlist.id])
+            return playlist
+        }
+    }
+
+    public func renamePlaylist(_ source: PlaylistSource, to name: String) throws {
+        try writer.write {
+            try $0.execute(
+                sql: "UPDATE playlist SET name = ? WHERE source = ?", arguments: [name, Self.key(of: source)])
+        }
+    }
+
+    /// Deletes a playlist with its tracks list, rules and queue. The tracks themselves stay in the library.
+    public func deletePlaylist(_ source: PlaylistSource) throws {
+        try writer.write {
+            try $0.execute(sql: "DELETE FROM playlist WHERE source = ?", arguments: [Self.key(of: source)])
+        }
+    }
+
+    /// Adds `trackIDs` at the end of a custom playlist, leaving out those already in it. Returns how many were added.
+    @discardableResult
+    public func add(_ trackIDs: [TrackID], to source: PlaylistSource) throws -> Int {
+        try writer.write { db in
+            guard let id = try Self.customID(of: source, db) else { return 0 }
+            let end =
+                try Int.fetchOne(
+                    db, sql: "SELECT COALESCE(MAX(position) + 1, 0) FROM playlistTrack WHERE playlistID = ?",
+                    arguments: [id]) ?? 0
+            var added = 0
+            for trackID in trackIDs {
+                try db.execute(
+                    sql: "INSERT OR IGNORE INTO playlistTrack (playlistID, position, blobID) VALUES (?, ?, ?)",
+                    arguments: [id, end + added, trackID])
+                added += db.changesCount  // 0 when it was already there
+            }
+            return added
+        }
+    }
+
+    /// Replaces a custom playlist's tracks with `trackIDs`, in that order: after a reorder or a removal. A track given
+    /// twice is kept once, where it first appears.
+    public func setTracks(_ trackIDs: [TrackID], of source: PlaylistSource) throws {
+        try writer.write { db in
+            guard let id = try Self.customID(of: source, db) else { return }
+            try db.execute(sql: "DELETE FROM playlistTrack WHERE playlistID = ?", arguments: [id])
+            var seen = Set<TrackID>()
+            for trackID in trackIDs where seen.insert(trackID).inserted {
+                try db.execute(
+                    sql: "INSERT INTO playlistTrack (playlistID, position, blobID) VALUES (?, ?, ?)",
+                    arguments: [id, seen.count - 1, trackID])
+            }
+        }
+    }
+
+    /// A custom playlist's tracks in its order, including those not on this device unless `availableOnly`; nil if it
+    /// was deleted.
+    public func customTrackIDs(of source: PlaylistSource, availableOnly: Bool = false) async throws -> [TrackID]? {
+        try await writer.read { db in
+            guard let id = try Self.customID(of: source, db) else { return nil }
+            let available =
+                availableOnly ? "AND EXISTS (SELECT 1 FROM track WHERE track.blobID = playlistTrack.blobID)" : ""
+            return try TrackID.fetchAll(
+                db, sql: "SELECT blobID FROM playlistTrack WHERE playlistID = ? \(available) ORDER BY position",
+                arguments: [id])
+        }
+    }
+
+    /// The tracks of `ids` that are in the library, by ID: one read for a whole playlist.
+    public func tracks(_ ids: [TrackID]) async throws -> [TrackID: Track] {
+        try await writer.read { db in
+            Dictionary(
+                try Track.fetchAll(db, keys: ids).map { ($0.blobID, $0) }, uniquingKeysWith: { first, _ in first })
+        }
+    }
+
+    /// The playlist row of a custom playlist; nil if it's gone (or `source` isn't custom).
+    private static func customID(of source: PlaylistSource, _ db: Database) throws -> Int64? {
+        guard case .custom = source else { return nil }
+        return try Int64.fetchOne(db, sql: "SELECT id FROM playlist WHERE source = ?", arguments: [key(of: source)])
     }
 }

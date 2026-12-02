@@ -16,8 +16,8 @@ public struct SearchResults: Sendable {
 
 extension LibraryDatabase {
     /// Searches as the user types: every word of `text` is a word prefix ("dark si" finds "The Dark Side"), in any
-    /// field, ignoring case and accents. At most `limit` tracks: a one-letter search matches most of the library,
-    /// and decoding every match would stall it (`make bench`).
+    /// field, ignoring case and accents. At most `limit` of each kind: a one-letter search matches most of the
+    /// library, and decoding every match would stall it (`make bench`).
     public func search(_ text: String, limit: Int = 100) async throws -> SearchResults {
         // Built from the words SQLite finds in `text`, so quotes, "*" or "AND" typed by the user are only words.
         guard let pattern = FTS5Pattern(matchingAllPrefixesIn: text)?.rawPattern else { return SearchResults() }
@@ -30,7 +30,7 @@ extension LibraryDatabase {
                     where: """
                         albumKey IN (SELECT albumKey FROM track JOIN trackFTS ON trackFTS.rowid = track.rowid
                           WHERE trackFTS MATCH '{album albumArtist artist} : (' || ? || ')')
-                        """), arguments: [pattern])
+                        """) + " LIMIT ?", arguments: [pattern, limit])
             // Grouped as albums are (plan D14), so an artist is the one on the album. A track's own artist can match
             // on a compilation ("Various"): the name check drops those groups.
             results.artists = try Artist.fetchAll(
@@ -45,6 +45,7 @@ extension LibraryDatabase {
                     """, arguments: [pattern]
             ).filter { $0.name.matchesSearch(text) }
                 .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+                .prefix(limit).map(\.self)
             results.tracks = try Track.fetchAll(
                 db,
                 sql: """

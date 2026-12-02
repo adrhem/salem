@@ -7,11 +7,13 @@ struct RootView: View {
     @State private var showsNowPlaying = false
 
     var body: some View {
-        TabView {
-            Tab("Library", systemImage: "music.note.square.stack") { LibraryView() }
-            Tab("Sources", systemImage: "externaldrive") { NavigationStack { SourcesView() } }
-            Tab("Settings", systemImage: "gear") { NavigationStack { SettingsView() } }
+        @Bindable var app = app
+        TabView(selection: $app.tab) {
+            Tab("Library", systemImage: "music.note.square.stack", value: .library) { LibraryView() }
+            Tab("Sources", systemImage: "externaldrive", value: .sources) { NavigationStack { SourcesView() } }
+            Tab("Settings", systemImage: "gear", value: .settings) { NavigationStack { SettingsView() } }
         }
+        .menuOrder(.fixed)  // New Playlist… first even in a menu that opens upward (iOS flips those by default)
         .tabBarMinimizeBehavior(.onScrollDown)  // the tabs shrink to one while scrolling down, back on scrolling up
         .tabViewBottomAccessory(isEnabled: app.player?.queue?.current != nil) {
             if let player = app.player {
@@ -20,11 +22,18 @@ struct RootView: View {
         }
         .sheet(isPresented: $showsNowPlaying) {
             NowPlayingView()
+                .menuOrder(.fixed)
                 .tint(accent.color)
                 .presentationDragIndicator(.visible)  // the grabber: swipe down to close
         }
+        // "New Playlist…" from any "Add to Playlist" menu; Now Playing, a sheet over this, has its own.
+        .newPlaylistAlert(isActive: !showsNowPlaying)
         .tint(accent.color)
     }
+}
+
+enum AppTab: Hashable {
+    case library, sources, settings
 }
 
 /// The one accent color, chosen in Settings. System colors, so each adapts to dark mode and Increase Contrast.
@@ -44,5 +53,38 @@ enum Accent: String, CaseIterable {
         case .indigo: .indigo
         case .purple: .purple
         }
+    }
+}
+
+extension View {
+    /// The name alert for "New Playlist…" in an "Add to Playlist" menu, once per screen that can show one: an alert
+    /// can't show over a sheet presented above its view.
+    func newPlaylistAlert(isActive: Bool = true) -> some View {
+        modifier(NewPlaylistAlert(isActive: isActive))
+    }
+}
+
+private struct NewPlaylistAlert: ViewModifier {
+    let isActive: Bool
+    @Environment(AppDelegate.self) private var app
+    /// What it adds: kept here, since `addingToNewPlaylist` is cleared as the alert closes.
+    @State private var adding: Addition?
+
+    func body(content: Content) -> some View {
+        content
+            .nameAlert(
+                "New Playlist", button: "Create",
+                isPresented: Binding {
+                    isActive && app.addingToNewPlaylist != nil
+                } set: {
+                    if !$0 { app.addingToNewPlaylist = nil }
+                }
+            ) { name in
+                let addition = adding
+                Task { await app.createPlaylist(named: name, adding: addition) }
+            }
+            .onChange(of: app.addingToNewPlaylist) { _, new in
+                if let new { adding = new }
+            }
     }
 }

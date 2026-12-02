@@ -6,6 +6,7 @@ import SalemLibrary
 import SalemPlayback
 import SalemSourceWebDAV
 import SalemSync
+import SwiftUI
 import UIKit
 
 /// Process-level composition root (plan D5).
@@ -21,6 +22,15 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     private(set) var rulesRevision = 0
     /// The folders hidden from albums (plan D19), loaded at launch.
     private(set) var hiddenFromAlbums: Set<Folder> = []
+    /// The playlists on the Playlists shelf (plan D20), loaded at launch.
+    private(set) var listed: Set<PlaylistSource> = []
+    /// The custom playlists, the latest played first: what "Add to Playlist" offers.
+    private(set) var customPlaylists: [PlaylistSummary] = []
+    /// What "New Playlist…" in an "Add to Playlist" menu will add, while its name is asked (`RootView`).
+    var addingToNewPlaylist: Addition?
+    /// The selected tab and the Library tab's screens: Now Playing opens an album or artist there (`show`).
+    var tab = AppTab.library
+    var libraryPath = NavigationPath()
     /// Nil only if the library couldn't be opened at launch (logged).
     @ObservationIgnored private(set) var scanner: LibraryScanner?
     /// Nil like `scanner`. Restored at launch, paused where it was left (plan D10). Observable itself.
@@ -79,7 +89,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             systemControls = SystemControls(controller: player, database: database, artwork: artwork)
             player.restore()
             self.player = player
-            Task { hiddenFromAlbums = (try? await database.foldersHiddenFromAlbums()) ?? [] }
+            Task {
+                hiddenFromAlbums = (try? await database.foldersHiddenFromAlbums()) ?? []
+                await reloadPlaylists()
+            }
             if !isSynthetic { startSync(scanner, in: library) }
         } catch {
             log.fault("Couldn't open the library: \(error)")
@@ -222,6 +235,93 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         await libraryChanged()
     }
 
+    /// Adds a playlist to the Playlists shelf or takes it off (plan D20); its rules and queue stay.
+    func setListed(_ source: PlaylistSource, _ on: Bool) async {
+        guard let database = scanner?.database else { return }
+        do {
+            try database.setListed(on, source, rules: .appDefaults)
+            await reloadPlaylists()
+        } catch {
+            log.error("Playlists shelf: \(error)")
+        }
+    }
+
+    /// A new custom playlist, with the app's default rules, on the Playlists shelf (plan D20), holding `addition`.
+    func createPlaylist(named name: String, adding addition: Addition? = nil) async {
+        guard let database = scanner?.database else { return }
+        do {
+            let playlist = try database.createPlaylist(named: name, rules: .appDefaults)
+            if let addition { try database.add(await trackIDs(of: addition), to: playlist.source) }
+            await reloadPlaylists()
+        } catch {
+            log.error("New playlist: \(error)")
+        }
+    }
+
+    /// Adds tracks at the end of a custom playlist, but none it already has; if it's playing, its queue takes them.
+    func add(_ addition: Addition, to playlist: PlaylistSource) async {
+        do {
+            try scanner?.database.add(await trackIDs(of: addition), to: playlist)
+        } catch {
+            log.error("Add to playlist: \(error)")
+        }
+        await libraryChanged()
+    }
+
+    /// A custom playlist's tracks are now `trackIDs`, after a reorder or a removal. Playing, its queue follows: without
+    /// shuffle in the new order, on the same track (plan D10 reconcile).
+    func setTracks(_ trackIDs: [TrackID], of playlist: PlaylistSource) async {
+        do {
+            try scanner?.database.setTracks(trackIDs, of: playlist)
+        } catch {
+            log.error("Edit playlist: \(error)")
+        }
+        await libraryChanged()
+    }
+
+    /// The tracks of `addition`: a folder's as it plays (with its subfolders or not), an album's in disc order, a
+    /// custom playlist's all of them, even those not on this iPhone, unless `playable`.
+    private func trackIDs(of addition: Addition, playable: Bool = false) async -> [TrackID] {
+        switch addition {
+        case .tracks(let ids): return ids
+        case .playlist(let source):
+            guard let database = scanner?.database else { return [] }
+            if case .custom = source, !playable { return (try? await database.customTrackIDs(of: source)) ?? [] }
+            let rules = (try? database.savedPlaylist(for: source))?.rules ?? .appDefaults
+            return (try? await database.trackIDs(of: source, includeSubfolders: rules.includeSubfolders)) ?? []
+        }
+    }
+
+    private func reloadPlaylists() async {
+        guard let database = scanner?.database else { return }
+        listed = (try? await database.listedSources()) ?? []
+        customPlaylists = ((try? await database.listedPlaylists()) ?? []).filter {
+            if case .custom = $0.source { true } else { false }
+        }
+    }
+
+    func renamePlaylist(_ source: PlaylistSource, to name: String) async {
+        do {
+            try scanner?.database.renamePlaylist(source, to: name)
+            libraryRevision += 1  // shelves and its screen show the new name
+            await reloadPlaylists()
+        } catch {
+            log.error("Rename playlist: \(error)")
+        }
+    }
+
+    /// Deletes a custom playlist; if it's playing, playback stops first, so nothing is saved under it afterwards.
+    func deletePlaylist(_ source: PlaylistSource) async {
+        guard let database = scanner?.database else { return }
+        player?.forget(source)
+        do {
+            try database.deletePlaylist(source)
+            await reloadPlaylists()
+        } catch {
+            log.error("Delete playlist: \(error)")
+        }
+    }
+
     /// Views reload, and the queue playing follows its folder or album.
     private func libraryChanged() async {
         libraryRevision += 1
@@ -240,12 +340,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     /// Plays the playlist of `source` with what it holds now, per its rules (subfolders or not, plan D10): from
     /// `track`, or where its `onReturn` rule says.
     func play(_ source: PlaylistSource, startingAt track: TrackID? = nil, newCycle: Bool = false) async {
-        guard let player, let database = scanner?.database else { return }
-        let rules = (try? database.savedPlaylist(for: source))?.rules ?? .appDefaults
-        guard let trackIDs = try? await database.trackIDs(of: source, includeSubfolders: rules.includeSubfolders),
-            !trackIDs.isEmpty
-        else { return }
+        guard let player else { return }
+        let trackIDs = await trackIDs(of: .playlist(source), playable: true)
+        guard !trackIDs.isEmpty else { return }
         player.play(trackIDs, in: source, startingAt: track, newCycle: newCycle)
+        await reloadPlaylists()  // "Add to Playlist" lists the latest played first
     }
 
     /// The Shuffle button: turns the playlist's shuffle rule on and starts a new cycle, reshuffled (plan D10).
@@ -293,6 +392,12 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         return (try? database.hasSavedQueue(id)) ?? false
     }
 
+    /// Opens an album or folder (a `PlaylistSource`) or an `Artist` in the Library tab, over what's open there.
+    func show(_ destination: some Hashable) {
+        tab = .library
+        libraryPath.append(destination)
+    }
+
     func track(_ id: TrackID) -> Track? {
         try? scanner?.database.track(id)
     }
@@ -326,4 +431,10 @@ private final class BackgroundTime {
         UIApplication.shared.endBackgroundTask(id)
         id = .invalid
     }
+}
+
+/// What an "Add to Playlist" menu adds: some tracks, or all of a folder's or an album's.
+enum Addition: Hashable {
+    case tracks([TrackID])
+    case playlist(PlaylistSource)
 }

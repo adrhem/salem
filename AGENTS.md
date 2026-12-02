@@ -101,6 +101,19 @@ Adding a module: create `Sources/<Name>/` and `Tests/<Name>Tests/` with at least
 - **Don't describe the UI** ("tap the Rules button"); name the destination: "in Rules".
 - **Settings sections in this order**: Playback, Sync, Appearance, then anything else.
 
+## Now Playing layout
+
+- **Each level of the screen holds one kind of element:**
+  - Metadata (format, quality) → next to the scrubber.
+  - Playback controls (shuffle, previous, play, next, repeat) → the transport row.
+  - Ways out to other views or devices (AirPlay, Up Next, the ··· menu of actions; later lyrics, an equalizer) → the bottom bar.
+- **No volume slider:** the hardware buttons and Control Center cover it.
+- **Never mix** information, state toggles and navigation in one row with the same style.
+- **Secondary controls are icon-only** (SF Symbols), always with an `accessibilityLabel`; state toggles (shuffle, repeat) also carry an `accessibilityValue`.
+- **Active state** = the accent color; **inactive** = `.secondary`.
+- **System components first:** `AVRoutePickerView` for AirPlay, `.sheet` with detents for secondary views, `Menu` for contextual actions, `.popover` for short details.
+- **Every playback control** stays in sync with `MPRemoteCommandCenter` / `MPNowPlayingInfoCenter` (lock screen, Control Center, CarPlay). Shuffle and repeat aren't there yet: they join with CarPlay (Phase 6).
+
 ## Decision log
 
 | # | Decision | Status | Reason |
@@ -124,3 +137,5 @@ Adding a module: create `Sources/<Name>/` and `Tests/<Name>Tests/` with at least
 | D17 | Play counts per track: one per listen (its end, or half of it played); albums and folders sum their tracks' | Approved | "Most Played" without a listening history; a retagged file starts over (plan D17). |
 | D18 | The `RemoteSource` contract lives in `SalemCore`; backends depend only on it, and `SalemSync` (planner, runner) on `SalemLibrary` | Approved | Each new backend sees only the contract: it can't reach the database and builds without GRDB. The runner needs the database and the blob store. |
 | D19 | Folders are hidden from albums by hand ("Hide From Albums" in Folders); a track forms no album when every copy of it is under a hidden folder | Approved | Playlists kept as folders don't fill Albums with one-track albums; no folder name to learn (plan D19). |
+| D20 | The Playlists shelf shows custom playlists and folders added to it by hand; playing a folder or album adds nothing | Approved | An album describes itself, and a folder played once isn't a chosen playlist; its rules and queue are kept either way (plan D20). |
+| D21 | Up Next edits the playing playlist's cycle only (reorder, remove, Play Next), saved with its queue until the cycle ends | Approved | Keeps every cycle a full permutation (D10) without a second queue; a queue of tracks from anywhere is a later phase (plan D21). |

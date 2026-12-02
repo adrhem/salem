@@ -249,6 +249,18 @@ Rules are edited in a per-playlist settings screen (Phase 3). New playlists star
 - A track forms no album when every copy of it (D8: one blob, several paths) is under a hidden folder. A song also stored under its album's folder stays in that album. Hidden tracks still play in their folders and are found by search; only albums and artists leave them out.
 - Marked by hand, not by a folder name convention: no name to learn, and any layout works. Stored in the `hiddenFromAlbums` table (source, path), checked by every album and artist query.
 
+### D20. The Playlists shelf shows what was added ✅
+
+- Playing a folder or an album still makes it a playlist with its own rules and queue (D10), but it doesn't show on the Playlists shelf: an album describes itself, and an artist's folder played once isn't a playlist anyone chose. The shelf shows custom playlists and the folders added from their menu in Folders ("Add to Playlists"), the latest played first.
+- "Remove From Playlists" takes one off the shelf and keeps its rules and queue: coming back to it still follows `onReturn`. This replaces the "forget a played playlist" candidate.
+- Stored as `playlist.listed` (migration `v4`): folders played before it stay listed, albums leave. It isn't a property of the `Playlist` value, so a copy held while it plays can't write it back stale.
+
+### D21. Up Next edits the playing cycle ✅
+
+- Up Next (from Now Playing) lists what plays after the current track in this cycle, in order, with the playlist's shuffle and repeat. A tap plays a track now (D10 jump). Tracks can be reordered and removed there, and "Play Next" on a track of the playing playlist moves it to right after the current one.
+- Edits stay inside the playlist's own queue and keep each cycle a full permutation (D10): a removed track counts as played this cycle, and a track played already that is played next leaves its earlier slot. They're saved with the queue and last until the cycle ends: the next cycle is the natural order again, or a new shuffle. A change to the playlist's tracks (a sync, a reorder) reconciles the queue and, without shuffle, drops them too.
+- Not a separate queue: playing tracks from outside the playlist next, as Apple Music's queue does, would need state of its own across the engine, "previous", play counts and restoring at launch. That's Phase 11.
+
 ## 3. Phases
 
 Ordered by dependency. Every step ends with something verifiable and a proposed commit message.
@@ -309,13 +321,15 @@ Ordered by dependency. Every step ends with something verifiable and a proposed 
 **→ MVP complete.**
 
 ### Phase 5: Custom playlists
-- [ ] Create, rename, reorder and delete playlists; add tracks from the library.
-- Candidates from device testing, each to be proposed (options, tradeoffs) before any code:
-  - **Forget a played playlist.** Playing a folder or album makes it a playlist with its own state (D10), and it shows in Playlists. Remove one from that list, and from Settings, which forgets its queue and position.
-  - **Play controls that follow playback.** A playlist that's playing shows Pause (and Stop) instead of Resume.
-  - **Up Next.** See the current queue: what plays, in what order, and whether it's shuffled.
-  - **Playlist covers.** Pick one: a generated cover with text (the folder's name or custom) in a few preset styles, or up to four album covers in a grid.
-  - **Shuffle by plays.** Explore weighting the shuffle by how often each track was played in that playlist, keeping the order visible in Up Next.
+- [x] The Playlists shelf shows custom playlists and folders added by hand; playing a folder or album adds nothing, and "forget" is Remove From Playlists (D20). Each tile reads "Playlist" or shows its folder.
+- [x] Create, rename and delete custom playlists; Add to Playlist (New Playlist… first) on albums, folders, playlists and tracks; swipe to remove and Edit to reorder, with the playing queue following. A track whose file left this iPhone stays listed.
+- [x] Play controls follow playback: Pause while a playlist plays, Resume once paused; a shelf's playing mark pauses it. No Stop.
+- [x] Playlist covers: a 2×2 grid of the first four different album covers, else the first one; a custom playlist without covers shows its name on the accent color.
+- [x] Up Next (D21): reorder, remove and Play Next within the playing playlist's cycle, saved with its queue until the cycle ends.
+- [x] Now Playing layout (AGENTS.md): title, artist (a link to their albums) and album; the format beside the scrubber, its source and path in the details; shuffle and repeat in the transport row; Up Next, AirPlay and a menu (Add to Playlist, Go to Album, Go to Artist) in a bottom bar. No volume slider.
+- [x] Search lists at most 10 of each kind.
+- Moved out: shuffle by plays (Phase 10) and a queue of tracks from anywhere (Phase 11).
+- **Verify:** a custom playlist keeps its order across restarts and syncs; an Up Next edit survives adding a track to a playlist and changing the rules, and ends with the cycle; deleting the playing playlist stops playback.
 
 ### Phase 6: CarPlay (Simulator)
 - [ ] CarPlay scene, templates, Now Playing with shuffle/repeat, simulator-only entitlement.
@@ -329,7 +343,13 @@ Ordered by dependency. Every step ends with something verifiable and a proposed 
 ### Phase 9: More sync backends
 - SMB first (AMSMB2, D7 LGPL plan).
 
-### Phase 10: Release
+### Phase 10: Shuffle by plays
+- Weight the shuffle by how often each track was played in that playlist (D17 counts plays per track, not per playlist yet), keeping every cycle a full permutation (D10) and the order visible in Up Next. Proposal first: the weighting, and how it stays testable with an injected generator.
+
+### Phase 11: A queue from anywhere
+- Up Next beyond the playing playlist (D21 keeps it to one cycle): Play Next and Play Later for tracks, albums and playlists from anywhere, as a second queue played before the playlist goes on. Proposal first: how it's saved and restored, how it shows in Up Next and CarPlay, and what happens when it runs out.
+
+### Phase 12: Release
 - Privacy manifest (`PrivacyInfo.xcprivacy`), licenses screen, `THIRD_PARTY_NOTICES.md`, TestFlight, App Review notes, optional CI on GitHub Actions.
 
 ### Optional, after the MVP (unscheduled)
@@ -341,6 +361,8 @@ Ideas worth keeping, not commitments. Each one starts with a proposal (options, 
   - Out of scope: Ogg Vorbis, which iOS doesn't play natively.
 - **Import and remove originals ("inbox" mode).** Files copied into Documents are imported, verified and then deleted, so a local FLAC isn't stored twice; tracks stay in the library until removed in the app. Needs a way to delete tracks in the app and a setting to choose between mirror and inbox. Synced files already keep only the stored copy (D8).
 - **Free space by evicting playlists.** When a new playlist (folder, album, artist, custom) doesn't fit, offer to remove the local copies of the playlists played least recently. The user confirms, and a playlist can be pinned so it's never offered. A blob is freed only when no kept playlist references it (D8 reference counting). An evicted playlist stays in the library as "not downloaded" and downloads again on demand. The server copy is never touched. Needs a per-playlist last-played date from an injected clock.
+- **Search: Show All.** Search lists at most 10 of each kind (artists, albums, playlists, folders, songs); a "Show All" per section would open the full list of that kind.
+- **Duplicate as Playlist.** A folder on the Playlists shelf can't take tracks: its songs are the server's, and Salem never writes there. "Duplicate as Playlist" would copy its tracks, in its order, into a new custom playlist that can be edited; the folder stays as it is.
 - **Sort names.** Read the sort tags (`ALBUMARTISTSORT`, `ARTISTSORT`, `ALBUMSORT`; M4A `soaa`, `soar`, `soal`) and sort and index by them when present, so "The Beatles" goes under B. Without them, a rule that ignores a leading "The" is the fallback to consider. Non-Latin names could be indexed by a transliteration instead of one shared group.
 - **Listen without downloading.** Stream from WebDAV first, then SMB once its backend exists (Phase 9). Spike first. The D2 remux needs the whole file, so a remote native FLAC would take the inaccurate seek path that D2 measured. Options to compare: progressive download into a cache with the remux at the end, accepting approximate seeks while streaming; serving MP4 from the server; an `AVAssetResourceLoaderDelegate` serving byte ranges (also the way to stream over SMB, which AVFoundation can't open). The cache shares its size limit with playlist eviction.
 

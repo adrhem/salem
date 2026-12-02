@@ -17,7 +17,7 @@ struct FolderView: View {
             Section {
                 PlaylistHeader(
                     source: .folder(folder), title: title, subtitle: summary?.subtitle,
-                    details: count == 1 ? "1 track" : "\(count) tracks", artworkID: summary?.artworkID,
+                    details: count == 1 ? "1 track" : "\(count) tracks", artworkIDs: summary?.artworkIDs ?? [],
                     placeholder: "folder", canPlay: count > 0)
             }
             Section {
@@ -30,7 +30,10 @@ struct FolderView: View {
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarVisibility(.hidden, for: .tabBar)  // a playlist gets the whole screen; the mini player stays
-        .toolbar { RulesButton(source: .folder(folder), title: title) }
+        .toolbar {
+            RulesButton(source: .folder(folder), title: title)
+            Menu("More", systemImage: "ellipsis") { AddToPlaylistMenu(addition: .playlist(.folder(folder))) }
+        }
         .refreshable { await app.refresh() }
         .task(id: [app.libraryRevision, app.rulesRevision]) {
             guard let database = app.scanner?.database else { return }
@@ -49,7 +52,6 @@ struct AlbumView: View {
     @Environment(AppDelegate.self) private var app
     @State private var album: Album?
     @State private var artist: Artist?
-    @State private var showsArtist = false
     @State private var tracks: [Track] = []
 
     var body: some View {
@@ -58,8 +60,9 @@ struct AlbumView: View {
                 Section {
                     PlaylistHeader(
                         source: .album(id: id), title: album.title, subtitle: album.artist,
-                        showArtist: artist.map { _ in { showsArtist = true } },
-                        details: details(album), artworkID: album.artworkID, canPlay: !tracks.isEmpty)
+                        showArtist: artist.map { artist in { app.show(artist) } },
+                        details: details(album), artworkIDs: album.artworkID.map { [$0] } ?? [],
+                        canPlay: !tracks.isEmpty)
                 }
             }
             Section {
@@ -73,15 +76,20 @@ struct AlbumView: View {
                             isCurrent: app.player?.queue?.current == track.blobID)
                     }
                     .tint(.primary)
+                    .contextMenu {
+                        PlayNextButton(source: .album(id: id), track: track.blobID)
+                        AddToPlaylistMenu(addition: .tracks([track.blobID]))
+                    }
                 }
             }
         }
-        // On the List, not in its row: a destination inside a lazy container can be lost.
-        .navigationDestination(isPresented: $showsArtist) { artist.map(ArtistView.init) }
         .navigationTitle(album?.title ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarVisibility(.hidden, for: .tabBar)  // a playlist gets the whole screen; the mini player stays
-        .toolbar { RulesButton(source: .album(id: id), title: album?.title ?? "") }
+        .toolbar {
+            RulesButton(source: .album(id: id), title: album?.title ?? "")
+            Menu("More", systemImage: "ellipsis") { AddToPlaylistMenu(addition: .playlist(.album(id: id))) }
+        }
         .task(id: app.libraryRevision) {
             let found = try? await app.scanner?.database.album(id)
             let foundArtist = try? await app.scanner?.database.artist(of: id)
@@ -100,8 +108,132 @@ struct AlbumView: View {
     }
 }
 
-/// The top of a playlist screen: a large cover, its name, and Play (Resume when it picks up where it was left) and
-/// Shuffle (a new cycle, reshuffled).
+/// A custom playlist (Phase 5): its tracks in its order. Tapping one plays the playlist from it; a track whose file
+/// is no longer on this iPhone stays listed, and comes back with it.
+struct CustomPlaylistView: View {
+    let source: PlaylistSource
+    @Environment(AppDelegate.self) private var app
+    @Environment(\.dismiss) private var dismiss
+    @State private var summary: PlaylistSummary?
+    @State private var entries: [Entry]?
+    @State private var renaming = false
+    @State private var deleting = false
+
+    struct Entry: Identifiable {
+        let id: TrackID
+        /// Nil when its file isn't on this iPhone.
+        let track: Track?
+    }
+
+    var body: some View {
+        let title = summary?.title ?? ""
+        let count = entries?.count ?? 0
+        List {
+            Section {
+                PlaylistHeader(
+                    source: source, title: title, subtitle: nil, details: count == 1 ? "1 track" : "\(count) tracks",
+                    artworkIDs: summary?.artworkIDs ?? [], placeholder: "music.note.list",
+                    canPlay: entries?.contains { $0.track != nil } ?? false)
+            }
+            Section {
+                ForEach(entries ?? []) { entry in
+                    if let track = entry.track {
+                        Button {
+                            Task { await app.play(source, startingAt: track.blobID) }
+                        } label: {
+                            TrackRow(
+                                title: track.title ?? "Untitled", artist: track.artist, duration: track.duration,
+                                isCurrent: app.player?.queue?.current == track.blobID)
+                        }
+                        .tint(.primary)
+                        .contextMenu {
+                            PlayNextButton(source: source, track: track.blobID)
+                            AddToPlaylistMenu(addition: .tracks([track.blobID]), excluding: source)
+                        }
+                    } else {
+                        Text("Not on This iPhone").foregroundStyle(.secondary)
+                    }
+                }
+                // In a List, so a row swipes to delete; Edit drags them to reorder.
+                .onMove { from, to in edit { $0.move(fromOffsets: from, toOffset: to) } }
+                .onDelete { offsets in edit { $0.remove(atOffsets: offsets) } }
+            } footer: {
+                if entries?.isEmpty == true {
+                    Text("Add songs from Albums, Folders or search.")
+                }
+            }
+        }
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarVisibility(.hidden, for: .tabBar)  // a playlist gets the whole screen; the mini player stays
+        .toolbar {
+            if entries?.isEmpty == false { EditButton() }
+            RulesButton(source: source, title: title)
+            Menu("More", systemImage: "ellipsis") {
+                Button("Rename…", systemImage: "pencil") { renaming = true }
+                Button("Delete Playlist…", systemImage: "trash", role: .destructive) { deleting = true }
+            }
+        }
+        .customPlaylistActions(source, name: title, renaming: $renaming, deleting: $deleting) { dismiss() }
+        .task(id: app.libraryRevision) {
+            guard let database = app.scanner?.database else { return }
+            let ids = (try? await database.customTrackIDs(of: source)) ?? []
+            let tracks = (try? await database.tracks(ids)) ?? [:]
+            let found = try? await database.summary(of: source)
+            guard !Task.isCancelled else { return }
+            (summary, entries) = (found, ids.map { Entry(id: $0, track: tracks[$0]) })
+        }
+    }
+
+    /// Shows a reorder or a removal at once, then saves it; the queue follows if it's playing.
+    private func edit(_ change: (inout [Entry]) -> Void) {
+        guard var list = entries else { return }
+        change(&list)
+        entries = list
+        Task { await app.setTracks(list.map(\.id), of: source) }
+    }
+}
+
+extension View {
+    /// Rename and Delete for a custom playlist, shown when `renaming` or `deleting` is set (from a menu). `deleted`
+    /// runs once it's gone, e.g. to leave its screen.
+    func customPlaylistActions(
+        _ source: PlaylistSource, name: String, renaming: Binding<Bool>, deleting: Binding<Bool>,
+        deleted: @escaping () -> Void = {}
+    ) -> some View {
+        modifier(
+            CustomPlaylistActions(source: source, name: name, renaming: renaming, deleting: deleting, deleted: deleted))
+    }
+}
+
+private struct CustomPlaylistActions: ViewModifier {
+    let source: PlaylistSource
+    let name: String
+    @Binding var renaming: Bool
+    @Binding var deleting: Bool
+    let deleted: () -> Void
+    @Environment(AppDelegate.self) private var app
+
+    func body(content: Content) -> some View {
+        content
+            .nameAlert("Rename Playlist", button: "Rename", isPresented: $renaming, name: name) { newName in
+                Task { await app.renamePlaylist(source, to: newName) }
+            }
+            .confirmationDialog("Delete “\(name)”?", isPresented: $deleting, titleVisibility: .visible) {
+                Button("Delete Playlist", role: .destructive) {
+                    Task {
+                        await app.deletePlaylist(source)
+                        deleted()
+                    }
+                }
+            } message: {
+                Text("Its songs stay in your library.")
+            }
+    }
+}
+
+/// The top of a playlist screen: a large cover, its name, and Play (Resume when it picks up where it was left, Pause
+/// while it plays) and Shuffle (a new cycle, reshuffled).
 struct PlaylistHeader: View {
     let source: PlaylistSource
     let title: String
@@ -109,12 +241,16 @@ struct PlaylistHeader: View {
     /// What tapping the subtitle does: an album's artist opens their albums. Nil leaves it plain text.
     var showArtist: (() -> Void)?
     let details: String
-    let artworkID: String?
+    /// One cover, or four for a 2×2 one (`PlaylistCover`).
+    let artworkIDs: [String]
     var placeholder = "music.note"
     let canPlay: Bool
     @Environment(AppDelegate.self) private var app
     @State private var resumes = false
     @State private var showsCover = false
+
+    /// The cover a tap shows full screen: the one cover, not a 2×2 one, whose parts are other albums'.
+    private var shownCover: String? { artworkIDs.count < 4 ? artworkIDs.first : nil }
 
     var body: some View {
         VStack(spacing: 6) {
@@ -122,15 +258,17 @@ struct PlaylistHeader: View {
             Button {
                 showsCover = true
             } label: {
-                Cover(url: app.coverURL(artworkID), placeholder: placeholder)
-                    .frame(maxWidth: 240)
-                    .clipShape(.rect(cornerRadius: 12))
-                    .shadow(color: .black.opacity(0.2), radius: 12, y: 6)
+                PlaylistCover(
+                    source: source, title: title, artworkIDs: artworkIDs, size: nil, placeholder: placeholder
+                )
+                .frame(maxWidth: 240)
+                .clipShape(.rect(cornerRadius: 12))
+                .shadow(color: .black.opacity(0.2), radius: 12, y: 6)
             }
             .buttonStyle(.borderless)
-            .disabled(artworkID == nil)
+            .disabled(shownCover == nil)
             .accessibilityLabel("Show Cover")
-            .coverViewer(app.coverURL(artworkID), isPresented: $showsCover)
+            .coverViewer(app.coverURL(shownCover), isPresented: $showsCover)
             .padding(.bottom, 10)
             Text(title).font(.title2.bold())
             if let subtitle, let showArtist {
@@ -145,13 +283,18 @@ struct PlaylistHeader: View {
             Text(details).font(.footnote).foregroundStyle(.secondary)
             if canPlay {
                 HStack(spacing: 12) {
+                    // Pause while this playlist plays; Play (or Resume) otherwise.
+                    let playing = app.player?.playlist?.source == source && app.player?.isPlaying == true
                     Button {
-                        Task { await app.play(source) }
+                        if playing { app.player?.pause() } else { Task { await app.play(source) } }
                     } label: {
                         // White like the title: left alone, the symbol takes the button's own color and vanishes.
-                        Label(resumes ? "Resume" : "Play", systemImage: "play.fill")
-                            .foregroundStyle(.white)
-                            .frame(maxWidth: .infinity)
+                        Label(
+                            playing ? "Pause" : resumes ? "Resume" : "Play",
+                            systemImage: playing ? "pause.fill" : "play.fill"
+                        )
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
                     Button {

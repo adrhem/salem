@@ -37,6 +37,15 @@ struct SearchTests {
         #expect(try await titles("razon").isEmpty)  // inside a word, not a word start
     }
 
+    /// The limit holds for each kind, not only songs: a short search lists a few of each.
+    @Test func atMostLimitOfEachKind() async throws {
+        let all = try await library.search("m")  // Moon and Mix; Money, Dark Matter and the tracks of both albums
+        #expect(all.albums.count == 2 && all.tracks.count > 1)
+        let few = try await library.search("m", limit: 1)
+        #expect(few.albums.count == 1 && few.tracks.count == 1)
+        #expect(try await library.search("pink", limit: 1).artists.count == 1)
+    }
+
     @Test func albumsMatchOnTheirTitleOrArtistsNotOnSongTitles() async throws {
         // "dark" is in one album's title and in the other album's song title only.
         #expect(try await library.search("dark").albums.map(\.title) == ["The Dark Side of the Moon"])

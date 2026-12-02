@@ -5,14 +5,17 @@ import SwiftUI
 /// The Library tab: playlists played, albums and folders, and search over all of it. Every playlist screen is reached
 /// by its `PlaylistSource`, an artist's by its `Artist`.
 struct LibraryView: View {
+    @Environment(AppDelegate.self) private var app
+
     var body: some View {
-        NavigationStack {
+        @Bindable var app = app
+        NavigationStack(path: $app.libraryPath) {
             LibraryHome()
                 .navigationDestination(for: PlaylistSource.self) { source in
                     switch source {
                     case .folder(let sourceID, let path): FolderView(folder: Folder(sourceID: sourceID, path: path))
                     case .album(let id): AlbumView(id: id)
-                    case .custom: EmptyView()  // Phase 5
+                    case .custom: CustomPlaylistView(source: source)
                     }
                 }
                 .navigationDestination(for: Artist.self) { ArtistView(artist: $0) }
@@ -111,6 +114,89 @@ struct SortMenu<Order: SortOrder>: View {
     }
 }
 
+/// "Add to Playlist": New Playlist… (named in `RootView`), then the custom playlists, the latest played first.
+struct AddToPlaylistMenu: View {
+    let addition: Addition
+    /// Not offered: the playlist the tracks are in.
+    var excluding: PlaylistSource?
+    @Environment(AppDelegate.self) private var app
+
+    var body: some View {
+        Menu("Add to Playlist", systemImage: "text.badge.plus") {
+            Button("New Playlist…", systemImage: "plus") { app.addingToNewPlaylist = addition }
+            Divider()
+            ForEach(app.customPlaylists.filter { $0.source != excluding }) { playlist in
+                Button(playlist.title) { Task { await app.add(addition, to: playlist.source) } }
+            }
+        }
+    }
+}
+
+/// "Play Next" for a track of the playing playlist (plan D21): it moves to right after the current one. Nothing for
+/// other playlists' tracks, or the current one.
+struct PlayNextButton: View {
+    let source: PlaylistSource
+    let track: TrackID
+    @Environment(AppDelegate.self) private var app
+
+    var body: some View {
+        if let player = app.player, player.playlist?.source == source, player.queue?.current != track {
+            Button("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") { player.playNext(track) }
+        }
+    }
+}
+
+/// Creates a custom playlist, asking its name.
+struct NewPlaylistButton: View {
+    @Environment(AppDelegate.self) private var app
+    @State private var naming = false
+
+    var body: some View {
+        Button("New Playlist", systemImage: "plus") { naming = true }
+            .font(.footnote.weight(.medium))
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .nameAlert("New Playlist", button: "Create", isPresented: $naming) { name in
+                Task { await app.createPlaylist(named: name) }
+            }
+    }
+}
+
+extension View {
+    /// An alert asking for a playlist's name, starting from `name`; `button` waits until there's one.
+    func nameAlert(
+        _ title: String, button: String, isPresented: Binding<Bool>, name: String = "",
+        done: @escaping (String) -> Void
+    ) -> some View {
+        modifier(NameAlert(title: title, button: button, isPresented: isPresented, initial: name, done: done))
+    }
+}
+
+private struct NameAlert: ViewModifier {
+    let title: String
+    let button: String
+    @Binding var isPresented: Bool
+    let initial: String
+    let done: (String) -> Void
+    @State private var name = ""
+
+    private var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    func body(content: Content) -> some View {
+        content
+            .alert(title, isPresented: $isPresented) {
+                TextField("Name", text: $name)
+                Button("Cancel", role: .cancel) {}
+                // Read when tapped: an alert keeps the actions it was shown with, so a name worked out in `body`
+                // would be whatever was typed when the button last changed (its first letter).
+                Button(button) { done(trimmed) }.disabled(trimmed.isEmpty)
+            }
+            .onChange(of: isPresented) { _, shown in
+                if shown { name = initial }
+            }
+    }
+}
+
 /// The library's three shelves.
 enum Shelf: String, CaseIterable {
     case playlists = "Playlists"
@@ -137,7 +223,7 @@ struct LibraryHome: View {
                 // stays at the top while scrolling. A bar outside the scroll view changed the safe area whenever the
                 // large title collapsed, which moved the content, which expanded the title: on a slow pull it shook.
                 switch shelf {
-                case .playlists: RecentlyPlayedShelf(layout: playlistsLayout) { header(controls: $0) }
+                case .playlists: PlaylistShelf(layout: playlistsLayout) { header(controls: $0) }
                 case .albums: AlbumShelf(layout: albumsLayout, order: albumOrder) { header(controls: $0) }
                 case .folders: FolderShelf(layout: foldersLayout, order: folderOrder) { header(controls: $0) }
                 }
@@ -157,15 +243,16 @@ struct LibraryHome: View {
                 ForEach(Shelf.allCases, id: \.self) { Text($0.rawValue) }
             }
             .pickerStyle(.segmented)
-            if controls {
+            // Playlists can be created from here even when there are none yet.
+            if controls || shelf == .playlists {
                 HStack {
                     switch shelf {
-                    case .playlists: EmptyView()
+                    case .playlists: NewPlaylistButton()
                     case .albums: SortMenu(order: $albumOrder)
                     case .folders: SortMenu(order: $folderOrder)
                     }
                     Spacer()
-                    LayoutPicker(layout: layout)
+                    if controls { LayoutPicker(layout: layout) }
                 }
             }
         }
@@ -294,7 +381,11 @@ struct PlaylistTile: View {
     var placeholder = "music.note"
     /// In a `List`, which draws the row's chevron and highlight itself; on a shelf's card, the tile draws them.
     var inList = false
+    /// Where folders and custom playlists mix (the Playlists shelf, search): each one's kind under its title.
+    var showsKind = false
     @Environment(AppDelegate.self) private var app
+    @State private var renaming = false
+    @State private var deleting = false
 
     var body: some View {
         let link = NavigationLink(value: summary.source) {
@@ -307,10 +398,25 @@ struct PlaylistTile: View {
             .contextMenu {
                 Button("Play", systemImage: "play.fill") { Task { await app.play(summary.source) } }
                 Button("Shuffle", systemImage: "shuffle") { Task { await app.shuffle(summary.source) } }
+                AddToPlaylistMenu(addition: .playlist(summary.source), excluding: summary.source)
+                if case .custom = summary.source {
+                    Divider()
+                    Button("Rename…", systemImage: "pencil") { renaming = true }
+                    Button("Delete Playlist…", systemImage: "trash", role: .destructive) { deleting = true }
+                }
                 if case .folder(let sourceID, let path) = summary.source {
                     let folder = Folder(sourceID: sourceID, path: path)
                     let hidden = app.isHiddenFromAlbums(folder)
                     Divider()
+                    if app.listed.contains(summary.source) {
+                        Button("Remove From Playlists", systemImage: "minus.circle") {
+                            Task { await app.setListed(summary.source, false) }
+                        }
+                    } else {
+                        Button("Add to Playlists", systemImage: "plus.circle") {
+                            Task { await app.setListed(summary.source, true) }
+                        }
+                    }
                     Toggle(
                         "Hide From Albums", systemImage: "square.stack",
                         isOn: Binding {
@@ -323,6 +429,7 @@ struct PlaylistTile: View {
                     .disabled(hidden && !app.hiddenFromAlbums.contains(folder))
                 }
             }
+            .customPlaylistActions(summary.source, name: summary.title, renaming: $renaming, deleting: $deleting)
             // VoiceOver focuses the link, not the play button inside it.
             .accessibilityAction(named: "Play") { Task { await app.play(summary.source) } }
             .accessibilityAction(named: "Shuffle") { Task { await app.shuffle(summary.source) } }
@@ -332,18 +439,21 @@ struct PlaylistTile: View {
 
     private var row: some View {
         HStack(spacing: 12) {
-            Cover(url: app.coverURL(summary.artworkID, thumbnail: true), thumbnail: 48, placeholder: placeholder)
-                .frame(width: 48, height: 48)
-                .clipShape(.rect(cornerRadius: 6))
+            PlaylistCover(
+                source: summary.source, title: summary.title, artworkIDs: summary.artworkIDs, size: 48,
+                placeholder: placeholder
+            )
+            .frame(width: 48, height: 48)
+            .clipShape(.rect(cornerRadius: 6))
             VStack(alignment: .leading) {
                 Text(summary.title).foregroundStyle(isPlaying ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
-                if let subtitle = summary.subtitle {
-                    Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
+                if showsKind || summary.subtitle != nil {
+                    subtitle.font(.subheadline).foregroundStyle(.secondary)
                 }
             }
             .lineLimit(1)
             Spacer()
-            PlayOrPlaying(isPlaying: isPlaying, title: summary.title) { await app.play(summary.source) }
+            PlayOrPlaying(isCurrent: isPlaying, title: summary.title) { await app.play(summary.source) }
             if !inList { Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary) }
         }
         .contentShape(.rect)
@@ -351,34 +461,109 @@ struct PlaylistTile: View {
 
     private var cell: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Cover(url: app.coverURL(summary.artworkID, thumbnail: true), thumbnail: 200, placeholder: placeholder)
-                .clipShape(.rect(cornerRadius: 10))
-                .overlay(alignment: .bottomTrailing) {
-                    PlayOrPlaying(isPlaying: isPlaying, title: summary.title) { await app.play(summary.source) }
-                        .background(.regularMaterial, in: .circle)
-                        .padding(4)
-                }
-                .padding(.bottom, 6)
+            PlaylistCover(
+                source: summary.source, title: summary.title, artworkIDs: summary.artworkIDs, size: 200,
+                placeholder: placeholder
+            )
+            .clipShape(.rect(cornerRadius: 10))
+            .overlay(alignment: .bottomTrailing) {
+                PlayOrPlaying(isCurrent: isPlaying, title: summary.title) { await app.play(summary.source) }
+                    .background(.regularMaterial, in: .circle)
+                    .padding(4)
+            }
+            .padding(.bottom, 6)
             Text(summary.title).font(.subheadline.weight(.semibold))
                 .foregroundStyle(isPlaying ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
-            Text(summary.subtitle ?? " ").font(.footnote).foregroundStyle(.secondary)
+            subtitle.font(.footnote).foregroundStyle(.secondary)
         }
         .lineLimit(1)
         .contentShape(.rect)
     }
+
+    /// The line under the title; with `showsKind`, "Playlist" or a folder's symbol and the folder it's in.
+    @ViewBuilder private var subtitle: some View {
+        switch (showsKind, summary.source) {
+        case (true, .custom): Label("Playlist", systemImage: "music.note.list")
+        case (true, .folder): Label(summary.subtitle ?? "Folder", systemImage: "folder")
+        default: Text(summary.subtitle ?? " ")
+        }
+    }
 }
 
-/// On a tile: the playing mark on the one playing, a play button on the others, so a playlist starts (or resumes,
-/// per its rules) without opening it. A button inside the tile's link: the innermost control takes the tap.
+/// A playlist's cover (plan D16, Phase 5): four different album covers in a 2×2 grid when it has them, else its first
+/// one. A custom playlist with none shows its name on the accent color. Built from the thumbnails when shown, so
+/// nothing is stored.
+struct PlaylistCover: View {
+    let source: PlaylistSource
+    let title: String
+    let artworkIDs: [String]
+    /// The side it's shown at, in points, for a thumbnail decoded at that size; nil for the full-size cover (a
+    /// playlist's screen).
+    let size: CGFloat?
+    var placeholder = "music.note"
+    @Environment(AppDelegate.self) private var app
+    @AppStorage(Accent.key) private var accent = Accent.red
+
+    var body: some View {
+        if artworkIDs.count >= 4 {
+            Grid(horizontalSpacing: 0, verticalSpacing: 0) {
+                GridRow {
+                    quarter(0)
+                    quarter(1)
+                }
+                GridRow {
+                    quarter(2)
+                    quarter(3)
+                }
+            }
+            .accessibilityHidden(true)
+        } else if artworkIDs.isEmpty, case .custom = source {
+            LinearGradient(
+                colors: [accent.color, accent.color.opacity(0.6)], startPoint: .topLeading, endPoint: .bottomTrailing
+            )
+            .aspectRatio(1, contentMode: .fit)
+            .overlay {
+                Text(title)
+                    .font(.system(size: (size ?? 240) / 6, weight: .bold))
+                    .foregroundStyle(.white)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(3)
+                    .minimumScaleFactor(0.5)
+                    .padding((size ?? 240) / 12)
+            }
+            .accessibilityHidden(true)  // the name is next to it
+        } else {
+            Cover(
+                url: app.coverURL(artworkIDs.first, thumbnail: size != nil), thumbnail: size, placeholder: placeholder)
+        }
+    }
+
+    /// A quarter of the grid: a thumbnail is enough even on a playlist's screen (600 px for ~120 pt).
+    private func quarter(_ index: Int) -> some View {
+        Cover(url: app.coverURL(artworkIDs[index], thumbnail: true), thumbnail: (size ?? 240) / 2)
+    }
+}
+
+/// On a tile: the playing mark while it plays, which pauses it; a play button otherwise, so a playlist starts (or
+/// resumes, per its rules, or after a pause) without opening it. A button inside the tile's link: the innermost
+/// control takes the tap.
 struct PlayOrPlaying: View {
-    let isPlaying: Bool
+    /// The playlist loaded in the player, playing or paused.
+    let isCurrent: Bool
     let title: String
     let play: () async -> Void
+    @Environment(AppDelegate.self) private var app
 
     var body: some View {
         Group {
-            if isPlaying {
-                PlayingIndicator()
+            if isCurrent, app.player?.isPlaying == true {
+                Button {
+                    app.player?.pause()
+                } label: {
+                    PlayingIndicator()
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Pause \(title)")
             } else {
                 Button("Play \(title)", systemImage: "play.fill") { Task { await play() } }
                     .labelStyle(.iconOnly)
@@ -404,8 +589,8 @@ struct PlayingIndicator: View {
     }
 }
 
-/// The playlists played, the latest first.
-struct RecentlyPlayedShelf<Header: View>: View {
+/// The playlists added to the shelf (plan D20), the latest played first.
+struct PlaylistShelf<Header: View>: View {
     let layout: Layout
     /// Given whether there's anything to show (true until loaded).
     @ViewBuilder let header: (Bool) -> Header
@@ -414,22 +599,22 @@ struct RecentlyPlayedShelf<Header: View>: View {
 
     var body: some View {
         CoverCollection(layout: layout, data: playlists ?? []) {
-            PlaylistTile(summary: $0, layout: layout)
+            PlaylistTile(summary: $0, layout: layout, showsKind: true)
         } header: {
             header(playlists?.isEmpty != true)
         } footer: {
             if playlists?.isEmpty == true {
                 ContentUnavailableView(
-                    "Nothing played yet", systemImage: "music.note.list",
-                    description: Text("Folders and albums you play show up here, the latest first.")
+                    "No playlists yet", systemImage: "music.note.list",
+                    description: Text("Create one, or add folders from Folders.")
                 )
                 .padding(.top, 60)
             }
         }
         .refreshable { await app.refresh() }
-        // Again when a scan changed the library or another playlist starts playing.
-        .task(id: [app.libraryRevision, app.player?.playlist?.id.map(Int.init) ?? -1]) {
-            let loaded = (try? await app.scanner?.database.recentlyPlayed()) ?? []
+        // Again when a scan changed the library, the shelf changed or another playlist starts playing.
+        .task(id: [AnyHashable(app.libraryRevision), app.listed, app.player?.playlist?.id]) {
+            let loaded = (try? await app.scanner?.database.listedPlaylists()) ?? []
             guard !Task.isCancelled else { return }  // a newer load replaces this one: keep what's shown
             playlists = loaded
         }
@@ -612,6 +797,10 @@ struct TrackList: View {
                         isCurrent: app.player?.queue?.current == entry.track.blobID)
                 }
                 .tint(.primary)
+                .contextMenu {
+                    PlayNextButton(source: .folder(folder), track: entry.track.blobID)
+                    AddToPlaylistMenu(addition: .tracks([entry.track.blobID]))
+                }
             }
         }
     }
@@ -629,12 +818,15 @@ struct SearchResultsList: View {
     @State private var folders: [Folder] = []
 
     private enum Kind { case artists, albums, playlists, folders, songs }
+    /// The most results of each kind: the best matches, so the list stays short enough to scan.
+    private static let limit = 10
 
     var body: some View {
-        let matchingPlaylists = playlists.filter { "\($0.title) \($0.subtitle ?? "")".matchesSearch(query) }
-        // Lazily: stops at the 50th match instead of folding every folder name on each keystroke.
+        let matchingPlaylists = Array(
+            playlists.lazy.filter { "\($0.title) \($0.subtitle ?? "")".matchesSearch(query) }.prefix(Self.limit))
+        // Lazily: stops at the last match shown instead of folding every folder name on each keystroke.
         let matchingFolders = Array(
-            folders.lazy.filter { $0.name.matchesSearch(query) }.prefix(50))
+            folders.lazy.filter { $0.name.matchesSearch(query) }.prefix(Self.limit))
         let found =
             (results.map { !$0.artists.isEmpty || !$0.albums.isEmpty || !$0.tracks.isEmpty } ?? false)
             || !matchingPlaylists.isEmpty || !matchingFolders.isEmpty
@@ -654,7 +846,9 @@ struct SearchResultsList: View {
                 case .playlists:
                     if !matchingPlaylists.isEmpty {
                         Section("Playlists") {
-                            ForEach(matchingPlaylists) { PlaylistTile(summary: $0, layout: .list, inList: true) }
+                            ForEach(matchingPlaylists) {
+                                PlaylistTile(summary: $0, layout: .list, inList: true, showsKind: true)
+                            }
                         }
                     }
                 case .folders:
@@ -675,15 +869,17 @@ struct SearchResultsList: View {
         }
         // A new search per keystroke cancels the last one's task: each is a few milliseconds (`make bench`).
         .task(id: query) {
-            let found = try? await app.scanner?.database.search(query)
+            let found = try? await app.scanner?.database.search(query, limit: Self.limit)
             guard !Task.isCancelled else { return }  // the next keystroke's search replaces this one
             results = found
         }
-        .task(id: app.libraryRevision) {
+        .task(id: [AnyHashable(app.libraryRevision), app.listed]) {
             guard let database = app.scanner?.database else { return }
-            let (played, all) = ((try? await database.recentlyPlayed()) ?? [], (try? await database.allFolders()) ?? [])
+            let (shelf, all) = (
+                (try? await database.listedPlaylists()) ?? [], (try? await database.allFolders()) ?? []
+            )
             guard !Task.isCancelled else { return }
-            (playlists, folders) = (played, all)
+            (playlists, folders) = (shelf, all)
         }
     }
 
@@ -735,5 +931,6 @@ struct SongRow: View {
                 duration: track.duration, isCurrent: app.player?.queue?.current == track.blobID)
         }
         .tint(.primary)
+        .contextMenu { AddToPlaylistMenu(addition: .tracks([track.blobID])) }
     }
 }

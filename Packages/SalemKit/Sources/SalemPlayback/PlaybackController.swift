@@ -129,13 +129,29 @@ public final class PlaybackController {
         if state.current != queue.current {
             return load(state, playing: engine.isPlaying)
         }
-        self.queue = state
-        persist(state, of: id)
-        upcoming = state.next(rules: rules, using: &rng)
-        engine.refreshUpcoming()
+        requeue(state, of: id)
     }
 
+    // MARK: Up Next (plan D21): edits to what's left of this cycle; the track playing goes on.
+
+    /// Reorders `upNext`, as a `List` move gives it.
+    public func moveUpNext(_ offsets: IndexSet, to destination: Int) {
+        editUpNext { $0.movingUpNext(offsets, to: destination) }
+    }
+
+    /// Takes tracks of `upNext` out of this cycle.
+    public func removeUpNext(_ offsets: IndexSet) {
+        editUpNext { $0.removingUpNext(offsets) }
+    }
+
+    /// Plays `track`, from the playing playlist, right after the current one.
+    public func playNext(_ track: TrackID) {
+        editUpNext { $0.playingNext(track) }
+    }
+
+    /// Plays what's loaded; nothing when nothing is (never played, or the playlist was deleted).
     public func play() {
+        guard queue != nil else { return }
         engine.play()
     }
 
@@ -144,7 +160,18 @@ public final class PlaybackController {
     }
 
     public func togglePlayPause() {
-        engine.isPlaying ? engine.pause() : engine.play()
+        engine.isPlaying ? engine.pause() : play()
+    }
+
+    /// The playlist of `source` was deleted, its saved queue with it. If it's the one playing, playback stops and
+    /// nothing stays loaded, as before anything was played: there's no playlist left to save its queue under.
+    public func forget(_ source: PlaylistSource) {
+        guard playlist?.source == source else { return }
+        engine.pause()
+        positionIsLive = false
+        (playlist, queue, upcoming) = (nil, nil, nil)
+        engine.refreshUpcoming()
+        onChange?()
     }
 
     /// Next track. Repeat one doesn't hold a manual skip: it moves on as repeat all would, and stays on. At the end of
@@ -226,6 +253,23 @@ public final class PlaybackController {
         // The property, not the parameter: that one is nil for a skip, a jump or a rescan within the playlist.
         if let id = self.playlist?.id { persist(state, of: id) }
         onChange?()
+    }
+
+    private func editUpNext(_ change: (QueueState) -> QueueState?) {
+        guard let queue = liveQueue, let id = playlist?.id, let state = change(queue) else { return }
+        requeue(state, of: id)
+    }
+
+    /// A new order after the current track: saved, and the engine queues its next track. The current one goes on.
+    // ponytail: if the engine has already moved to the old next track but hasn't reported it yet (an edit at the very
+    // end of a track), `refreshUpcoming` reports it now and `queue` becomes the new next one while the old plays: the
+    // screen shows the wrong track and the new next is skipped. Handling a pending advance before the edit (an engine
+    // call ahead of `editUpNext` and `reconcile`) closes it; due with CarPlay (Phase 6).
+    private func requeue(_ state: QueueState, of playlistID: Int64) {
+        queue = state
+        persist(state, of: playlistID)
+        upcoming = state.next(rules: rules, using: &rng)
+        engine.refreshUpcoming()
     }
 
     /// New rules: saved, and the upcoming track recomputed with them.

@@ -1,114 +1,295 @@
+import AVKit
 import SalemCore
 import SalemLibrary
 import SalemPlayback
 import SwiftUI
 
-/// The current track, large: cover, title, position, and the few controls that matter.
+/// The current track, large. One kind of element per level (AGENTS.md, Now Playing layout): the cover; title, artist
+/// (a link to their albums) and album; the position with the format beside it; the playback controls; and a bottom
+/// bar of ways out (Up Next, AirPlay, a menu of actions). The cover takes the room that's left, so the rest fits an iPhone SE.
 struct NowPlayingView: View {
     @Environment(AppDelegate.self) private var app
+    @AppStorage(Accent.key) private var accent = Accent.red
     @State private var showsCover = false
+    @State private var showsUpNext = false
+    @Environment(\.dismiss) private var dismiss
+    /// The playing track's album and its artist (plan D14); nil when it forms none, or none is tagged.
+    @State private var album: AlbumID?
+    @State private var artist: Artist?
 
     var body: some View {
-        if let player = app.player, let id = player.queue?.current, let track = app.track(id) {
-            VStack(spacing: 28) {
-                Button {
-                    showsCover = true
-                } label: {
-                    Cover(url: app.coverURL(of: track))
-                        .clipShape(.rect(cornerRadius: 12))
-                        .shadow(radius: 16, y: 8)
-                }
-                .buttonStyle(.plain)
-                .disabled(track.artworkID == nil)
-                .accessibilityLabel("Show Cover")
-                .coverViewer(app.coverURL(of: track), isPresented: $showsCover)
-                VStack(spacing: 4) {
-                    Text(track.title ?? "Untitled").font(.title2.bold())
-                    Text([track.artist, track.album].compactMap(\.self).joined(separator: " · "))
-                        .foregroundStyle(.secondary)
-                }
-                .multilineTextAlignment(.center)
-                .lineLimit(2)
-                ProgressBar(player: player, duration: track.duration)
-                HStack(spacing: 48) {
-                    Button("Previous", systemImage: "backward.fill") { player.previous() }
-                    Button(
-                        player.isPlaying ? "Pause" : "Play", systemImage: player.isPlaying ? "pause.fill" : "play.fill"
-                    ) {
-                        player.togglePlayPause()
+        Group {
+            if let player = app.player, let id = player.queue?.current, let track = app.track(id) {
+                VStack(spacing: 20) {
+                    Button {
+                        showsCover = true
+                    } label: {
+                        Cover(url: app.coverURL(of: track))
+                            .clipShape(.rect(cornerRadius: 12))
+                            .shadow(radius: 16, y: 8)
                     }
-                    .font(.system(size: 44))
-                    Button("Next", systemImage: "forward.fill") { player.next() }
+                    .buttonStyle(.plain)
+                    .disabled(track.artworkID == nil)
+                    .accessibilityLabel("Show Cover")
+                    .coverViewer(app.coverURL(of: track), isPresented: $showsCover)
+                    .frame(maxHeight: .infinity)  // what's left: smaller on an SE, never pushing the controls out
+                    VStack(spacing: 2) {
+                        Text(track.title ?? "Untitled").font(.title3.bold())
+                        if let name = track.artist {
+                            if let artist {
+                                Button(name) { go(to: artist) }.accessibilityHint("Shows their albums")
+                            } else {
+                                Text(name).foregroundStyle(.secondary)
+                            }
+                        }
+                        if let album = track.album { Text(album).foregroundStyle(.secondary) }
+                    }
+                    .lineLimit(1)
+                    ProgressBar(player: player, duration: track.duration) {
+                        if let format = track.format { FormatBadge(format: format, track: id) }
+                    }
+                    HStack {
+                        ShuffleButton(player: player)
+                        Spacer()
+                        Button("Previous", systemImage: "backward.fill") { player.previous() }.font(.title)
+                        Spacer()
+                        Button(
+                            player.isPlaying ? "Pause" : "Play",
+                            systemImage: player.isPlaying ? "pause.fill" : "play.fill"
+                        ) {
+                            player.togglePlayPause()
+                        }
+                        .font(.system(size: 44))
+                        Spacer()
+                        Button("Next", systemImage: "forward.fill") { player.next() }.font(.title)
+                        Spacer()
+                        RepeatButton(player: player)
+                    }
+                    .labelStyle(.iconOnly)
+                    .tint(.primary)
+                    HStack(spacing: 72) {
+                        Button("Up Next", systemImage: "list.bullet") { showsUpNext = true }
+                            .labelStyle(.iconOnly)
+                            .foregroundStyle(.secondary)
+                            .frame(width: 44, height: 44)
+                        AirPlayButton(activeTint: accent.color).frame(width: 44, height: 44)
+                        Menu {
+                            AddToPlaylistMenu(addition: .tracks([id]))
+                            // Not while that album is what plays: it's where you came from.
+                            if let album, player.playlist?.source != .album(id: album) {
+                                Button("Go to Album", systemImage: "square.stack") {
+                                    go(to: PlaylistSource.album(id: album))
+                                }
+                            }
+                            if let artist {
+                                Button("Go to Artist", systemImage: "music.microphone") { go(to: artist) }
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis").frame(width: 44, height: 44)
+                        }
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel("More")
+                    }
+                    .font(.title3)
                 }
-                .font(.title)
-                .labelStyle(.iconOnly)
-                .tint(.primary)
-                HStack {
-                    Button("Shuffle", systemImage: "shuffle") { player.setShuffle(!player.rules.shuffle) }
-                        .foregroundStyle(player.rules.shuffle ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
-                        .accessibilityValue(player.rules.shuffle ? "On" : "Off")
-                    Spacer()
-                    if let format = track.format { FormatBadge(format: format) }
-                    Spacer()
-                    RepeatButton(player: player)
+                .padding(.horizontal, 24)
+                .padding(.top, 32)
+                .padding(.bottom, 8)
+                .task(id: track.albumKey) {
+                    var found: (AlbumID?, Artist?) = (nil, nil)
+                    if let key = track.albumKey, let database = app.scanner?.database {
+                        found = ((try? await database.album(key))?.id, try? await database.artist(of: key))
+                    }
+                    guard !Task.isCancelled else { return }
+                    (album, artist) = found
                 }
-                .font(.subheadline)
+                .sheet(isPresented: $showsUpNext) {
+                    UpNextView(player: player)
+                        .presentationDetents([.medium, .large])
+                        .presentationDragIndicator(.visible)
+                }
+            } else {
+                ContentUnavailableView("Nothing playing", systemImage: "music.note")
             }
-            .padding(24)
-        } else {
-            ContentUnavailableView("Nothing playing", systemImage: "music.note")
+        }
+        .newPlaylistAlert()  // "New Playlist…" from the menu above: this sheet covers RootView's
+    }
+
+    /// Closes Now Playing and opens `destination` in the Library tab.
+    private func go(to destination: some Hashable) {
+        app.show(destination)
+        dismiss()
+    }
+}
+
+/// Shuffle: the accent when on, secondary when off; it bounces when it changes.
+struct ShuffleButton: View {
+    let player: PlaybackController
+    @AppStorage(Accent.key) private var accent = Accent.red
+
+    var body: some View {
+        let on = player.rules.shuffle
+        Button("Shuffle", systemImage: "shuffle") { player.setShuffle(!on) }
+            .font(.title3)
+            .foregroundStyle(on ? AnyShapeStyle(accent.color) : AnyShapeStyle(.secondary))
+            .symbolEffect(.bounce, value: on)
+            .accessibilityValue(on ? "On" : "Off")
+    }
+}
+
+/// An AirPlay button: the system's route picker, in the accent while playing somewhere else.
+struct AirPlayButton: UIViewRepresentable {
+    let activeTint: Color
+
+    func makeUIView(context: Context) -> AVRoutePickerView {
+        let picker = AVRoutePickerView()
+        picker.prioritizesVideoDevices = false
+        picker.tintColor = .secondaryLabel
+        picker.accessibilityLabel = "AirPlay"
+        return picker
+    }
+
+    func updateUIView(_ picker: AVRoutePickerView, context: Context) {
+        picker.activeTintColor = UIColor(activeTint)
+    }
+}
+
+/// What plays after the current track in this cycle (plan D21), in order. A tap plays a track now; Edit reorders and
+/// removes. Changes last until the playlist starts over.
+struct UpNextView: View {
+    let player: PlaybackController
+    @Environment(AppDelegate.self) private var app
+    @State private var tracks: [TrackID: Track] = [:]
+
+    // ponytail: shows the next 200 only; all of a 20,000-track queue would be fetched and diffed on every change.
+    // Loading more on scroll would show the rest.
+    private static let shown = 200
+
+    var body: some View {
+        let upNext = player.queue?.upNext ?? []
+        let rows = Array(upNext.prefix(Self.shown))
+        NavigationStack {
+            List {
+                if let current = player.queue?.current, let track = app.track(current) {
+                    Section("Now Playing") { row(track, isCurrent: true) }
+                }
+                Section {
+                    ForEach(rows, id: \.self) { id in
+                        Button {
+                            player.jump(to: id)
+                        } label: {
+                            if let track = tracks[id] { row(track, isCurrent: false) } else { Text(" ") }
+                        }
+                        .tint(.primary)
+                        .contextMenu {
+                            if id != rows.first {
+                                Button("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") {
+                                    player.playNext(id)
+                                }
+                            }
+                        }
+                    }
+                    .onMove { player.moveUpNext($0, to: $1) }
+                    .onDelete { player.removeUpNext($0) }
+                } header: {
+                    Text(header)
+                } footer: {
+                    // Not visible from the list itself: edits are undone when the playlist starts over.
+                    VStack(alignment: .leading) {
+                        if upNext.count > rows.count { Text("And \(upNext.count - rows.count) more.") }
+                        Text("Changes last until the playlist starts over.")
+                    }
+                }
+            }
+            .navigationTitle("Up Next")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { if !rows.isEmpty { EditButton() } }
+            .task(id: rows) { tracks = (try? await app.scanner?.database.tracks(rows)) ?? [:] }
+        }
+    }
+
+    private func row(_ track: Track, isCurrent: Bool) -> some View {
+        TrackRow(title: track.title ?? "Untitled", artist: track.artist, duration: track.duration, isCurrent: isCurrent)
+    }
+
+    /// "Shuffled · Repeat All"
+    private var header: String {
+        let rules = player.rules
+        let order = rules.shuffle ? "Shuffled" : "In Order"
+        return switch rules.repeatMode {
+        case .off: order
+        case .all: "\(order) · Repeat All"
+        case .one: "\(order) · Repeat One"
         }
     }
 }
 
-/// The playing track's codec in the accent color ("FLAC"), with a box when it's stored remuxed into MP4 (plan D2).
-/// A tap shows the details: sample rate, bit depth, channels, bitrate, how it's stored.
+/// The playing track's format and quality in the accent color ("FLAC 24/96", "AAC 256"), between the times. A tap
+/// shows the details: sample rate, bit depth, channels, bitrate, how it's stored (plan D2) and where it came from.
 struct FormatBadge: View {
     let format: AudioFormat
+    let track: TrackID
+    @Environment(AppDelegate.self) private var app
     @AppStorage(Accent.key) private var accent = Accent.red
     @State private var showsDetails = false
+    @State private var location: (source: String, path: String)?
 
     var body: some View {
         Button {
             showsDetails = true
         } label: {
-            HStack(spacing: 4) {
-                Text(format.codec)
-                if format.remuxed {
-                    Image(systemName: "shippingbox.fill").accessibilityLabel("Remuxed into MP4")
-                }
-            }
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(accent.color)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 4)
-            .background(accent.color.opacity(0.15), in: .capsule)
-            .contentShape(.capsule)
+            Text(format.quality)
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(accent.color)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(accent.color.opacity(0.15), in: .capsule)
+                .contentShape(.capsule)
         }
         .buttonStyle(.plain)
         .accessibilityHint("Shows the format's details")
         .popover(isPresented: $showsDetails) {
-            FormatDetails(format: format).presentationCompactAdaptation(.popover)
+            FormatDetails(format: format, location: location).presentationCompactAdaptation(.popover)
         }
+        .task(id: track) { location = try? await app.scanner?.database.location(of: track) }
     }
 }
 
-/// The format of the playing track, one line per property.
+extension AudioFormat {
+    /// "FLAC 24/96", "ALAC 16/44.1" (bit depth / kHz), or "AAC 256" (kbps); the codec alone when that's unknown.
+    var quality: String {
+        if isLossless, let bitDepth, sampleRate > 0 {
+            let kHz = (Double(sampleRate) / 1000).formatted(.number.precision(.fractionLength(0...1)))
+            return "\(codec) \(bitDepth)/\(kHz)"
+        }
+        if !isLossless, let bitrate { return "\(codec) \(bitrate / 1000)" }
+        return codec
+    }
+}
+
+/// The format of the playing track, one line per property, and where its file came from.
 struct FormatDetails: View {
     let format: AudioFormat
+    var location: (source: String, path: String)?
 
     var body: some View {
         Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
             row("Codec", "\(format.codec), \(format.isLossless ? "lossless" : "lossy")")
-            row(
-                "Sample rate",
-                "\((Double(format.sampleRate) / 1000).formatted(.number.precision(.fractionLength(0...1)))) kHz")
+            if format.sampleRate > 0 {
+                row(
+                    "Sample rate",
+                    "\((Double(format.sampleRate) / 1000).formatted(.number.precision(.fractionLength(0...1)))) kHz")
+            }
             if let bitDepth = format.bitDepth { row("Bit depth", "\(bitDepth)-bit") }
             if let channels = format.channels {
                 row("Channels", channels == 1 ? "Mono" : channels == 2 ? "Stereo" : "\(channels)")
             }
             if let bitrate = format.bitrate { row("Bitrate", "\((bitrate / 1000).formatted()) kbps") }
             row("Stored as", format.remuxed ? "Remuxed into MP4, sample-exact" : "The original file")
+            if let location {
+                row("Source", location.source)
+                row("Path", location.path)
+            }
         }
         .font(.footnote)
         .padding()
@@ -122,16 +303,19 @@ struct FormatDetails: View {
     }
 }
 
-/// Off → all → one → off.
+/// Off → all → one → off: the accent when on, secondary when off; it bounces when it changes.
 struct RepeatButton: View {
     let player: PlaybackController
+    @AppStorage(Accent.key) private var accent = Accent.red
 
     var body: some View {
         let mode = player.rules.repeatMode
         Button("Repeat", systemImage: mode == .one ? "repeat.1" : "repeat") {
             player.setRepeat(mode == .off ? .all : mode == .all ? .one : .off)
         }
-        .foregroundStyle(mode == .off ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
+        .font(.title3)
+        .foregroundStyle(mode == .off ? AnyShapeStyle(.secondary) : AnyShapeStyle(accent.color))
+        .symbolEffect(.bounce, value: mode)
         .accessibilityValue(mode == .off ? "Off" : mode == .all ? "All" : "One")
     }
 }
@@ -141,9 +325,11 @@ struct RepeatButton: View {
 /// Letting go isn't always reported: in the Now Playing sheet, the end of a drag often never reaches
 /// `onEditingChanged` (the sheet's own drag gesture takes the touch), and the slider stayed where it was left without
 /// seeking. So a drag also seeks once it rests for a moment; a reported end seeks at once.
-struct ProgressBar: View {
+struct ProgressBar<Center: View>: View {
     let player: PlaybackController
     let duration: TimeInterval
+    /// Between the elapsed and the remaining time: the format.
+    @ViewBuilder var center: () -> Center
     /// Where the slider was dragged to, until the seek.
     @State private var scrubbing: TimeInterval?
     @State private var pendingSeek: Task<Void, Never>?
@@ -159,6 +345,8 @@ struct ProgressBar: View {
                 .accessibilityLabel("Position")
                 HStack {
                     Text(format(time))
+                    Spacer()
+                    center()
                     Spacer()
                     Text("-" + format(duration - time))
                 }

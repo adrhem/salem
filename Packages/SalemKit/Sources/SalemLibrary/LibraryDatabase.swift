@@ -129,6 +129,28 @@ public struct LibraryDatabase: Sendable {
         migrator.registerMigration("v3") { db in
             try db.alter(table: "importAttempt") { t in t.add(column: "etag", .text) }
         }
+        // Plan D20: the Playlists shelf shows only the playlists added to it, not everything played. Folders played
+        // before it stay on it; albums leave.
+        migrator.registerMigration("v4") { db in
+            try db.alter(table: "playlist") { t in t.add(column: "listed", .boolean).notNull().defaults(to: false) }
+            try db.execute(
+                sql: """
+                    UPDATE playlist SET listed = 1
+                    WHERE json_extract(source, '$.folder') IS NOT NULL AND id IN (SELECT playlistID FROM playlistState)
+                    """)
+        }
+        // Custom playlists (Phase 5): a name, and their tracks in order, each once. A track is kept by its blob ID with
+        // no reference to `blob`, so one the sync removed stays in the playlist, unavailable, and is back with its file.
+        migrator.registerMigration("v5") { db in
+            try db.alter(table: "playlist") { t in t.add(column: "name", .text) }
+            try db.create(table: "playlistTrack") { t in
+                t.column("playlistID", .integer).notNull().references("playlist", onDelete: .cascade)
+                t.column("position", .integer).notNull()
+                t.column("blobID", .text).notNull()
+                t.primaryKey(["playlistID", "position"])
+                t.uniqueKey(["playlistID", "blobID"])
+            }
+        }
         return migrator
     }
 }

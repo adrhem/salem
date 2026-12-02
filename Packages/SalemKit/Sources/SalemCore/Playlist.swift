@@ -1,5 +1,7 @@
 // SalemCore: pure logic (models, playlist rules, queue and shuffle engine). Foundation only.
 
+import Foundation
+
 /// A track's identity: the SHA-256 of its file (plan D8), so a file present in two folders is one track.
 public typealias TrackID = String
 
@@ -38,8 +40,9 @@ public enum PlaylistSource: Codable, Hashable, Sendable {
     case folder(sourceID: SourceID, path: String)
     /// An album, treated as an implicit playlist.
     case album(id: AlbumID)
-    /// Hand-picked tracks (Phase 5).
-    case custom
+    /// Hand-picked tracks, in the order given (Phase 5). The ID is made when it's created, so two playlists with the
+    /// same name are two playlists.
+    case custom(id: UUID)
 }
 
 extension PlaylistSource {
