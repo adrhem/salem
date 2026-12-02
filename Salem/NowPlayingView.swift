@@ -311,7 +311,7 @@ struct RepeatButton: View {
     var body: some View {
         let mode = player.rules.repeatMode
         Button("Repeat", systemImage: mode == .one ? "repeat.1" : "repeat") {
-            player.setRepeat(mode == .off ? .all : mode == .all ? .one : .off)
+            player.setRepeat(mode.cycled)
         }
         .font(.title3)
         .foregroundStyle(mode == .off ? AnyShapeStyle(.secondary) : AnyShapeStyle(accent.color))

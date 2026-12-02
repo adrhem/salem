@@ -60,6 +60,15 @@ extension PlaylistSource {
 
 public enum RepeatMode: String, Codable, Sendable {
     case off, all, one
+
+    /// The mode a repeat button steps to: off, all, one, then off again.
+    public var cycled: RepeatMode {
+        switch self {
+        case .off: .all
+        case .all: .one
+        case .one: .off
+        }
+    }
 }
 
 /// What happens when you come back to a playlist.

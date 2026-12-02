@@ -4,10 +4,12 @@ import Observation
 import SalemCore
 import SalemLibrary
 
-/// The CarPlay scene (plan D11): Playlists, Recent and Albums tabs whose items play as their rules say, then the
-/// system's Now Playing. The library and the player live in `AppDelegate`, created at launch even when iOS starts Salem
+/// The CarPlay scene (plan D11): Playlists, Recent and Albums tabs whose items play as their rules say, then Now
+/// Playing with shuffle, repeat and Up Next. The library and the player live in `AppDelegate`, created at launch even when iOS starts Salem
 /// for CarPlay alone. The lists follow the library and playback while the car is connected.
-final class CarPlayScene: UIResponder, CPTemplateApplicationSceneDelegate {
+final class CarPlayScene: UIResponder, CPTemplateApplicationSceneDelegate,
+    @preconcurrency CPNowPlayingTemplateObserver  // CarPlay calls it on the main thread; checked at run time
+{
     private var interface: CPInterfaceController?
     private let playlists = CPListTemplate(title: "Playlists", sections: [])
     private let recent = CPListTemplate(title: "Recent", sections: [])
@@ -17,6 +19,8 @@ final class CarPlayScene: UIResponder, CPTemplateApplicationSceneDelegate {
     /// Covers already sized for the car's screen, by artwork ID, so a reload doesn't decode them again.
     private var covers: [String: UIImage] = [:]
     private var observers: [Task<Void, Never>] = []
+    /// The Up Next list while it's open (CarPlay holds it): it follows the queue.
+    private weak var upNext: CPListTemplate?
 
     func templateApplicationScene(
         _ scene: CPTemplateApplicationScene, didConnect interfaceController: CPInterfaceController
@@ -33,6 +37,18 @@ final class CarPlayScene: UIResponder, CPTemplateApplicationSceneDelegate {
         interfaceController.setRootTemplate(
             CPTabBarTemplate(templates: [playlists, recent, albums]), animated: false, completion: nil)
         guard let app = AppDelegate.shared else { return }
+        // Shuffle and repeat show as selected from what `SystemControls` publishes; a tap is the action.
+        let nowPlaying = CPNowPlayingTemplate.shared
+        nowPlaying.isUpNextButtonEnabled = true
+        nowPlaying.add(self)
+        nowPlaying.updateNowPlayingButtons([
+            CPNowPlayingShuffleButton { _ in
+                if let player = app.player { player.setShuffle(!player.rules.shuffle) }
+            },
+            CPNowPlayingRepeatButton { _ in
+                if let player = app.player { player.setRepeat(player.rules.repeatMode.cycled) }
+            },
+        ])
         // `Observations` emits now and after each change to what its closure reads, like a MobX reaction.
         observers = [
             Task { [weak self] in
@@ -49,6 +65,9 @@ final class CarPlayScene: UIResponder, CPTemplateApplicationSceneDelegate {
                     self?.showPlaying()
                 }
             },
+            Task { [weak self] in
+                for await _ in Observations({ app.player?.queue }) { await self?.showUpNext() }
+            },
         ]
     }
 
@@ -56,7 +75,38 @@ final class CarPlayScene: UIResponder, CPTemplateApplicationSceneDelegate {
         _ scene: CPTemplateApplicationScene, didDisconnectInterfaceController interfaceController: CPInterfaceController
     ) {
         for observer in observers { observer.cancel() }
+        CPNowPlayingTemplate.shared.remove(self)
         (interface, observers, items, covers) = (nil, [], [], [:])
+    }
+
+    /// Up Next (plan D21) from Now Playing: what plays after the current track in this cycle. A tap plays it now and goes
+    /// back to Now Playing; reordering and removing stay on the iPhone.
+    func nowPlayingTemplateUpNextButtonTapped(_ nowPlayingTemplate: CPNowPlayingTemplate) {
+        let list = CPListTemplate(title: "Up Next", sections: [])
+        list.emptyViewTitleVariants = ["Nothing up next"]
+        upNext = list
+        interface?.pushTemplate(list, animated: true, completion: nil)
+        Task { await showUpNext() }
+    }
+
+    /// The open Up Next list, from the queue as it is now; as many tracks as CarPlay shows.
+    private func showUpNext() async {
+        guard upNext != nil, let app = AppDelegate.shared, let database = app.scanner?.database else { return }
+        let ids = Array((app.player?.queue?.upNext ?? []).prefix(CPListTemplate.maximumItemCount))
+        let tracks = (try? await database.tracks(ids)) ?? [:]
+        let rows = ids.compactMap { id in
+            tracks[id].map { track in
+                let row = CPListItem(text: track.title ?? "Untitled", detailText: track.artist)
+                if let artworkID = track.artworkID { setCover(artworkID, on: row) }
+                row.handler = { [weak self] _, completion in
+                    AppDelegate.shared?.player?.jump(to: id)
+                    self?.interface?.popTemplate(animated: true, completion: nil)
+                    completion()
+                }
+                return row
+            }
+        }
+        upNext?.updateSections([CPListSection(items: rows)])
     }
 
     /// The three lists from the library as it is now.
@@ -177,6 +227,18 @@ final class CarPlayScene: UIResponder, CPTemplateApplicationSceneDelegate {
     /// Plays `source` where its `onReturn` rule says, and shows Now Playing once it plays.
     private func play(_ source: PlaylistSource) async {
         guard let app = AppDelegate.shared else { return }
+        // Shuffle and repeat show as selected from what `SystemControls` publishes; a tap is the action.
+        let nowPlaying = CPNowPlayingTemplate.shared
+        nowPlaying.isUpNextButtonEnabled = true
+        nowPlaying.add(self)
+        nowPlaying.updateNowPlayingButtons([
+            CPNowPlayingShuffleButton { _ in
+                if let player = app.player { player.setShuffle(!player.rules.shuffle) }
+            },
+            CPNowPlayingRepeatButton { _ in
+                if let player = app.player { player.setRepeat(player.rules.repeatMode.cycled) }
+            },
+        ])
         await app.play(source)
         guard let interface, app.player?.playlist?.source == source,
             interface.topTemplate !== CPNowPlayingTemplate.shared
