@@ -303,6 +303,20 @@ extension PlaybackControllerTests {
     }
 }
 
+extension PlaybackControllerTests {
+    @Test func deletingThePlayingPlaylistStopsAndForgetsIt() {
+        controller.play(tracks, in: album)
+        controller.forget(.folder(sourceID: 1, path: "Other"))  // not the one playing: nothing changes
+        #expect(controller.queue?.current == "a" && engine.isPlaying)
+
+        controller.forget(album)
+        #expect(controller.playlist == nil && controller.queue == nil)
+        #expect(!engine.isPlaying && engine.queued == nil)
+        controller.togglePlayPause()  // from the lock screen: nothing to play
+        #expect(!engine.isPlaying)
+    }
+}
+
 /// Plays nothing: it records what it was told and reports as AVQueuePlayerEngine would.
 @MainActor
 final class FakeEngine: PlaybackEngine {

@@ -156,6 +156,7 @@ struct PlaylistsTests {
         #expect(try await database.customTrackIDs(of: road) == ["c", "gone", "a", "b"])
         #expect(try await database.trackIDs(of: road) == ["c", "a", "b"])  // what plays
         #expect(try await database.summary(of: road)?.artworkID == "cover")  // b's, the first with one
+        #expect(try await database.tracks(["c", "gone", "a"]).keys.sorted() == ["a", "c"])
 
         try database.setTracks(["b", "gone", "b", "c"], of: road)  // reordered, a removed
         #expect(try await database.customTrackIDs(of: road) == ["b", "gone", "c"])

@@ -345,6 +345,14 @@ extension LibraryDatabase {
         }
     }
 
+    /// The tracks of `ids` that are in the library, by ID: one read for a whole playlist.
+    public func tracks(_ ids: [TrackID]) async throws -> [TrackID: Track] {
+        try await writer.read { db in
+            Dictionary(
+                try Track.fetchAll(db, keys: ids).map { ($0.blobID, $0) }, uniquingKeysWith: { first, _ in first })
+        }
+    }
+
     /// The playlist row of a custom playlist; nil if it's gone (or `source` isn't custom).
     private static func customID(of source: PlaylistSource, _ db: Database) throws -> Int64? {
         guard case .custom = source else { return nil }

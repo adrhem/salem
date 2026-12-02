@@ -12,7 +12,7 @@ struct LibraryView: View {
                     switch source {
                     case .folder(let sourceID, let path): FolderView(folder: Folder(sourceID: sourceID, path: path))
                     case .album(let id): AlbumView(id: id)
-                    case .custom: EmptyView()  // Phase 5
+                    case .custom: CustomPlaylistView(source: source)
                     }
                 }
                 .navigationDestination(for: Artist.self) { ArtistView(artist: $0) }
@@ -111,6 +111,57 @@ struct SortMenu<Order: SortOrder>: View {
     }
 }
 
+/// Creates a custom playlist, asking its name.
+struct NewPlaylistButton: View {
+    @Environment(AppDelegate.self) private var app
+    @State private var naming = false
+
+    var body: some View {
+        Button("New Playlist", systemImage: "plus") { naming = true }
+            .font(.footnote.weight(.medium))
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .nameAlert("New Playlist", button: "Create", isPresented: $naming) { name in
+                Task { await app.createPlaylist(named: name) }
+            }
+    }
+}
+
+extension View {
+    /// An alert asking for a playlist's name, starting from `name`; `button` waits until there's one.
+    func nameAlert(
+        _ title: String, button: String, isPresented: Binding<Bool>, name: String = "",
+        done: @escaping (String) -> Void
+    ) -> some View {
+        modifier(NameAlert(title: title, button: button, isPresented: isPresented, initial: name, done: done))
+    }
+}
+
+private struct NameAlert: ViewModifier {
+    let title: String
+    let button: String
+    @Binding var isPresented: Bool
+    let initial: String
+    let done: (String) -> Void
+    @State private var name = ""
+
+    private var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    func body(content: Content) -> some View {
+        content
+            .alert(title, isPresented: $isPresented) {
+                TextField("Name", text: $name)
+                Button("Cancel", role: .cancel) {}
+                // Read when tapped: an alert keeps the actions it was shown with, so a name worked out in `body`
+                // would be whatever was typed when the button last changed (its first letter).
+                Button(button) { done(trimmed) }.disabled(trimmed.isEmpty)
+            }
+            .onChange(of: isPresented) { _, shown in
+                if shown { name = initial }
+            }
+    }
+}
+
 /// The library's three shelves.
 enum Shelf: String, CaseIterable {
     case playlists = "Playlists"
@@ -157,15 +208,16 @@ struct LibraryHome: View {
                 ForEach(Shelf.allCases, id: \.self) { Text($0.rawValue) }
             }
             .pickerStyle(.segmented)
-            if controls {
+            // Playlists can be created from here even when there are none yet.
+            if controls || shelf == .playlists {
                 HStack {
                     switch shelf {
-                    case .playlists: EmptyView()
+                    case .playlists: NewPlaylistButton()
                     case .albums: SortMenu(order: $albumOrder)
                     case .folders: SortMenu(order: $folderOrder)
                     }
                     Spacer()
-                    LayoutPicker(layout: layout)
+                    if controls { LayoutPicker(layout: layout) }
                 }
             }
         }
@@ -295,6 +347,8 @@ struct PlaylistTile: View {
     /// In a `List`, which draws the row's chevron and highlight itself; on a shelf's card, the tile draws them.
     var inList = false
     @Environment(AppDelegate.self) private var app
+    @State private var renaming = false
+    @State private var deleting = false
 
     var body: some View {
         let link = NavigationLink(value: summary.source) {
@@ -307,6 +361,11 @@ struct PlaylistTile: View {
             .contextMenu {
                 Button("Play", systemImage: "play.fill") { Task { await app.play(summary.source) } }
                 Button("Shuffle", systemImage: "shuffle") { Task { await app.shuffle(summary.source) } }
+                if case .custom = summary.source {
+                    Divider()
+                    Button("Rename…", systemImage: "pencil") { renaming = true }
+                    Button("Delete Playlist…", systemImage: "trash", role: .destructive) { deleting = true }
+                }
                 if case .folder(let sourceID, let path) = summary.source {
                     let folder = Folder(sourceID: sourceID, path: path)
                     let hidden = app.isHiddenFromAlbums(folder)
@@ -332,6 +391,7 @@ struct PlaylistTile: View {
                     .disabled(hidden && !app.hiddenFromAlbums.contains(folder))
                 }
             }
+            .customPlaylistActions(summary.source, name: summary.title, renaming: $renaming, deleting: $deleting)
             // VoiceOver focuses the link, not the play button inside it.
             .accessibilityAction(named: "Play") { Task { await app.play(summary.source) } }
             .accessibilityAction(named: "Shuffle") { Task { await app.shuffle(summary.source) } }
@@ -430,7 +490,7 @@ struct PlaylistShelf<Header: View>: View {
             if playlists?.isEmpty == true {
                 ContentUnavailableView(
                     "No playlists yet", systemImage: "music.note.list",
-                    description: Text("Add folders to Playlists from Folders.")
+                    description: Text("Create one, or add folders from Folders.")
                 )
                 .padding(.top, 60)
             }
@@ -638,12 +698,15 @@ struct SearchResultsList: View {
     @State private var folders: [Folder] = []
 
     private enum Kind { case artists, albums, playlists, folders, songs }
+    /// The most results of each kind: the best matches, so the list stays short enough to scan.
+    private static let limit = 10
 
     var body: some View {
-        let matchingPlaylists = playlists.filter { "\($0.title) \($0.subtitle ?? "")".matchesSearch(query) }
-        // Lazily: stops at the 50th match instead of folding every folder name on each keystroke.
+        let matchingPlaylists = Array(
+            playlists.lazy.filter { "\($0.title) \($0.subtitle ?? "")".matchesSearch(query) }.prefix(Self.limit))
+        // Lazily: stops at the last match shown instead of folding every folder name on each keystroke.
         let matchingFolders = Array(
-            folders.lazy.filter { $0.name.matchesSearch(query) }.prefix(50))
+            folders.lazy.filter { $0.name.matchesSearch(query) }.prefix(Self.limit))
         let found =
             (results.map { !$0.artists.isEmpty || !$0.albums.isEmpty || !$0.tracks.isEmpty } ?? false)
             || !matchingPlaylists.isEmpty || !matchingFolders.isEmpty
@@ -684,7 +747,7 @@ struct SearchResultsList: View {
         }
         // A new search per keystroke cancels the last one's task: each is a few milliseconds (`make bench`).
         .task(id: query) {
-            let found = try? await app.scanner?.database.search(query)
+            let found = try? await app.scanner?.database.search(query, limit: Self.limit)
             guard !Task.isCancelled else { return }  // the next keystroke's search replaces this one
             results = found
         }

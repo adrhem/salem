@@ -238,6 +238,38 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         }
     }
 
+    /// A new empty custom playlist, with the app's default rules, on the Playlists shelf (plan D20).
+    func createPlaylist(named name: String) async {
+        guard let database = scanner?.database else { return }
+        do {
+            _ = try database.createPlaylist(named: name, rules: .appDefaults)
+            listed = try await database.listedSources()
+        } catch {
+            log.error("New playlist: \(error)")
+        }
+    }
+
+    func renamePlaylist(_ source: PlaylistSource, to name: String) async {
+        do {
+            try scanner?.database.renamePlaylist(source, to: name)
+            libraryRevision += 1  // shelves and its screen show the new name
+        } catch {
+            log.error("Rename playlist: \(error)")
+        }
+    }
+
+    /// Deletes a custom playlist; if it's playing, playback stops first, so nothing is saved under it afterwards.
+    func deletePlaylist(_ source: PlaylistSource) async {
+        guard let database = scanner?.database else { return }
+        player?.forget(source)
+        do {
+            try database.deletePlaylist(source)
+            listed = try await database.listedSources()
+        } catch {
+            log.error("Delete playlist: \(error)")
+        }
+    }
+
     /// Views reload, and the queue playing follows its folder or album.
     private func libraryChanged() async {
         libraryRevision += 1

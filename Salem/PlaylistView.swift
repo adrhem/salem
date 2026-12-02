@@ -100,6 +100,114 @@ struct AlbumView: View {
     }
 }
 
+/// A custom playlist (Phase 5): its tracks in its order. Tapping one plays the playlist from it; a track whose file
+/// is no longer on this iPhone stays listed, and comes back with it.
+struct CustomPlaylistView: View {
+    let source: PlaylistSource
+    @Environment(AppDelegate.self) private var app
+    @Environment(\.dismiss) private var dismiss
+    @State private var summary: PlaylistSummary?
+    @State private var entries: [Entry]?
+    @State private var renaming = false
+    @State private var deleting = false
+
+    struct Entry: Identifiable {
+        let id: TrackID
+        /// Nil when its file isn't on this iPhone.
+        let track: Track?
+    }
+
+    var body: some View {
+        let title = summary?.title ?? ""
+        let count = entries?.count ?? 0
+        List {
+            Section {
+                PlaylistHeader(
+                    source: source, title: title, subtitle: nil, details: count == 1 ? "1 track" : "\(count) tracks",
+                    artworkID: summary?.artworkID, placeholder: "music.note.list",
+                    canPlay: entries?.contains { $0.track != nil } ?? false)
+            }
+            Section {
+                ForEach(entries ?? []) { entry in
+                    if let track = entry.track {
+                        Button {
+                            Task { await app.play(source, startingAt: track.blobID) }
+                        } label: {
+                            TrackRow(
+                                title: track.title ?? "Untitled", artist: track.artist, duration: track.duration,
+                                isCurrent: app.player?.queue?.current == track.blobID)
+                        }
+                        .tint(.primary)
+                    } else {
+                        Text("Not on This iPhone").foregroundStyle(.secondary)
+                    }
+                }
+            } footer: {
+                if entries?.isEmpty == true {
+                    Text("Add songs from Albums, Folders or search.")
+                }
+            }
+        }
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarVisibility(.hidden, for: .tabBar)  // a playlist gets the whole screen; the mini player stays
+        .toolbar {
+            RulesButton(source: source, title: title)
+            Menu("More", systemImage: "ellipsis") {
+                Button("Rename…", systemImage: "pencil") { renaming = true }
+                Button("Delete Playlist…", systemImage: "trash", role: .destructive) { deleting = true }
+            }
+        }
+        .customPlaylistActions(source, name: title, renaming: $renaming, deleting: $deleting) { dismiss() }
+        .task(id: app.libraryRevision) {
+            guard let database = app.scanner?.database else { return }
+            let ids = (try? await database.customTrackIDs(of: source)) ?? []
+            let tracks = (try? await database.tracks(ids)) ?? [:]
+            let found = try? await database.summary(of: source)
+            guard !Task.isCancelled else { return }
+            (summary, entries) = (found, ids.map { Entry(id: $0, track: tracks[$0]) })
+        }
+    }
+}
+
+extension View {
+    /// Rename and Delete for a custom playlist, shown when `renaming` or `deleting` is set (from a menu). `deleted`
+    /// runs once it's gone, e.g. to leave its screen.
+    func customPlaylistActions(
+        _ source: PlaylistSource, name: String, renaming: Binding<Bool>, deleting: Binding<Bool>,
+        deleted: @escaping () -> Void = {}
+    ) -> some View {
+        modifier(
+            CustomPlaylistActions(source: source, name: name, renaming: renaming, deleting: deleting, deleted: deleted))
+    }
+}
+
+private struct CustomPlaylistActions: ViewModifier {
+    let source: PlaylistSource
+    let name: String
+    @Binding var renaming: Bool
+    @Binding var deleting: Bool
+    let deleted: () -> Void
+    @Environment(AppDelegate.self) private var app
+
+    func body(content: Content) -> some View {
+        content
+            .nameAlert("Rename Playlist", button: "Rename", isPresented: $renaming, name: name) { newName in
+                Task { await app.renamePlaylist(source, to: newName) }
+            }
+            .confirmationDialog("Delete “\(name)”?", isPresented: $deleting, titleVisibility: .visible) {
+                Button("Delete Playlist", role: .destructive) {
+                    Task {
+                        await app.deletePlaylist(source)
+                        deleted()
+                    }
+                }
+            } message: {
+                Text("Its songs stay in your library.")
+            }
+    }
+}
+
 /// The top of a playlist screen: a large cover, its name, and Play (Resume when it picks up where it was left) and
 /// Shuffle (a new cycle, reshuffled).
 struct PlaylistHeader: View {

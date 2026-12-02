@@ -135,7 +135,9 @@ public final class PlaybackController {
         engine.refreshUpcoming()
     }
 
+    /// Plays what's loaded; nothing when nothing is (never played, or the playlist was deleted).
     public func play() {
+        guard queue != nil else { return }
         engine.play()
     }
 
@@ -144,7 +146,18 @@ public final class PlaybackController {
     }
 
     public func togglePlayPause() {
-        engine.isPlaying ? engine.pause() : engine.play()
+        engine.isPlaying ? engine.pause() : play()
+    }
+
+    /// The playlist of `source` was deleted, its saved queue with it. If it's the one playing, playback stops and
+    /// nothing stays loaded, as before anything was played: there's no playlist left to save its queue under.
+    public func forget(_ source: PlaylistSource) {
+        guard playlist?.source == source else { return }
+        engine.pause()
+        positionIsLive = false
+        (playlist, queue, upcoming) = (nil, nil, nil)
+        engine.refreshUpcoming()
+        onChange?()
     }
 
     /// Next track. Repeat one doesn't hold a manual skip: it moves on as repeat all would, and stays on. At the end of
