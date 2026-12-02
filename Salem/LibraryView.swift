@@ -381,6 +381,8 @@ struct PlaylistTile: View {
     var placeholder = "music.note"
     /// In a `List`, which draws the row's chevron and highlight itself; on a shelf's card, the tile draws them.
     var inList = false
+    /// Where folders and custom playlists mix (the Playlists shelf, search): each one's kind under its title.
+    var showsKind = false
     @Environment(AppDelegate.self) private var app
     @State private var renaming = false
     @State private var deleting = false
@@ -445,8 +447,8 @@ struct PlaylistTile: View {
             .clipShape(.rect(cornerRadius: 6))
             VStack(alignment: .leading) {
                 Text(summary.title).foregroundStyle(isPlaying ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
-                if let subtitle = summary.subtitle {
-                    Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
+                if showsKind || summary.subtitle != nil {
+                    subtitle.font(.subheadline).foregroundStyle(.secondary)
                 }
             }
             .lineLimit(1)
@@ -472,10 +474,19 @@ struct PlaylistTile: View {
             .padding(.bottom, 6)
             Text(summary.title).font(.subheadline.weight(.semibold))
                 .foregroundStyle(isPlaying ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
-            Text(summary.subtitle ?? " ").font(.footnote).foregroundStyle(.secondary)
+            subtitle.font(.footnote).foregroundStyle(.secondary)
         }
         .lineLimit(1)
         .contentShape(.rect)
+    }
+
+    /// The line under the title; with `showsKind`, "Playlist" or a folder's symbol and the folder it's in.
+    @ViewBuilder private var subtitle: some View {
+        switch (showsKind, summary.source) {
+        case (true, .custom): Label("Playlist", systemImage: "music.note.list")
+        case (true, .folder): Label(summary.subtitle ?? "Folder", systemImage: "folder")
+        default: Text(summary.subtitle ?? " ")
+        }
     }
 }
 
@@ -588,7 +599,7 @@ struct PlaylistShelf<Header: View>: View {
 
     var body: some View {
         CoverCollection(layout: layout, data: playlists ?? []) {
-            PlaylistTile(summary: $0, layout: layout)
+            PlaylistTile(summary: $0, layout: layout, showsKind: true)
         } header: {
             header(playlists?.isEmpty != true)
         } footer: {
@@ -835,7 +846,9 @@ struct SearchResultsList: View {
                 case .playlists:
                     if !matchingPlaylists.isEmpty {
                         Section("Playlists") {
-                            ForEach(matchingPlaylists) { PlaylistTile(summary: $0, layout: .list, inList: true) }
+                            ForEach(matchingPlaylists) {
+                                PlaylistTile(summary: $0, layout: .list, inList: true, showsKind: true)
+                            }
                         }
                     }
                 case .folders:

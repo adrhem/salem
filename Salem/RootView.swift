@@ -13,6 +13,7 @@ struct RootView: View {
             Tab("Sources", systemImage: "externaldrive", value: .sources) { NavigationStack { SourcesView() } }
             Tab("Settings", systemImage: "gear", value: .settings) { NavigationStack { SettingsView() } }
         }
+        .menuOrder(.fixed)  // New Playlist… first even in a menu that opens upward (iOS flips those by default)
         .tabBarMinimizeBehavior(.onScrollDown)  // the tabs shrink to one while scrolling down, back on scrolling up
         .tabViewBottomAccessory(isEnabled: app.player?.queue?.current != nil) {
             if let player = app.player {
@@ -21,6 +22,7 @@ struct RootView: View {
         }
         .sheet(isPresented: $showsNowPlaying) {
             NowPlayingView()
+                .menuOrder(.fixed)
                 .tint(accent.color)
                 .presentationDragIndicator(.visible)  // the grabber: swipe down to close
         }
