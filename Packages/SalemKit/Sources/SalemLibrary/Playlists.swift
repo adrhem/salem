@@ -204,7 +204,7 @@ extension LibraryDatabase {
     }
 
     /// The first four different covers that `sql` lists, in its order. It stops reading at the fourth, so the top of
-    /// a 20,000-track source costs a few rows, not all of them.
+    /// a 20,000-track source costs a few rows; one with fewer than four different covers is read to the end.
     private static func firstCovers(_ db: Database, sql: String, arguments: StatementArguments) throws -> [String] {
         var covers: [String] = []
         let rows = try String.fetchCursor(db, sql: sql, arguments: arguments)

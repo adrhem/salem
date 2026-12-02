@@ -279,12 +279,14 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         await libraryChanged()
     }
 
-    /// The tracks of `addition`: a folder's as it plays (with its subfolders or not), an album's in disc order.
-    private func trackIDs(of addition: Addition) async -> [TrackID] {
+    /// The tracks of `addition`: a folder's as it plays (with its subfolders or not), an album's in disc order, a
+    /// custom playlist's all of them, even those not on this iPhone, unless `playable`.
+    private func trackIDs(of addition: Addition, playable: Bool = false) async -> [TrackID] {
         switch addition {
         case .tracks(let ids): return ids
         case .playlist(let source):
             guard let database = scanner?.database else { return [] }
+            if case .custom = source, !playable { return (try? await database.customTrackIDs(of: source)) ?? [] }
             let rules = (try? database.savedPlaylist(for: source))?.rules ?? .appDefaults
             return (try? await database.trackIDs(of: source, includeSubfolders: rules.includeSubfolders)) ?? []
         }
@@ -339,9 +341,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     /// `track`, or where its `onReturn` rule says.
     func play(_ source: PlaylistSource, startingAt track: TrackID? = nil, newCycle: Bool = false) async {
         guard let player else { return }
-        let trackIDs = await trackIDs(of: .playlist(source))
+        let trackIDs = await trackIDs(of: .playlist(source), playable: true)
         guard !trackIDs.isEmpty else { return }
         player.play(trackIDs, in: source, startingAt: track, newCycle: newCycle)
+        await reloadPlaylists()  // "Add to Playlist" lists the latest played first
     }
 
     /// The Shuffle button: turns the playlist's shuffle rule on and starts a new cycle, reshuffled (plan D10).

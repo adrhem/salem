@@ -261,6 +261,10 @@ public final class PlaybackController {
     }
 
     /// A new order after the current track: saved, and the engine queues its next track. The current one goes on.
+    // ponytail: if the engine has already moved to the old next track but hasn't reported it yet (an edit at the very
+    // end of a track), `refreshUpcoming` reports it now and `queue` becomes the new next one while the old plays: the
+    // screen shows the wrong track and the new next is skipped. Handling a pending advance before the edit (an engine
+    // call ahead of `editUpNext` and `reconcile`) closes it; due with CarPlay (Phase 6).
     private func requeue(_ state: QueueState, of playlistID: Int64) {
         queue = state
         persist(state, of: playlistID)

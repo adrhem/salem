@@ -70,7 +70,7 @@ struct NowPlayingView: View {
                     HStack(spacing: 72) {
                         Button("Up Next", systemImage: "list.bullet") { showsUpNext = true }
                             .labelStyle(.iconOnly)
-                            .foregroundStyle(showsUpNext ? AnyShapeStyle(accent.color) : AnyShapeStyle(.secondary))
+                            .foregroundStyle(.secondary)
                             .frame(width: 44, height: 44)
                         AirPlayButton(activeTint: accent.color).frame(width: 44, height: 44)
                         Menu {

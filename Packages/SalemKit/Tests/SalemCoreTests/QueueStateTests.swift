@@ -302,6 +302,21 @@ struct UpNextTests {
         #expect(state.playingNext("t1") == nil && state.playingNext("nope") == nil)
     }
 
+    @Test func editsSurviveAReconcileWithTheSameTracks() throws {
+        var rng = SplitMix64(seed: 1)
+        let edited = try playingT1().removingUpNext([1]).movingUpNext([2], to: 0)
+        #expect(edited.upNext == ["t5", "t2", "t4"])
+        #expect(edited.reconcile(with: ids(6), rules: natural, using: &rng) == edited)
+    }
+
+    @Test func tappingARemovedTrackGoesBackToNaturalOrder() throws {
+        var rng = SplitMix64(seed: 1)
+        let removed = try playingT1().removingUpNext([1])  // t3
+        let jumped = try #require(removed.jump(to: "t3", rules: natural))
+        #expect(jumped.current == "t3" && jumped.upNext == ["t4", "t5"] && isPermutation(jumped))
+        #expect(jumped.next(rules: natural, using: &rng)?.current == "t4")
+    }
+
     @Test func editsLastOneCycle() throws {
         var rng = SplitMix64(seed: 1)
         var state = try playingT1().movingUpNext([3], to: 0)

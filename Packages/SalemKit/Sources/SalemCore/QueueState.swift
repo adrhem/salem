@@ -88,7 +88,9 @@ public struct QueueState: Codable, Equatable, Sendable {
 
     /// Plays `track` now, or returns nil if it isn't in this queue.
     ///
-    /// Without shuffle it moves to the track, like tapping a row in an album. With shuffle it moves the track to
+    /// Without shuffle it moves to the track, like tapping a row in an album; a track not in `upNext` (played, or
+    /// removed from Up Next) goes back to natural order, so what follows it is what follows it in the album. With
+    /// shuffle it moves the track to
     /// right after the current one and plays it, so the cycle stays a full permutation: no unplayed track is skipped.
     /// A cycle that hasn't started (on its first track, at 0 s: a new queue, a new cycle) gets the track first
     /// instead, so its first track hasn't been skipped either.
@@ -98,7 +100,8 @@ public struct QueueState: Codable, Equatable, Sendable {
         }
         var state = self
         if !rules.shuffle {
-            state.position = from
+            if from < position { state.order = Array(trackIDs.indices) }
+            state.position = from < position ? trackIndex : from
         } else if from != position {
             state.order.remove(at: from)
             let hasStarted = position > 0 || elapsed > 0
@@ -181,12 +184,13 @@ public struct QueueState: Codable, Equatable, Sendable {
     ///
     /// Removed tracks leave the order. If the current track was removed, playback continues at the next surviving
     /// one (from the top if none is left). New tracks join in natural order, or, with shuffle, at random positions in
-    /// the unplayed part of the cycle.
+    /// the unplayed part of the cycle. The same tracks change nothing, so Up Next's edits last (D21).
     public func reconcile(
         with newTrackIDs: [TrackID],
         rules: PlaybackRules,
         using rng: inout some RandomNumberGenerator
     ) -> QueueState {
+        guard newTrackIDs != trackIDs else { return self }
         let newIndex = Dictionary(newTrackIDs.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
         // The old play order in new indices; removed tracks drop out.
         let survivors = order.compactMap { newIndex[trackIDs[$0]] }
