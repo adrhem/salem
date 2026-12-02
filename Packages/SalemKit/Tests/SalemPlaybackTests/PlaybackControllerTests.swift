@@ -331,6 +331,19 @@ extension PlaybackControllerTests {
         engine.finishTrack()
         #expect(controller.queue?.current == "c")
     }
+
+    /// A command right as a track ends, before the engine reported it: the advance is handled first, so the queue
+    /// follows the track playing and the command applies to it (an Up Next edit, a skip from CarPlay).
+    @Test func aCommandAsATrackEndsHandlesTheAdvanceFirst() {
+        controller.play(tracks, in: album)
+        engine.finishTrackUnheard()  // "b" plays
+        controller.playNext("d")
+        #expect(controller.queue?.current == "b" && engine.playing == "b" && engine.queued == "d")
+
+        engine.finishTrackUnheard()  // "d" plays
+        controller.next()
+        #expect(controller.queue?.current == "c" && engine.playing == "c")
+    }
 }
 
 /// Plays nothing: it records what it was told and reports as AVQueuePlayerEngine would.
@@ -344,6 +357,8 @@ final class FakeEngine: PlaybackEngine {
     private(set) var playing: String?
     private(set) var queued: String?
     private(set) var loads = 0
+    /// An advance not reported yet (`finishTrackUnheard`).
+    private var unheard = false
 
     func load(_ url: URL, at time: TimeInterval) {
         playing = id(url)
@@ -353,6 +368,14 @@ final class FakeEngine: PlaybackEngine {
     }
 
     func refreshUpcoming() {
+        if unheard { return settle() }  // as AVQueuePlayerEngine: a pending advance queues afresh
+        queued = upcoming?().map(id)
+    }
+
+    func settle() {
+        guard unheard else { return }
+        unheard = false
+        onEvent?(.advanced)
         queued = upcoming?().map(id)
     }
 
@@ -380,6 +403,15 @@ final class FakeEngine: PlaybackEngine {
         } else {
             onEvent?(.ended)
         }
+    }
+
+    /// The current track ends and the queued one plays, but the engine hasn't reported it yet, as when its
+    /// callback is still waiting for the main actor.
+    func finishTrackUnheard() {
+        elapsed = 0
+        playing = queued
+        queued = nil
+        unheard = true
     }
 
     /// The current track can't be played: the engine moves on as at its end.

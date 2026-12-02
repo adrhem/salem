@@ -84,7 +84,7 @@ public final class PlaybackController {
         var rules = playlist.rules
         if newCycle { rules.onReturn = .newCycle }  // only for `reenter` below: the saved rule doesn't change
         var state: QueueState
-        if id == self.playlist?.id, let queue = liveQueue {
+        if id == self.playlist?.id, let queue = liveQueue() {
             guard track != nil || newCycle else { return play() }  // already the current playlist
             state = queue.reconcile(with: trackIDs, rules: rules, using: &rng)
             if newCycle { state = state.reenter(rules: rules, using: &rng) }
@@ -115,7 +115,7 @@ public final class PlaybackController {
 
     /// Plays `track` from the current queue now (D10 `jump`: with shuffle, nothing unplayed is skipped).
     public func jump(to track: TrackID) {
-        guard let state = liveQueue?.jump(to: track, rules: rules) else { return }
+        guard let state = liveQueue()?.jump(to: track, rules: rules) else { return }
         load(state, playing: true)
     }
 
@@ -123,7 +123,7 @@ public final class PlaybackController {
     /// current track is gone, the next survivor takes its place at once; otherwise the music goes on and only what
     /// comes after it changes.
     public func reconcile(with trackIDs: [TrackID]) {
-        guard let queue = liveQueue, let id = playlist?.id else { return }
+        guard let queue = liveQueue(), let id = playlist?.id else { return }
         let state = queue.reconcile(with: trackIDs, rules: rules, using: &rng)
         guard state.current != nil else { return engine.pause() }  // nothing left to play
         if state.current != queue.current {
@@ -177,7 +177,7 @@ public final class PlaybackController {
     /// Next track. Repeat one doesn't hold a manual skip: it moves on as repeat all would, and stays on. At the end of
     /// the queue with repeat off it stops, as when the last track ends.
     public func next() {
-        guard let queue else { return }
+        guard let queue = liveQueue() else { return }
         let state = rules.repeatMode == .one ? queue.next(rules: rules.repeat(.all), using: &rng) : upcoming
         guard let state else { return stop() }
         load(state, playing: engine.isPlaying)
@@ -185,7 +185,7 @@ public final class PlaybackController {
 
     /// Restarts the current track after its first 3 seconds (or at the top of the queue); before that, goes back one.
     public func previous() {
-        guard let queue else { return }
+        guard let queue = liveQueue() else { return }
         if engine.elapsed > 3 || queue.position == 0 {
             countPlay()  // past half before the restart: that listen counts
             engine.seek(to: 0)
@@ -222,7 +222,7 @@ public final class PlaybackController {
             return
         }
         if rules.shuffle != playlist.rules.shuffle {
-            queue = queue?.setShuffle(rules.shuffle, using: &rng)
+            queue = liveQueue()?.setShuffle(rules.shuffle, using: &rng)
         }
         playlist.rules = rules
         update(playlist)
@@ -230,9 +230,11 @@ public final class PlaybackController {
 
     // MARK: Internals
 
-    /// The queue with the engine's second in it. `queue.elapsed` only changes on a load, and a track played for a while
-    /// must not look unstarted to `jump`.
-    private var liveQueue: QueueState? {
+    /// The queue as it is now. First an advance the engine hasn't reported yet (a command right as a track ends), so
+    /// it's the queue of the track playing; then the engine's second in it, as `queue.elapsed` only changes on a load
+    /// and a track played for a while must not look unstarted to `jump`. Every command that reads the queue starts here.
+    private func liveQueue() -> QueueState? {
+        engine.settle()
         guard var queue else { return nil }
         if positionIsLive { queue.elapsed = engine.elapsed }
         return queue
@@ -256,15 +258,11 @@ public final class PlaybackController {
     }
 
     private func editUpNext(_ change: (QueueState) -> QueueState?) {
-        guard let queue = liveQueue, let id = playlist?.id, let state = change(queue) else { return }
+        guard let queue = liveQueue(), let id = playlist?.id, let state = change(queue) else { return }
         requeue(state, of: id)
     }
 
     /// A new order after the current track: saved, and the engine queues its next track. The current one goes on.
-    // ponytail: if the engine has already moved to the old next track but hasn't reported it yet (an edit at the very
-    // end of a track), `refreshUpcoming` reports it now and `queue` becomes the new next one while the old plays: the
-    // screen shows the wrong track and the new next is skipped. Handling a pending advance before the edit (an engine
-    // call ahead of `editUpNext` and `reconcile`) closes it; due with CarPlay (Phase 6).
     private func requeue(_ state: QueueState, of playlistID: Int64) {
         queue = state
         persist(state, of: playlistID)
@@ -276,7 +274,7 @@ public final class PlaybackController {
     private func update(_ playlist: Playlist) {
         self.playlist = playlist
         attempt { try database.update(playlist) }
-        if let queue = liveQueue, let id = playlist.id {  // shuffle may have changed the order
+        if let queue = liveQueue(), let id = playlist.id {  // shuffle may have changed the order
             persist(queue, of: id)
         }
         upcoming = queue?.next(rules: rules, using: &rng)

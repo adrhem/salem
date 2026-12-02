@@ -33,6 +33,9 @@ public protocol PlaybackEngine: AnyObject {
     func load(_ url: URL, at time: TimeInterval)
     /// Asks `upcoming` again and replaces the queued track, e.g. after shuffle or repeat changed.
     func refreshUpcoming()
+    /// Reports now an advance that already happened but wasn't reported yet (its callback still waits for the main
+    /// actor), so a command that follows works on the track playing.
+    func settle()
     func play()
     func pause()
     func seek(to time: TimeInterval)
@@ -100,6 +103,8 @@ public final class AVQueuePlayerEngine: PlaybackEngine {
         next = nil
         queueUpcoming()
     }
+
+    public func settle() { syncCurrentItem() }
 
     public func play() { player.play() }
 
