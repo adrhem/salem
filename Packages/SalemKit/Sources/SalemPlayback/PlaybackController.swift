@@ -345,6 +345,7 @@ public final class PlaybackController {
         case .playingChanged:
             isPlaying = engine.isPlaying
             positionIsLive = positionIsLive || isPlaying
+            if !isPlaying { save() }  // maybe the last moment before iOS ends the app, as when a car is switched off
         case .timeJumped:
             positionIsLive = true
         }

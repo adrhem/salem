@@ -183,6 +183,14 @@ extension PlaybackControllerTests {
         #expect(relaunched.queued == "d")
     }
 
+    /// A pause may be the last moment before iOS ends the app (a car switched off): its second is saved at once.
+    @Test func aPauseSavesTheSecond() throws {
+        controller.play(tracks, in: album, startingAt: "c")
+        engine.elapsed = 61
+        engine.pause()  // from anywhere: the app, the system, a route change
+        #expect(try database.lastPlayed()?.queue.elapsed == 61)
+    }
+
     @Test func aSaveBeforeTheEngineReachedTheRestoredSecondKeepsIt() throws {
         controller.play(tracks, in: album, startingAt: "c")
         engine.elapsed = 83.5
