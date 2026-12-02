@@ -78,6 +78,8 @@ struct PlaylistsTests {
         #expect(recent.map(\.artworkID) == ["cover", "cover", "cover"])  // the first track with one
         #expect(
             recent[1].source == .album(id: albumID) && recent[2].source == .folder(sourceID: 1, path: "Artist/Album"))
+        // At most `limit`, the gone one not counted.
+        #expect(try await database.recentlyPlayed(limit: 2) == Array(recent.prefix(2)))
     }
 
     /// Documents with "Artist/Album" (tracks a and b, b with a cover) and a loose track c.

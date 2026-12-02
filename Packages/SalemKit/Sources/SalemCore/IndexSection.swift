@@ -41,4 +41,13 @@ public enum IndexSection: Hashable, Sendable {
         }
         return firsts
     }
+
+    /// `items` in their sections, `name` giving each item's, in index order ("#", A–Z, other scripts); each section
+    /// keeps the order its items came in.
+    public static func grouped<Item>(_ items: [Item], name: (Item) -> String) -> [(
+        section: IndexSection, items: [Item]
+    )] {
+        let groups = Dictionary(grouping: items) { IndexSection(name($0)) }
+        return all.compactMap { section in groups[section].map { (section, $0) } }
+    }
 }

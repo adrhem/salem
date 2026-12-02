@@ -86,16 +86,20 @@ extension LibraryDatabase {
         }
     }
 
-    /// The playlists played, the latest first, leaving out those whose folder or album is gone.
-    public func recentlyPlayed() async throws -> [PlaylistSummary] {
+    /// The playlists played, the latest first, at most `limit`, leaving out those whose folder or album is gone.
+    public func recentlyPlayed(limit: Int = .max) async throws -> [PlaylistSummary] {
         try await writer.read { db in
-            try Playlist.fetchAll(
+            let playlists = try Playlist.fetchCursor(
                 db,
                 sql: """
                     SELECT playlist.* FROM playlist JOIN playlistState ON playlistState.playlistID = playlist.id
                     ORDER BY playlistState.playedAt DESC
-                    """
-            ).compactMap { try Self.summary(of: $0.source, db) }
+                    """)
+            var summaries: [PlaylistSummary] = []
+            while summaries.count < limit, let playlist = try playlists.next() {
+                if let summary = try Self.summary(of: playlist.source, db) { summaries.append(summary) }
+            }
+            return summaries
         }
     }
 
