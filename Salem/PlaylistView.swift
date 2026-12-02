@@ -30,7 +30,10 @@ struct FolderView: View {
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarVisibility(.hidden, for: .tabBar)  // a playlist gets the whole screen; the mini player stays
-        .toolbar { RulesButton(source: .folder(folder), title: title) }
+        .toolbar {
+            RulesButton(source: .folder(folder), title: title)
+            Menu("More", systemImage: "ellipsis") { AddToPlaylistMenu(addition: .playlist(.folder(folder))) }
+        }
         .refreshable { await app.refresh() }
         .task(id: [app.libraryRevision, app.rulesRevision]) {
             guard let database = app.scanner?.database else { return }
@@ -73,6 +76,7 @@ struct AlbumView: View {
                             isCurrent: app.player?.queue?.current == track.blobID)
                     }
                     .tint(.primary)
+                    .contextMenu { AddToPlaylistMenu(addition: .tracks([track.blobID])) }
                 }
             }
         }
@@ -81,7 +85,10 @@ struct AlbumView: View {
         .navigationTitle(album?.title ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarVisibility(.hidden, for: .tabBar)  // a playlist gets the whole screen; the mini player stays
-        .toolbar { RulesButton(source: .album(id: id), title: album?.title ?? "") }
+        .toolbar {
+            RulesButton(source: .album(id: id), title: album?.title ?? "")
+            Menu("More", systemImage: "ellipsis") { AddToPlaylistMenu(addition: .playlist(.album(id: id))) }
+        }
         .task(id: app.libraryRevision) {
             let found = try? await app.scanner?.database.album(id)
             let foundArtist = try? await app.scanner?.database.artist(of: id)
@@ -138,10 +145,14 @@ struct CustomPlaylistView: View {
                                 isCurrent: app.player?.queue?.current == track.blobID)
                         }
                         .tint(.primary)
+                        .contextMenu { AddToPlaylistMenu(addition: .tracks([track.blobID]), excluding: source) }
                     } else {
                         Text("Not on This iPhone").foregroundStyle(.secondary)
                     }
                 }
+                // In a List, so a row swipes to delete; Edit drags them to reorder.
+                .onMove { from, to in edit { $0.move(fromOffsets: from, toOffset: to) } }
+                .onDelete { offsets in edit { $0.remove(atOffsets: offsets) } }
             } footer: {
                 if entries?.isEmpty == true {
                     Text("Add songs from Albums, Folders or search.")
@@ -152,6 +163,7 @@ struct CustomPlaylistView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarVisibility(.hidden, for: .tabBar)  // a playlist gets the whole screen; the mini player stays
         .toolbar {
+            if entries?.isEmpty == false { EditButton() }
             RulesButton(source: source, title: title)
             Menu("More", systemImage: "ellipsis") {
                 Button("Rename…", systemImage: "pencil") { renaming = true }
@@ -167,6 +179,14 @@ struct CustomPlaylistView: View {
             guard !Task.isCancelled else { return }
             (summary, entries) = (found, ids.map { Entry(id: $0, track: tracks[$0]) })
         }
+    }
+
+    /// Shows a reorder or a removal at once, then saves it; the queue follows if it's playing.
+    private func edit(_ change: (inout [Entry]) -> Void) {
+        guard var list = entries else { return }
+        change(&list)
+        entries = list
+        Task { await app.setTracks(list.map(\.id), of: source) }
     }
 }
 

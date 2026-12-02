@@ -23,6 +23,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     private(set) var hiddenFromAlbums: Set<Folder> = []
     /// The playlists on the Playlists shelf (plan D20), loaded at launch.
     private(set) var listed: Set<PlaylistSource> = []
+    /// The custom playlists, the latest played first: what "Add to Playlist" offers.
+    private(set) var customPlaylists: [PlaylistSummary] = []
+    /// What "New Playlist…" in an "Add to Playlist" menu will add, while its name is asked (`RootView`).
+    var addingToNewPlaylist: Addition?
     /// Nil only if the library couldn't be opened at launch (logged).
     @ObservationIgnored private(set) var scanner: LibraryScanner?
     /// Nil like `scanner`. Restored at launch, paused where it was left (plan D10). Observable itself.
@@ -83,7 +87,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             self.player = player
             Task {
                 hiddenFromAlbums = (try? await database.foldersHiddenFromAlbums()) ?? []
-                listed = (try? await database.listedSources()) ?? []
+                await reloadPlaylists()
             }
             if !isSynthetic { startSync(scanner, in: library) }
         } catch {
@@ -232,20 +236,61 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         guard let database = scanner?.database else { return }
         do {
             try database.setListed(on, source, rules: .appDefaults)
-            listed = try await database.listedSources()
+            await reloadPlaylists()
         } catch {
             log.error("Playlists shelf: \(error)")
         }
     }
 
-    /// A new empty custom playlist, with the app's default rules, on the Playlists shelf (plan D20).
-    func createPlaylist(named name: String) async {
+    /// A new custom playlist, with the app's default rules, on the Playlists shelf (plan D20), holding `addition`.
+    func createPlaylist(named name: String, adding addition: Addition? = nil) async {
         guard let database = scanner?.database else { return }
         do {
-            _ = try database.createPlaylist(named: name, rules: .appDefaults)
-            listed = try await database.listedSources()
+            let playlist = try database.createPlaylist(named: name, rules: .appDefaults)
+            if let addition { try database.add(await trackIDs(of: addition), to: playlist.source) }
+            await reloadPlaylists()
         } catch {
             log.error("New playlist: \(error)")
+        }
+    }
+
+    /// Adds tracks at the end of a custom playlist, but none it already has; if it's playing, its queue takes them.
+    func add(_ addition: Addition, to playlist: PlaylistSource) async {
+        do {
+            try scanner?.database.add(await trackIDs(of: addition), to: playlist)
+        } catch {
+            log.error("Add to playlist: \(error)")
+        }
+        await libraryChanged()
+    }
+
+    /// A custom playlist's tracks are now `trackIDs`, after a reorder or a removal. Playing, its queue follows: without
+    /// shuffle in the new order, on the same track (plan D10 reconcile).
+    func setTracks(_ trackIDs: [TrackID], of playlist: PlaylistSource) async {
+        do {
+            try scanner?.database.setTracks(trackIDs, of: playlist)
+        } catch {
+            log.error("Edit playlist: \(error)")
+        }
+        await libraryChanged()
+    }
+
+    /// The tracks of `addition`: a folder's as it plays (with its subfolders or not), an album's in disc order.
+    private func trackIDs(of addition: Addition) async -> [TrackID] {
+        switch addition {
+        case .tracks(let ids): return ids
+        case .playlist(let source):
+            guard let database = scanner?.database else { return [] }
+            let rules = (try? database.savedPlaylist(for: source))?.rules ?? .appDefaults
+            return (try? await database.trackIDs(of: source, includeSubfolders: rules.includeSubfolders)) ?? []
+        }
+    }
+
+    private func reloadPlaylists() async {
+        guard let database = scanner?.database else { return }
+        listed = (try? await database.listedSources()) ?? []
+        customPlaylists = ((try? await database.listedPlaylists()) ?? []).filter {
+            if case .custom = $0.source { true } else { false }
         }
     }
 
@@ -253,6 +298,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         do {
             try scanner?.database.renamePlaylist(source, to: name)
             libraryRevision += 1  // shelves and its screen show the new name
+            await reloadPlaylists()
         } catch {
             log.error("Rename playlist: \(error)")
         }
@@ -264,7 +310,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         player?.forget(source)
         do {
             try database.deletePlaylist(source)
-            listed = try await database.listedSources()
+            await reloadPlaylists()
         } catch {
             log.error("Delete playlist: \(error)")
         }
@@ -288,11 +334,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     /// Plays the playlist of `source` with what it holds now, per its rules (subfolders or not, plan D10): from
     /// `track`, or where its `onReturn` rule says.
     func play(_ source: PlaylistSource, startingAt track: TrackID? = nil, newCycle: Bool = false) async {
-        guard let player, let database = scanner?.database else { return }
-        let rules = (try? database.savedPlaylist(for: source))?.rules ?? .appDefaults
-        guard let trackIDs = try? await database.trackIDs(of: source, includeSubfolders: rules.includeSubfolders),
-            !trackIDs.isEmpty
-        else { return }
+        guard let player else { return }
+        let trackIDs = await trackIDs(of: .playlist(source))
+        guard !trackIDs.isEmpty else { return }
         player.play(trackIDs, in: source, startingAt: track, newCycle: newCycle)
     }
 
@@ -374,4 +418,10 @@ private final class BackgroundTime {
         UIApplication.shared.endBackgroundTask(id)
         id = .invalid
     }
+}
+
+/// What an "Add to Playlist" menu adds: some tracks, or all of a folder's or an album's.
+enum Addition: Hashable {
+    case tracks([TrackID])
+    case playlist(PlaylistSource)
 }

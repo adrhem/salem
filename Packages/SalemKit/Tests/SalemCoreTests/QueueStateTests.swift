@@ -179,6 +179,24 @@ private func remaining(_ state: QueueState) -> [TrackID] {
         #expect(synced.order == [0, 1, 2, 3])
     }
 
+    /// A custom playlist reordered while it plays: without shuffle, the queue takes the new order and stays on the
+    /// track; with shuffle, it keeps its shuffled order.
+    @Test func reconcileFollowsAReorder() throws {
+        var rng = SplitMix64(seed: 1)
+        var state = try #require(
+            QueueState(trackIDs: ids(4), rules: natural, using: &rng).jump(to: "t1", rules: natural))
+        state.elapsed = 20
+        let reordered = state.reconcile(with: ["t3", "t1", "t0", "t2"], rules: natural, using: &rng)
+        #expect(reordered.current == "t1" && reordered.elapsed == 20)
+        #expect(reordered.next(rules: natural, using: &rng)?.current == "t0")
+
+        let shuffled = PlaybackRules(shuffle: true)
+        let playing = QueueState(trackIDs: ids(4), rules: shuffled, using: &rng)
+        let playOrder = playing.order.map { playing.trackIDs[$0] }
+        let after = playing.reconcile(with: ["t3", "t1", "t0", "t2"], rules: shuffled, using: &rng)
+        #expect(after.order.map { after.trackIDs[$0] } == playOrder && after.current == playing.current)
+    }
+
     @Test func reconcileWithoutShuffleMovesOnWhenTheCurrentTrackIsRemoved() throws {
         var rng = SplitMix64(seed: 1)
         var state = try #require(

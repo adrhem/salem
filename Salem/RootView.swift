@@ -5,6 +5,8 @@ struct RootView: View {
     @Environment(AppDelegate.self) private var app
     @AppStorage(Accent.key) private var accent = Accent.red
     @State private var showsNowPlaying = false
+    /// What the New Playlist alert adds: kept here, since `addingToNewPlaylist` is cleared as the alert closes.
+    @State private var adding: Addition?
 
     var body: some View {
         TabView {
@@ -22,6 +24,21 @@ struct RootView: View {
             NowPlayingView()
                 .tint(accent.color)
                 .presentationDragIndicator(.visible)  // the grabber: swipe down to close
+        }
+        // "New Playlist…" from any "Add to Playlist" menu: one alert for all of them.
+        .nameAlert(
+            "New Playlist", button: "Create",
+            isPresented: Binding {
+                app.addingToNewPlaylist != nil
+            } set: {
+                if !$0 { app.addingToNewPlaylist = nil }
+            }
+        ) { name in
+            let addition = adding
+            Task { await app.createPlaylist(named: name, adding: addition) }
+        }
+        .onChange(of: app.addingToNewPlaylist) { _, new in
+            if let new { adding = new }
         }
         .tint(accent.color)
     }

@@ -111,6 +111,24 @@ struct SortMenu<Order: SortOrder>: View {
     }
 }
 
+/// "Add to Playlist": New Playlist… (named in `RootView`), then the custom playlists, the latest played first.
+struct AddToPlaylistMenu: View {
+    let addition: Addition
+    /// Not offered: the playlist the tracks are in.
+    var excluding: PlaylistSource?
+    @Environment(AppDelegate.self) private var app
+
+    var body: some View {
+        Menu("Add to Playlist", systemImage: "text.badge.plus") {
+            Button("New Playlist…", systemImage: "plus") { app.addingToNewPlaylist = addition }
+            Divider()
+            ForEach(app.customPlaylists.filter { $0.source != excluding }) { playlist in
+                Button(playlist.title) { Task { await app.add(addition, to: playlist.source) } }
+            }
+        }
+    }
+}
+
 /// Creates a custom playlist, asking its name.
 struct NewPlaylistButton: View {
     @Environment(AppDelegate.self) private var app
@@ -361,6 +379,7 @@ struct PlaylistTile: View {
             .contextMenu {
                 Button("Play", systemImage: "play.fill") { Task { await app.play(summary.source) } }
                 Button("Shuffle", systemImage: "shuffle") { Task { await app.shuffle(summary.source) } }
+                AddToPlaylistMenu(addition: .playlist(summary.source), excluding: summary.source)
                 if case .custom = summary.source {
                     Divider()
                     Button("Rename…", systemImage: "pencil") { renaming = true }
@@ -681,6 +700,7 @@ struct TrackList: View {
                         isCurrent: app.player?.queue?.current == entry.track.blobID)
                 }
                 .tint(.primary)
+                .contextMenu { AddToPlaylistMenu(addition: .tracks([entry.track.blobID])) }
             }
         }
     }
@@ -809,5 +829,6 @@ struct SongRow: View {
                 duration: track.duration, isCurrent: app.player?.queue?.current == track.blobID)
         }
         .tint(.primary)
+        .contextMenu { AddToPlaylistMenu(addition: .tracks([track.blobID])) }
     }
 }
