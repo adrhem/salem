@@ -23,58 +23,31 @@ extension PlaybackRules {
     }
 }
 
-/// The four rules of plan D10, each with one line of explanation, worded the same in a playlist's sheet and in
-/// Settings.
+/// The four rules of plan D10, worded the same in a playlist's sheet and in Settings.
 struct RulesForm: View {
     @Binding var rules: PlaybackRules
-    /// Include Subfolders only means something for a folder.
+    /// Play Subfolders only means something for a folder.
     var showsSubfolders = true
 
     var body: some View {
-        Toggle(isOn: $rules.shuffle) {
-            Text("Shuffle")
-        }
-        Choice(title: "Repeat", explanation: "What happens when the last track ends.", selection: $rules.repeatMode) {
+        Toggle("Shuffle", isOn: $rules.shuffle)
+        Picker("Repeat", selection: $rules.repeatMode) {
             Text("Off").tag(RepeatMode.off)
             Text("All").tag(RepeatMode.all)
             Text("One").tag(RepeatMode.one)
         }
-        Choice(
-            title: "When You Come Back",
-            explanation: rules.onReturn == .resume
-                ? "Picks up at the same track and second."
-                : "Starts a new cycle, reshuffled when shuffle is on, never with the last track played.",
-            selection: $rules.onReturn
-        ) {
-            Text("Resume").tag(ReturnBehavior.resume)
-            Text("Start Over").tag(ReturnBehavior.newCycle)
-        }
+        Toggle(
+            "Resume Where You Left Off",
+            isOn: Binding {
+                rules.onReturn == .resume
+            } set: {
+                rules.onReturn = $0 ? .resume : .newCycle
+            })
         if showsSubfolders {
             Toggle(isOn: $rules.includeSubfolders) {
-                Text("Include Subfolders")
-                Text("Also plays the folders inside (e.g., an artist's folder plays every album).")
+                Text("Play Subfolders")
+                Text("Artist folders play every album.")
             }
-        }
-    }
-
-    /// A rule with a few options: its name, a line about it, and the options side by side.
-    private struct Choice<Value: Hashable, Options: View>: View {
-        let title: String
-        let explanation: String
-        @Binding var selection: Value
-        @ViewBuilder let options: () -> Options
-
-        var body: some View {
-            VStack(alignment: .leading, spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                    Text(explanation).font(.subheadline).foregroundStyle(.secondary)
-                }
-                Picker(title, selection: $selection, content: options)
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-            }
-            .padding(.vertical, 4)
         }
     }
 }
@@ -124,7 +97,7 @@ struct RulesSheet: View {
     }
 }
 
-/// App-wide settings: the rules new playlists start with, and the accent color.
+/// App-wide settings: the rules every playlist starts with, sync, and the accent color.
 struct SettingsView: View {
     @AppStorage(PlaybackRules.DefaultsKey.shuffle) private var shuffle = PlaybackRules().shuffle
     @AppStorage(PlaybackRules.DefaultsKey.repeatMode) private var repeatMode = PlaybackRules().repeatMode
@@ -132,6 +105,7 @@ struct SettingsView: View {
     @AppStorage(PlaybackRules.DefaultsKey.includeSubfolders) private var includeSubfolders =
         PlaybackRules().includeSubfolders
     @AppStorage(Accent.key) private var accent = Accent.red
+    @AppStorage(AppDelegate.wifiOnlyKey) private var wifiOnly = true
 
     var body: some View {
         Form {
@@ -147,14 +121,22 @@ struct SettingsView: View {
                         )
                     })
             } header: {
-                Text("Defaults for New Playlists")
+                Text("Playback")
             } footer: {
-                Text(
-                    "Every folder or album you play starts with these rules. Change any playlist's own from its Rules button."
-                )
+                Text("Default for every folder and album. Playlists can override this in Rules.")
             }
-            Section("Accent Color") {
-                AccentPicker(accent: $accent)
+            Section {
+                Toggle("Download on Wi-Fi Only", isOn: $wifiOnly)
+            } header: {
+                Text("Sync")
+            } footer: {
+                Text("Won't use cellular or Personal Hotspot.")
+            }
+            Section("Appearance") {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Accent Color")
+                    AccentPicker(accent: $accent)
+                }
             }
         }
         .navigationTitle("Settings")

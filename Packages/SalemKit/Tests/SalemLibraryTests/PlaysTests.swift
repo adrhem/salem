@@ -42,8 +42,8 @@ struct PlaysTests {
 
     @Test func foldersSumThePlaysUnderThem() async throws {
         for track in ["a1", "a2", "a2", "l"] { try database.recordPlay(of: track, at: .now) }
-        #expect(try await database.plays(byFolderIn: "") == ["A": 3])  // the loose track is in no folder
-        #expect(try await database.plays(byFolderIn: "A").isEmpty)  // its tracks are loose in it
+        #expect(try await database.plays(byFolderIn: .documents("")) == ["A": 3])  // the loose track is in no folder
+        #expect(try await database.plays(byFolderIn: .documents("A")).isEmpty)  // its tracks are loose in it
     }
 
     /// The same file in two subfolders of "A" is one track of "A" (D8): its plays count once there.
@@ -54,8 +54,8 @@ struct PlaysTests {
                 db)
         }
         try database.recordPlay(of: "a1", at: .now)
-        #expect(try await database.plays(byFolderIn: "") == ["A": 1])
-        #expect(try await database.plays(byFolderIn: "A") == ["Best of": 1])
+        #expect(try await database.plays(byFolderIn: .documents("")) == ["A": 1])
+        #expect(try await database.plays(byFolderIn: .documents("A")) == ["Best of": 1])
     }
 
     @Test func namesSortByPlaysThenStayByName() {

@@ -13,7 +13,7 @@ struct LetterIndex: View {
     let jump: (IndexSection) -> Void
 
     /// Below this many albums or folders, a shelf has no index: they fit in a screen or two.
-    static let minimumItems = 30
+    nonisolated static let minimumItems = 30
     /// The row under the finger while dragging.
     @State private var touched: Int?
     /// Where VoiceOver's swipes left the index.

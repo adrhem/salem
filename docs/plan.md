@@ -1,6 +1,6 @@
 # Salem: plan and decisions
 
-Status: **Phases 0 (scaffolding), 1 (engine spike + queue logic), 2 (local playback) and 3 (library and playlists) done, Phase 4 (WebDAV sync) next.** The short version of each decision lives in the Decision log in [AGENTS.md](../AGENTS.md); this file keeps the reasoning.
+Status: **Phases 0 (scaffolding), 1 (engine spike + queue logic), 2 (local playback), 3 (library and playlists) and 4 (WebDAV sync) done: the MVP is complete. Phase 5 (custom playlists) next.** The short version of each decision lives in the Decision log in [AGENTS.md](../AGENTS.md); this file keeps the reasoning.
 
 Reference toolchain: Xcode 27.2, Swift 6.4, iOS 27.2.
 
@@ -73,7 +73,7 @@ Either way, the engine sits behind a small `PlaybackEngine` protocol (load curre
 | **GRDB** (SQLite, MIT) | Explicit SQL, FTS5, versioned migrations, `ValueObservation` for reactive UI, in-memory databases for tests | One mature dependency |
 
 Draft schema:
-- `source`: a configured server.
+- `source`: where files come from: Documents or a server, with its address, user (the password is in the Keychain) and the folders chosen on it, as JSON.
 - `blob`: one row per unique file content: SHA-256, size, local file name. This is the track identity (D8 dedup).
 - `track`: tags read from a blob: title, artist, album artist, album, the album key (D14), disc, track number, year, duration, every tag as JSON (ReplayGain, MusicBrainz IDs), and the cover's file name in the artwork store (covers are files named by their SHA-256, shared by an album's tracks). One per blob.
 - `sync_entry`: one row per remote path `(source, relative path)` with its remote size, mtime, ETag and the blob it points to. Many paths can point to one blob.
@@ -104,12 +104,12 @@ iOS only lets downloads continue while the app is suspended or terminated when t
 
 | Option | Pros | Cons |
 |---|---|---|
-| **WebDAV over HTTPS** | `URLSession` only, so no dependencies. System-managed background downloads that resume with HTTP Range. `PROPFIND` gives size, modification date and ETag | Requires a WebDAV server with TLS, e.g. `rclone serve webdav --read-only`, Caddy or Apache `mod_dav`, often in Docker |
+| **WebDAV over HTTPS** | `URLSession` only, so no dependencies. System-managed background downloads that resume with HTTP Range. `PROPFIND` gives size, modification date and ETag | Requires a WebDAV server with TLS, e.g. [hacdias/webdav](webdav-server.md) (tested), `rclone serve webdav --read-only` or Apache `mod_dav`, often in Docker |
 | SMB via AMSMB2 (wraps libsmb2) | Works with existing Samba shares; SMB2/3; mature | LGPL-2.1; no system background downloads; a C dependency |
 | SMB via SMBClient (pure Swift) | No C code | Documents SMB2 only; young project (0.3.x) |
 | SFTP (SwiftNIO SSH based) | Reuses SSH | Heavy dependency; same background limits as SMB |
 
-- **MVP: HTTPS only.** Plain HTTP would send credentials in clear text, and ATS (App Transport Security) blocks it by default. The server is expected to be reachable mostly on the local network; remote access (VPN, tunnel) is the user's choice and changes nothing in the app.
+- **HTTPS, or plain HTTP on the local network only.** A certificate trusted by iOS needs a domain, which many home setups don't have, while a server on an IP (`rclone serve webdav`) is one command. So plain HTTP is allowed to a private, link-local or loopback IP, a `.local` name or a name without a dot, through ATS's `NSAllowsLocalNetworking` (App Transport Security still blocks HTTP to anything else), and an address typed without a scheme defaults to `http://` there. Anywhere else Salem refuses HTTP before sending anything: credentials never cross the internet in clear text. The form warns that a local HTTP server is unencrypted. The server is expected to be reachable mostly on the local network; remote access (VPN, tunnel) is the user's choice and changes nothing in the app.
 - `NSLocalNetworkUsageDescription` goes in Info.plist, because iOS asks for "local network" permission.
 
 **LGPL plan for a future SMB backend (AMSMB2).** This is not legal advice.
@@ -131,8 +131,8 @@ iOS only lets downloads continue while the app is suspended or terminated when t
    - "Identical" means byte-identical. Two copies with the same audio but different tags are different files and both are kept, because their metadata differs.
    - On launch, a sweep deletes blob files that no row references. It's a safety net for a crash between the commit and the file deletion.
    - Ceiling: a duplicate is still downloaded once before it is recognized, so this saves disk, not bandwidth. Upgrade path: if the server exposes a content hash (some WebDAV servers can put one in the ETag or a checksum property), the planner skips the download entirely.
-6. **Data-loss guard:** local files are deleted only after a complete, error-free remote listing. A partial listing never deletes anything.
-7. **Errors:** per-file retries with exponential backoff (3 attempts). An auth error stops the sync and asks for credentials. No network pauses it until `NWPathMonitor` reports a connection. A failed file is marked and the sync moves on. "Wi-Fi only" is on by default.
+6. **Data-loss guard:** local files are deleted only after a complete, error-free remote listing. A partial listing never deletes anything. A selected folder that lists no audio while files from it are stored counts as unlisted too: a disk that didn't mount on the server looks like an emptied folder. Emptied on purpose, the user removes it from the selection.
+7. **Errors:** per-file retries with exponential backoff (3 attempts). An auth error stops the sync and asks for credentials. No network pauses it until `NWPathMonitor` reports a connection. A failed file is marked and the sync moves on. "Wi-Fi only" is on by default. The user can pause a server: its job and its background downloads stop, and nothing syncs it until it's resumed, even after a relaunch. Resuming downloads only what's left; a file cut short starts over (resume data could keep its bytes).
 8. **Background:** a background `URLSession` (D7). A nightly `BGProcessingTask` while charging can come later.
 9. **Storage:** excluded from iCloud backup (`isExcludedFromBackup`), and so is Documents, where music is copied in by hand: music would eat the user's iCloud quota; with free space checked before planning. Files keep the default *complete until first user authentication* protection, so CarPlay and the locked screen can read music and the database.
 10. **Incremental scan:** only new blobs get their tags read.
@@ -143,11 +143,11 @@ iOS only lets downloads continue while the app is suspended or terminated when t
 ```swift
 protocol RemoteSource: Sendable {
     func list(_ path: RemotePath) async throws -> [RemoteEntry]   // name, isDirectory, size, modified, etag?
-    func download(_ path: RemotePath, to local: URL) async throws
+    func download(_ entry: RemoteEntry, to local: URL) async throws   // the whole entry: a kept download must match its version
 }
 ```
 
-Each backend is its own target (`SalemSourceWebDAV`, later `SalemSourceSMB`, ...). The planner, runner, database and UI don't know which protocol is underneath, and the protocol also lets the runner be tested with a fake. Optional capabilities (system background downloads, OAuth for cloud drives) get added when the first backend that needs them arrives.
+Each backend is its own target (`SalemSourceWebDAV`, later `SalemSourceSMB`, ...), and depends only on `SalemCore`, where the protocol lives (D18): it can't reach the database, and it builds and tests without GRDB. `SalemSync` (planner and runner) depends on `SalemLibrary`, since the runner stores blobs and writes the manifest. The planner, runner, database and UI don't know which protocol is underneath, and the protocol also lets the runner be tested with a fake. Optional capabilities (system background downloads, OAuth for cloud drives) get added when the first backend that needs them arrives.
 
 ### D10. Playlists, rules and the queue engine ✅
 
@@ -155,7 +155,7 @@ Salem is playlist-oriented. A **playlist** has a source and its own rules:
 
 ```swift
 enum PlaylistSource: Codable, Hashable {
-    case folder(path: String)          // tracks under a synced folder
+    case folder(sourceID: SourceID, path: String)   // tracks under a folder of one source: the same path on two servers is two folders
     case album(id: AlbumID)            // an album, treated as an implicit playlist
     case custom                        // hand-picked tracks (after the MVP)
 }
@@ -243,6 +243,12 @@ Rules are edited in a per-playlist settings screen (Phase 3). New playlists star
 - An album's or a folder's plays are the sum of its tracks', wherever they were played from (an album's tracks played from a folder count for the album). "Most Played" sorts the Albums and Folders shelves by it; Playlists stay latest played first.
 - Limits accepted: a retagged file is a new blob and starts at zero; the halfway mark is a position, so a seek past half counts, and a track resumed past half after a relaunch counts again.
 
+### D19. Folders hidden from albums ✅
+
+- Playlists kept as folders (`Playlists/City Pop/…`) would make an album of each song in them, filling Albums and artists with one-track albums. Any folder can be hidden from albums by hand, from its menu in Folders ("Hide From Albums"); its subfolders go with it, and a whole source can be hidden from its top folder.
+- A track forms no album when every copy of it (D8: one blob, several paths) is under a hidden folder. A song also stored under its album's folder stays in that album. Hidden tracks still play in their folders and are found by search; only albums and artists leave them out.
+- Marked by hand, not by a folder name convention: no name to learn, and any layout works. Stored in the `hiddenFromAlbums` table (source, path), checked by every album and artist query.
+
 ## 3. Phases
 
 Ordered by dependency. Every step ends with something verifiable and a proposed commit message.
@@ -293,16 +299,23 @@ Ordered by dependency. Every step ends with something verifiable and a proposed 
 - **Verify:** smooth scrolling and instant search with 20,000 tracks; changing a playlist's `onReturn` changes what happens when you come back to it.
 
 ### Phase 4: WebDAV sync (MVP part 2)
-- [ ] `RemoteSource`, `SyncPlanner` + tests, `SyncRunner`, Keychain wrapper.
-- [ ] `SalemSourceWebDAV`: `PROPFIND` listing, background `URLSession` downloads.
-- [ ] UI: add a server, browse it, pick folders, see progress and errors.
-- [ ] Docs: a minimal WebDAV server example (Docker + TLS).
+- [x] `RemoteSource`, `SyncPlanner` + tests, `SyncRunner`, Keychain wrapper.
+- [x] `SalemSourceWebDAV`: `PROPFIND` listing, background `URLSession` downloads.
+- [x] UI: add a server, browse it, pick folders, see progress and errors.
+- [x] Docs: a minimal WebDAV server example (Docker + TLS): [webdav-server.md](webdav-server.md).
+- [x] Playlist folders: a folder hidden from albums (and its subfolders) doesn't form albums; a track also stored under an album folder stays in its album (D19).
 - **Verify:** against a real server: initial sync; add, change and delete a file on the server, then re-sync; sync two overlapping folders and check that shared files are stored once and survive deleting one of the folders; cut the network mid-sync; lock the phone during a long sync.
 
 **→ MVP complete.**
 
 ### Phase 5: Custom playlists
 - [ ] Create, rename, reorder and delete playlists; add tracks from the library.
+- Candidates from device testing, each to be proposed (options, tradeoffs) before any code:
+  - **Forget a played playlist.** Playing a folder or album makes it a playlist with its own state (D10), and it shows in Playlists. Remove one from that list, and from Settings, which forgets its queue and position.
+  - **Play controls that follow playback.** A playlist that's playing shows Pause (and Stop) instead of Resume.
+  - **Up Next.** See the current queue: what plays, in what order, and whether it's shuffled.
+  - **Playlist covers.** Pick one: a generated cover with text (the folder's name or custom) in a few preset styles, or up to four album covers in a grid.
+  - **Shuffle by plays.** Explore weighting the shuffle by how often each track was played in that playlist, keeping the order visible in Up Next.
 
 ### Phase 6: CarPlay (Simulator)
 - [ ] CarPlay scene, templates, Now Playing with shuffle/repeat, simulator-only entitlement.

@@ -2,13 +2,14 @@
 
 A native, simple and stable music player for iOS, built for large local libraries and organized around playlists.
 
-> **Status:** local playback and the library are done (Phases 0–3); WebDAV sync is next (Phase 4). Music is copied in by hand until then. See [docs/plan.md](docs/plan.md).
+> **Status:** the MVP is done (Phases 0–4): local playback, the library and WebDAV sync. Custom playlists (Phase 5) are next. See [docs/plan.md](docs/plan.md).
 
 ## What works today
 
 - **Playback:** FLAC, ALAC and AAC in the background, with the lock screen, Control Center and headphone controls. FLAC is stored remuxed into MP4 (lossless, verified bit for bit), so seeks are sample-exact and albums play gapless.
 - **Library:** playlists played (latest first), albums and folders, each as a list or a grid of covers; search as you type across artists, albums, folders and songs, ignoring case and accents. Smooth with 20,000 tracks.
-- **Playlists:** every folder (subfolders included, so an artist's folder plays every album) and every album is a playlist with its own rules: shuffle, repeat, and whether coming back resumes or starts a new cycle. New playlists start from defaults set in Settings.
+- **Playlists:** every folder (subfolders included, so an artist's folder plays every album) and every album is a playlist with its own rules: shuffle, repeat, and whether coming back resumes or starts a new cycle. New playlists start from defaults set in Settings. A folder that holds playlists can be hidden from Albums.
+- **Sync:** add a WebDAV server, choose its folders, and Salem downloads them in the background and keeps them up to date: new and changed files are downloaded, deleted ones removed. A file in two folders is stored once. Pause a server, download on Wi-Fi only, and see progress and skipped files in Sources.
 - **Queue:** a correct shuffle (every cycle a fresh order that never starts with the track just played), and each playlist's queue and position are remembered, across restarts too.
 
 ## Goals
@@ -51,9 +52,11 @@ The full list is in [AGENTS.md](AGENTS.md#commands); each target's raw command i
 
 CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs `make check` on every pull request to `main` and on every release; pull requests merge only when it passes.
 
-### Getting music in (before sync)
+### Getting music in
 
-Until WebDAV sync lands, Salem reads music from its Documents folder, which is shared with your Mac and the Files app:
+From a server: set one up with [docs/webdav-server.md](docs/webdav-server.md), then add it in Sources and choose the folders to sync.
+
+By hand: Salem also reads music from its Documents folder, which is shared with your Mac and the Files app:
 
 - **Simulator:** `make run` once, then `make sim-music MUSIC="/path/to/Some Album"` copies that folder in. Run it again for more folders.
 - **Device:** in Finder, select the iPhone, open the *Files* tab and drag folders onto *Salem*. Or, on the iPhone, move them into *Files > On My iPhone > Salem*. From the command line: `make device` once, then `make device-music MUSIC="/path/to/Some Album"`.

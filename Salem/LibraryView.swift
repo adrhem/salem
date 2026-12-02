@@ -10,7 +10,7 @@ struct LibraryView: View {
             LibraryHome()
                 .navigationDestination(for: PlaylistSource.self) { source in
                     switch source {
-                    case .folder(let path): FolderView(path: path)
+                    case .folder(let sourceID, let path): FolderView(folder: Folder(sourceID: sourceID, path: path))
                     case .album(let id): AlbumView(id: id)
                     case .custom: EmptyView()  // Phase 5
                     }
@@ -137,9 +137,9 @@ struct LibraryHome: View {
                 // stays at the top while scrolling. A bar outside the scroll view changed the safe area whenever the
                 // large title collapsed, which moved the content, which expanded the title: on a slow pull it shook.
                 switch shelf {
-                case .playlists: RecentlyPlayedShelf(layout: playlistsLayout) { header }
-                case .albums: AlbumShelf(layout: albumsLayout, order: albumOrder) { header }
-                case .folders: FolderShelf(layout: foldersLayout, order: folderOrder) { header }
+                case .playlists: RecentlyPlayedShelf(layout: playlistsLayout) { header(controls: $0) }
+                case .albums: AlbumShelf(layout: albumsLayout, order: albumOrder) { header(controls: $0) }
+                case .folders: FolderShelf(layout: foldersLayout, order: folderOrder) { header(controls: $0) }
                 }
             }
         }
@@ -149,21 +149,24 @@ struct LibraryHome: View {
         )
     }
 
-    /// The shelf picker, and under it the shelf's sort order (Playlists have one: latest played first) and layout.
-    private var header: some View {
+    /// The shelf picker, and under it the shelf's sort order (Playlists have one: latest played first) and layout,
+    /// unless the shelf is empty: nothing to sort or lay out.
+    private func header(controls: Bool) -> some View {
         VStack(spacing: 10) {
             Picker("Show", selection: $shelf) {
                 ForEach(Shelf.allCases, id: \.self) { Text($0.rawValue) }
             }
             .pickerStyle(.segmented)
-            HStack {
-                switch shelf {
-                case .playlists: EmptyView()
-                case .albums: SortMenu(order: $albumOrder)
-                case .folders: SortMenu(order: $folderOrder)
+            if controls {
+                HStack {
+                    switch shelf {
+                    case .playlists: EmptyView()
+                    case .albums: SortMenu(order: $albumOrder)
+                    case .folders: SortMenu(order: $folderOrder)
+                    }
+                    Spacer()
+                    LayoutPicker(layout: layout)
                 }
-                Spacer()
-                LayoutPicker(layout: layout)
             }
         }
     }
@@ -304,6 +307,21 @@ struct PlaylistTile: View {
             .contextMenu {
                 Button("Play", systemImage: "play.fill") { Task { await app.play(summary.source) } }
                 Button("Shuffle", systemImage: "shuffle") { Task { await app.shuffle(summary.source) } }
+                if case .folder(let sourceID, let path) = summary.source {
+                    let folder = Folder(sourceID: sourceID, path: path)
+                    let hidden = app.isHiddenFromAlbums(folder)
+                    Divider()
+                    Toggle(
+                        "Hide From Albums", systemImage: "square.stack",
+                        isOn: Binding {
+                            hidden
+                        } set: { on in
+                            Task { await app.setHiddenFromAlbums(folder, on) }
+                        }
+                    )
+                    // Hidden with the folder it's in: shown again from there.
+                    .disabled(hidden && !app.hiddenFromAlbums.contains(folder))
+                }
             }
             // VoiceOver focuses the link, not the play button inside it.
             .accessibilityAction(named: "Play") { Task { await app.play(summary.source) } }
@@ -389,7 +407,8 @@ struct PlayingIndicator: View {
 /// The playlists played, the latest first.
 struct RecentlyPlayedShelf<Header: View>: View {
     let layout: Layout
-    @ViewBuilder let header: () -> Header
+    /// Given whether there's anything to show (true until loaded).
+    @ViewBuilder let header: (Bool) -> Header
     @Environment(AppDelegate.self) private var app
     @State private var playlists: [PlaylistSummary]?
 
@@ -397,7 +416,7 @@ struct RecentlyPlayedShelf<Header: View>: View {
         CoverCollection(layout: layout, data: playlists ?? []) {
             PlaylistTile(summary: $0, layout: layout)
         } header: {
-            header()
+            header(playlists?.isEmpty != true)
         } footer: {
             if playlists?.isEmpty == true {
                 ContentUnavailableView(
@@ -423,18 +442,26 @@ struct AlbumShelf<Header: View>: View {
     var order = AlbumOrder.artist
     /// Only this artist's albums, by title (`order` doesn't apply).
     var artist: Artist?
-    @ViewBuilder let header: () -> Header
+    /// Given whether there's anything to show (true until loaded).
+    @ViewBuilder let header: (Bool) -> Header
     @Environment(AppDelegate.self) private var app
-    @State private var albums: [Album] = []
+    /// Nil until loaded.
+    @State private var albums: [Album]?
     @State private var index: [IndexSection: AlbumID]?
 
     var body: some View {
-        CoverCollection(layout: layout, data: albums, index: index, descending: order.isDescending) {
+        CoverCollection(layout: layout, data: albums ?? [], index: index, descending: order.isDescending) {
             PlaylistTile(summary: PlaylistSummary($0), layout: layout)
         } header: {
-            header()
+            header(albums?.isEmpty != true)
         } footer: {
-            EmptyView()
+            if albums?.isEmpty == true {
+                ContentUnavailableView(
+                    "No albums yet", systemImage: "square.stack",
+                    description: Text("Add a server or copy album folders into Salem (see Sources).")
+                )
+                .padding(.top, 60)
+            }
         }
         .refreshable { await app.refresh() }
         // By plays, again at each track change: a play is counted by then.
@@ -457,7 +484,7 @@ struct ArtistView: View {
     @AppStorage("layout.albums") private var layout = Layout.grid
 
     var body: some View {
-        AlbumShelf(layout: layout, artist: artist) {
+        AlbumShelf(layout: layout, artist: artist) { _ in
             HStack {
                 Spacer()
                 LayoutPicker(layout: $layout)
@@ -467,33 +494,37 @@ struct ArtistView: View {
     }
 }
 
-/// The folders at the top of Documents, then the files loose there.
+/// The folders at the top of the one source with music, then the files loose there; with several sources, one folder
+/// per source, named after it.
 struct FolderShelf<Header: View>: View {
     let layout: Layout
     let order: FolderOrder
-    @ViewBuilder let header: () -> Header
+    /// Given whether there's anything to show (true until loaded).
+    @ViewBuilder let header: (Bool) -> Header
     @Environment(AppDelegate.self) private var app
-    @State private var contents: FolderContents?
+    /// The folders shown, sorted by name; nil until loaded.
+    @State private var folders: [NamedFolder]?
+    /// The one source's top, whose loose files show below its folders; nil with several sources.
+    @State private var top: Folder?
+    @State private var looseTracks: [FolderContents.Entry] = []
     /// Plays by folder name, loaded only for `.plays`.
     @State private var plays: [String: Int] = [:]
-    @State private var index: [IndexSection: String]?
+    @State private var index: [IndexSection: Folder]?
 
     var body: some View {
-        CoverCollection(
-            layout: layout, data: sorted.map(FolderName.init), index: index, descending: order == .nameDescending
-        ) { folder in
-            FolderTile(path: folder.id, layout: layout)
+        CoverCollection(layout: layout, data: sorted, index: index, descending: order == .nameDescending) { folder in
+            FolderTile(folder: folder.id, layout: layout)
         } header: {
-            header()
+            header(folders?.isEmpty != true || !looseTracks.isEmpty)
         } footer: {
-            if let contents, !contents.tracks.isEmpty {
-                LazyVStack(alignment: .leading, spacing: 14) { TrackList(folder: "", entries: contents.tracks) }
+            if let top, !looseTracks.isEmpty {
+                LazyVStack(alignment: .leading, spacing: 14) { TrackList(folder: top, entries: looseTracks) }
                     .padding()
                     .card()
-            } else if let contents, contents.folders.isEmpty {
+            } else if folders?.isEmpty == true {
                 ContentUnavailableView(
                     "No music yet", systemImage: "music.note",
-                    description: Text("Copy album folders into Salem (see Sources), then pull to refresh.")
+                    description: Text("Add a server or copy album folders into Salem (see Sources).")
                 )
                 .padding(.top, 60)
             }
@@ -502,34 +533,49 @@ struct FolderShelf<Header: View>: View {
         // By plays, again at each track change: a play is counted by then.
         .task(id: "\(app.libraryRevision) \(order) \(order == .plays ? app.player?.queue?.current ?? "" : "")") {
             guard let database = app.scanner?.database else { return }
-            let loaded = (try? await database.contents(of: "")) ?? FolderContents()
-            let counted = order == .plays ? (try? await database.plays(byFolderIn: "")) ?? [:] : [:]
+            let sources = (try? await database.sourcesWithFiles()) ?? []
+            var (top, loose, named, counted): (Folder?, [FolderContents.Entry], [NamedFolder], [String: Int])
+            if sources.count == 1, let id = sources[0].id {
+                let folder = Folder(sourceID: id, path: "")
+                let contents = (try? await database.contents(of: folder)) ?? FolderContents()
+                top = folder
+                loose = contents.tracks
+                named = contents.folders.map { NamedFolder(id: folder.appending($0), name: $0) }
+                counted = order == .plays ? (try? await database.plays(byFolderIn: folder)) ?? [:] : [:]
+            } else {
+                // ponytail: several sources sort by name even for Most Played; inside each one, plays count.
+                (top, loose, counted) = (nil, [], [:])
+                named = sources.compactMap { source in
+                    source.id.map { NamedFolder(id: Folder(sourceID: $0, path: ""), name: source.name) }
+                }
+            }
             guard !Task.isCancelled else { return }
-            (contents, plays) = (loaded, counted)
+            (self.top, looseTracks, folders, plays) = (top, loose, named, counted)
             index =
-                order == .plays || loaded.folders.count < LetterIndex.minimumItems
-                ? nil : IndexSection.firsts(of: sorted.map(FolderName.init), name: \.id)
+                order == .plays || named.count < LetterIndex.minimumItems
+                ? nil : IndexSection.firsts(of: sorted, name: \.name)
         }
     }
 
-    /// The top folders in `order`. They come sorted by name.
-    private var sorted: [String] {
-        let names = contents?.folders ?? []
+    /// The folders in `order`. They come sorted by name.
+    private var sorted: [NamedFolder] {
+        let folders = folders ?? []
         switch order {
-        case .name: return names
-        case .nameDescending: return names.reversed()
-        case .plays: return names.sorted(byPlays: plays)
+        case .name: return folders
+        case .nameDescending: return folders.reversed()
+        case .plays: return folders.sorted(byPlays: plays, name: \.name)
         }
     }
 
-    struct FolderName: Identifiable {
-        let id: String
+    struct NamedFolder: Identifiable {
+        let id: Folder
+        let name: String
     }
 }
 
 /// A folder's tile, its cover looked up only once it's near the screen.
 struct FolderTile: View {
-    let path: String
+    let folder: Folder
     let layout: Layout
     var inList = false
     @Environment(AppDelegate.self) private var app
@@ -538,11 +584,11 @@ struct FolderTile: View {
     var body: some View {
         PlaylistTile(
             summary: summary
-                ?? PlaylistSummary(source: .folder(path: path), title: URL(filePath: path).lastPathComponent),
+                ?? PlaylistSummary(source: .folder(folder), title: folder.name),
             layout: layout, placeholder: "folder", inList: inList
         )
         .task(id: app.libraryRevision) {
-            let found = try? await app.scanner?.database.summary(of: .folder(path: path))
+            let found = try? await app.scanner?.database.summary(of: .folder(folder))
             guard !Task.isCancelled else { return }
             summary = found
         }
@@ -551,7 +597,7 @@ struct FolderTile: View {
 
 /// Tracks loose in a folder: a tap plays the folder from that track.
 struct TrackList: View {
-    let folder: String
+    let folder: Folder
     let entries: [FolderContents.Entry]
     @Environment(AppDelegate.self) private var app
 
@@ -559,7 +605,7 @@ struct TrackList: View {
         Section {
             ForEach(entries) { entry in
                 Button {
-                    Task { await app.play(.folder(path: folder), startingAt: entry.track.blobID) }
+                    Task { await app.play(.folder(folder), startingAt: entry.track.blobID) }
                 } label: {
                     TrackRow(
                         title: entry.title, artist: entry.track.artist, duration: entry.track.duration,
@@ -580,7 +626,7 @@ struct SearchResultsList: View {
     @State private var results: SearchResults?
     /// Loaded once per library change, then filtered per keystroke: neither is in the FTS index.
     @State private var playlists: [PlaylistSummary] = []
-    @State private var folders: [String] = []
+    @State private var folders: [Folder] = []
 
     private enum Kind { case artists, albums, playlists, folders, songs }
 
@@ -588,7 +634,7 @@ struct SearchResultsList: View {
         let matchingPlaylists = playlists.filter { "\($0.title) \($0.subtitle ?? "")".matchesSearch(query) }
         // Lazily: stops at the 50th match instead of folding every folder name on each keystroke.
         let matchingFolders = Array(
-            folders.lazy.filter { URL(filePath: $0).lastPathComponent.matchesSearch(query) }.prefix(50))
+            folders.lazy.filter { $0.name.matchesSearch(query) }.prefix(50))
         let found =
             (results.map { !$0.artists.isEmpty || !$0.albums.isEmpty || !$0.tracks.isEmpty } ?? false)
             || !matchingPlaylists.isEmpty || !matchingFolders.isEmpty
@@ -614,7 +660,7 @@ struct SearchResultsList: View {
                 case .folders:
                     if !matchingFolders.isEmpty {
                         Section("Folders") {
-                            ForEach(matchingFolders, id: \.self) { FolderTile(path: $0, layout: .list, inList: true) }
+                            ForEach(matchingFolders, id: \.self) { FolderTile(folder: $0, layout: .list, inList: true) }
                         }
                     }
                 case .songs:

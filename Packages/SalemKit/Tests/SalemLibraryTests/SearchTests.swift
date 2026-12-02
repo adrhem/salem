@@ -79,7 +79,7 @@ struct SearchTests {
                 try SyncEntry(sourceID: source.id!, path: path, size: 1, modified: .now, blobID: blob).insert(db)
             }
         }
-        #expect(try await library.allFolders() == ["A", "A/B", "A/C"])
+        #expect(try await library.allFolders().map(\.path) == ["A", "A/B", "A/C"])
     }
 
     @Test func whatTheUserTypesIsNeverSyntax() async throws {

@@ -22,11 +22,11 @@ extension LibraryDatabase {
             ?? 0
     }
 
-    /// The plays of the tracks under each folder directly inside `folder` ("" for the top), by folder name, each track
-    /// once per folder even when it's stored in two of its subfolders (D8). Folders never played aren't in it.
-    public func plays(byFolderIn folder: String) async throws -> [String: Int] {
-        let (low, high) = Self.pathRange(under: folder)
-        let prefix = folder.isEmpty ? "" : folder + "/"
+    /// The plays of the tracks under each folder directly inside `folder`, by folder name, each track once per folder
+    /// even when it's stored in two of its subfolders (D8). Folders never played aren't in it.
+    public func plays(byFolderIn folder: Folder) async throws -> [String: Int] {
+        let (low, high) = Self.pathRange(under: folder.path)
+        let prefix = folder.path.isEmpty ? "" : folder.path + "/"
         return try await writer.read { db in
             var plays: [String: Int] = [:]
             var counted = Set<[String]>()  // [folder, blob]
@@ -35,8 +35,8 @@ extension LibraryDatabase {
                 sql: """
                     SELECT syncEntry.path, trackPlay.count, syncEntry.blobID
                     FROM syncEntry JOIN trackPlay ON trackPlay.blobID = syncEntry.blobID
-                    WHERE \(Self.inDocuments) AND path >= ? AND path < ?
-                    """, arguments: [low, high])
+                    WHERE sourceID = ? AND path >= ? AND path < ?
+                    """, arguments: [folder.sourceID, low, high])
             while let row = try rows.next() {
                 let path: String = row[0]
                 let rest = path.dropFirst(prefix.count)
@@ -49,11 +49,18 @@ extension LibraryDatabase {
     }
 }
 
+extension Array {
+    /// These items (sorted by name) with the most played first, `plays` giving each name's; ties keep their order.
+    public func sorted(byPlays plays: [String: Int], name: (Element) -> String) -> [Element] {
+        // The offset breaks ties: `sorted` isn't guaranteed stable.
+        enumerated().sorted { (plays[name($0.element)] ?? 0, -$0.offset) > (plays[name($1.element)] ?? 0, -$1.offset) }
+            .map(\.element)
+    }
+}
+
 extension [String] {
     /// These names (sorted by name) with the most played first, `plays` giving each name's; ties stay by name.
     public func sorted(byPlays plays: [String: Int]) -> [String] {
-        // The offset breaks ties: `sorted` isn't guaranteed stable.
-        enumerated().sorted { (plays[$0.element] ?? 0, -$0.offset) > (plays[$1.element] ?? 0, -$1.offset) }
-            .map(\.element)
+        sorted(byPlays: plays) { $0 }
     }
 }

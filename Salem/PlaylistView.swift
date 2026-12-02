@@ -4,41 +4,41 @@ import SwiftUI
 
 /// A folder as a playlist (plan D10): its subfolders, then its own tracks. Tapping a track plays the folder from it.
 struct FolderView: View {
-    let path: String
+    let folder: Folder
     @Environment(AppDelegate.self) private var app
     @State private var contents = FolderContents()
     @State private var summary: PlaylistSummary?
     @State private var rules = PlaybackRules.appDefaults
 
     var body: some View {
-        let title = summary?.title ?? URL(filePath: path).lastPathComponent  // "All Music" for the top
+        let title = summary?.title ?? folder.name  // the source's name for its top
         let count = contents.trackIDs(includeSubfolders: rules.includeSubfolders).count
         List {
             Section {
                 PlaylistHeader(
-                    source: .folder(path: path), title: title, subtitle: summary?.subtitle,
+                    source: .folder(folder), title: title, subtitle: summary?.subtitle,
                     details: count == 1 ? "1 track" : "\(count) tracks", artworkID: summary?.artworkID,
                     placeholder: "folder", canPlay: count > 0)
             }
             Section {
                 ForEach(contents.folders, id: \.self) { name in
-                    FolderTile(path: path.isEmpty ? name : "\(path)/\(name)", layout: .list, inList: true)
+                    FolderTile(folder: folder.appending(name), layout: .list, inList: true)
                 }
             }
-            TrackList(folder: path, entries: contents.tracks)
+            TrackList(folder: folder, entries: contents.tracks)
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarVisibility(.hidden, for: .tabBar)  // a playlist gets the whole screen; the mini player stays
-        .toolbar { RulesButton(source: .folder(path: path), title: title) }
+        .toolbar { RulesButton(source: .folder(folder), title: title) }
         .refreshable { await app.refresh() }
         .task(id: [app.libraryRevision, app.rulesRevision]) {
             guard let database = app.scanner?.database else { return }
-            let loaded = (try? await database.contents(of: path)) ?? FolderContents()
-            let found = try? await database.summary(of: .folder(path: path))
+            let loaded = (try? await database.contents(of: folder)) ?? FolderContents()
+            let found = try? await database.summary(of: .folder(folder))
             guard !Task.isCancelled else { return }  // a newer load replaces this one: keep what's shown
             (contents, summary) = (loaded, found)
-            rules = (try? database.savedPlaylist(for: .folder(path: path)))?.rules ?? .appDefaults
+            rules = (try? database.savedPlaylist(for: .folder(folder)))?.rules ?? .appDefaults
         }
     }
 }

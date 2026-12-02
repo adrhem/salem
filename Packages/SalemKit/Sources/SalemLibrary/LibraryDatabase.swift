@@ -31,9 +31,10 @@ public struct LibraryDatabase: Sendable {
 
     static var migrator: DatabaseMigrator {
         var migrator = DatabaseMigrator()
+        // A schema change is a new migration at the end: one already applied is never edited, so a library (and
+        // what it downloaded) survives an update. In debug builds, an edited one wipes the database instead of
+        // failing, which is the only way back from a mistake there.
         #if DEBUG
-            // ponytail: until the first release, "v1" is edited in place and a changed schema wipes the database
-            // (it is rebuilt by scanning). From the first release on, delete this line and only append migrations.
             migrator.eraseDatabaseOnSchemaChange = true
         #endif
         migrator.registerMigration("v1") { db in
@@ -41,6 +42,11 @@ public struct LibraryDatabase: Sendable {
                 t.autoIncrementedPrimaryKey("id")
                 t.column("kind", .text).notNull()
                 t.column("name", .text).notNull()
+                // A server's address and user (its password is in the Keychain), and the folders chosen on it.
+                t.column("url", .text)
+                t.column("user", .text)
+                t.column("folders", .jsonText).notNull().defaults(to: "[]")
+                t.column("syncedAt", .double)
             }
             try db.create(table: "blob") { t in
                 t.primaryKey("id", .text)
@@ -111,7 +117,116 @@ public struct LibraryDatabase: Sendable {
                 t.column("lastPlayedAt", .double).notNull()
             }
         }
+        // Plan D19: folders whose tracks don't form albums (playlists kept as folders), and their subfolders.
+        migrator.registerMigration("v2") { db in
+            try db.create(table: "hiddenFromAlbums") { t in
+                t.column("sourceID", .integer).notNull().references("source", onDelete: .cascade)
+                t.column("path", .text).notNull()
+                t.primaryKey(["sourceID", "path"])
+            }
+        }
+        // A failed import is matched by the server's ETag too, as the sync planner matches versions.
+        migrator.registerMigration("v3") { db in
+            try db.alter(table: "importAttempt") { t in t.add(column: "etag", .text) }
+        }
         return migrator
+    }
+}
+
+extension LibraryDatabase {
+    /// Adds `source` and returns its ID.
+    public func add(_ source: Source) async throws -> Int64 {
+        try await writer.write { db in
+            var source = source
+            try source.insert(db)
+            return source.id!
+        }
+    }
+
+    /// Saves a changed source: its name, address, user or folders.
+    public func update(_ source: Source) async throws {
+        try await writer.write { try source.update($0) }
+    }
+
+    /// Deletes a source with what came from it. Its blobs no other source points to go in the next sweep
+    /// (`LibraryScanner.sweep`).
+    ///
+    /// ponytail: its saved playlists (folder rules, queues) stay in `playlist`, unreachable: source IDs are never
+    /// reused. Delete them here if the table ever grows enough to matter.
+    public func remove(_ id: SourceID) async throws {
+        _ = try await writer.write { try Source.deleteOne($0, id: id) }
+    }
+
+    /// How many files a source has in the library, and the bytes they take (a file shared with another source counts
+    /// in both).
+    public func summary(of id: SourceID) async throws -> (files: Int, bytes: Int64) {
+        try await writer.read { db in
+            let row = try Row.fetchOne(
+                db,
+                sql: """
+                    SELECT COUNT(*) AS files, COALESCE(SUM(blob.size), 0) AS bytes
+                    FROM syncEntry JOIN blob ON blob.id = syncEntry.blobID WHERE syncEntry.sourceID = ?
+                    """,
+                arguments: [id])
+            return (row?["files"] ?? 0, row?["bytes"] ?? 0)
+        }
+    }
+
+    /// Every source: Documents first, then the servers by name.
+    public func sources() async throws -> [Source] {
+        try await writer.read { try Source.order(sql: "kind = 'documents' DESC, name").fetchAll($0) }
+    }
+
+    public func source(_ id: SourceID) async throws -> Source? {
+        try await writer.read { try Source.fetchOne($0, id: id) }
+    }
+
+    /// The Documents source's row, created on first use.
+    public func documentsSource() async throws -> Source {
+        try await writer.write { db in
+            if let source = try Source.filter(Column("kind") == Source.Kind.documents.rawValue).fetchOne(db) {
+                return source
+            }
+            var source = Source(kind: .documents, name: "On This iPhone")
+            try source.insert(db)
+            return source
+        }
+    }
+
+    /// Notes that `id` finished a complete sync at `date`.
+    public func markSynced(_ id: SourceID, at date: Date) async throws {
+        try await writer.write { db in
+            try db.execute(
+                sql: "UPDATE source SET syncedAt = ? WHERE id = ?",
+                arguments: [date.timeIntervalSinceReferenceDate, id])
+        }
+    }
+
+    /// The sources that have files in the library, by name.
+    public func sourcesWithFiles() async throws -> [Source] {
+        try await writer.read { db in
+            try Source.fetchAll(
+                db,
+                sql:
+                    "SELECT * FROM source WHERE EXISTS (SELECT 1 FROM syncEntry WHERE sourceID = source.id) ORDER BY name"
+            )
+        }
+    }
+
+    /// What's stored from a source: one entry per path.
+    public func syncEntries(of sourceID: Int64) async throws -> [SyncEntry] {
+        try await writer.read { try SyncEntry.filter(Column("sourceID") == sourceID).fetchAll($0) }
+    }
+
+    /// Drops `paths` of a source from the library, with their failed imports. A blob no other path points to goes
+    /// in the next sweep (`LibraryScanner.sweep`, plan D8.5).
+    public func removeEntries(_ paths: [String], of sourceID: Int64) async throws {
+        guard !paths.isEmpty else { return }
+        try await writer.write { db in
+            _ = try SyncEntry.filter(Column("sourceID") == sourceID && paths.contains(Column("path"))).deleteAll(db)
+            _ = try LibraryScanner.ImportAttempt
+                .filter(Column("sourceID") == sourceID && paths.contains(Column("path"))).deleteAll(db)
+        }
     }
 }
 
@@ -122,18 +237,40 @@ public struct Source: Codable, Identifiable, Equatable, Sendable, FetchableRecor
     }
 
     /// Nil until inserted; SQLite assigns it.
-    public var id: Int64?
+    public var id: SourceID?
     public var kind: Kind
+    /// What the library calls it: a server's name, "On This iPhone" for Documents.
     public var name: String
+    /// A server's address: the folder its paths are relative to. Nil for Documents.
+    public var url: URL?
+    /// The user a server is signed in as; the password is in the Keychain (plan D8.11).
+    public var user: String?
+    /// The folders chosen on a server, synced with everything under them (plan D8.1).
+    public var folders: [String]
+    /// When its last complete sync (or scan) ended; nil before the first.
+    public var syncedAt: Date?
 
-    public init(id: Int64? = nil, kind: Kind, name: String) {
+    public init(
+        id: SourceID? = nil, kind: Kind, name: String, url: URL? = nil, user: String? = nil, folders: [String] = []
+    ) {
         self.id = id
         self.kind = kind
         self.name = name
+        self.url = url
+        self.user = user
+        self.folders = folders
     }
 
     public mutating func didInsert(_ inserted: InsertionSuccess) {
         id = inserted.rowID
+    }
+
+    public static func databaseDateEncodingStrategy(for column: String) -> DatabaseDateEncodingStrategy {
+        .timeIntervalSinceReferenceDate
+    }
+
+    public static func databaseDateDecodingStrategy(for column: String) -> DatabaseDateDecodingStrategy {
+        .timeIntervalSinceReferenceDate
     }
 }
 

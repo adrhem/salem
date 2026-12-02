@@ -21,7 +21,7 @@ struct SystemControlsTests {
         let center = MPNowPlayingInfoCenter.default()
         #expect(center.nowPlayingInfo == nil)
 
-        controller.play(["a", "b"], in: .folder(path: "Album"))
+        controller.play(["a", "b"], in: .folder(sourceID: 1, path: "Album"))
         #expect(center.nowPlayingInfo?[MPNowPlayingInfoPropertyPlaybackRate] as? Double == 1)
         controller.seek(to: 12)
         #expect(center.nowPlayingInfo?[MPNowPlayingInfoPropertyElapsedPlaybackTime] as? Double == 12)

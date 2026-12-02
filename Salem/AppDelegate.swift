@@ -1,8 +1,11 @@
+import Network
 import OSLog
 import Observation
 import SalemCore
 import SalemLibrary
 import SalemPlayback
+import SalemSourceWebDAV
+import SalemSync
 import UIKit
 
 /// Process-level composition root (plan D5).
@@ -12,19 +15,21 @@ import UIKit
 /// Views reach it through the environment (`SalemApp`).
 @Observable
 final class AppDelegate: NSObject, UIApplicationDelegate {
-    /// Goes up after every scan, so views reload what they show from the library.
+    /// Goes up after every scan or sync that changed the library, so views reload what they show from it.
     private(set) var libraryRevision = 0
     /// Goes up after a playlist's rules change, so its screen updates Play / Resume.
     private(set) var rulesRevision = 0
+    /// The folders hidden from albums (plan D19), loaded at launch.
+    private(set) var hiddenFromAlbums: Set<Folder> = []
     /// Nil only if the library couldn't be opened at launch (logged).
     @ObservationIgnored private(set) var scanner: LibraryScanner?
     /// Nil like `scanner`. Restored at launch, paused where it was left (plan D10). Observable itself.
     @ObservationIgnored private(set) var player: PlaybackController?
     @ObservationIgnored private var systemControls: SystemControls?
-    @ObservationIgnored private var scan: Task<Void, Never>?
-    /// Keeps the app running while a scan finishes after it goes to the background. Suspended mid-import, the files
-    /// in flight would look like they stopped the app, and the one retried alone could be skipped for good.
-    @ObservationIgnored private var scanInBackground = UIBackgroundTaskIdentifier.invalid
+    /// Nil like `scanner`, and in the synthetic library: scans Documents and syncs the servers, one job at a time.
+    @ObservationIgnored private(set) var sync: SyncCenter?
+    @ObservationIgnored private var downloads: DownloadSession?
+    @ObservationIgnored private let network = NWPathMonitor()
     @ObservationIgnored private let log = Logger(
         subsystem: Bundle.main.bundleIdentifier ?? "Salem", category: "library")
     /// `make run-synthetic` (debug builds only): a made-up 20,000-track library, rows without audio, for performance
@@ -62,67 +67,175 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
                     do { try artwork.fillSynthetic(for: database) } catch { log.error("Synthetic covers: \(error)") }
                 }
             }
-            scanner = LibraryScanner(database: database, blobs: blobs, artwork: artwork)
+            let scanner = LibraryScanner(database: database, blobs: blobs, artwork: artwork)
+            self.scanner = scanner
+            // Made-up tracks have no file: playing them would fail and skip through the whole queue, saving it and
+            // counting a play at every skip. With no URL, Play does nothing.
+            let synthetic = isSynthetic
             let player = PlaybackController(
                 engine: AVQueuePlayerEngine(), database: database,
-                trackURL: { try? database.blob($0).map(blobs.url(for:)) })
+                trackURL: { synthetic ? nil : try? database.blob($0).map(blobs.url(for:)) })
             player.defaultRules = { .appDefaults }
             systemControls = SystemControls(controller: player, database: database, artwork: artwork)
             player.restore()
             self.player = player
+            Task { hiddenFromAlbums = (try? await database.foldersHiddenFromAlbums()) ?? [] }
+            if !isSynthetic { startSync(scanner, in: library) }
         } catch {
             log.fault("Couldn't open the library: \(error)")
         }
         return true
     }
 
-    /// Brings the library in line with Documents (files copied in with Finder or the Files app).
-    /// A scan already running is left to finish: it will pick up what changed only on the next call.
-    /// Files that failed before are skipped until they change, unless `retryingFailures`.
-    func scanDocuments(retryingFailures: Bool = false) {
-        guard let scanner, scan == nil, !isSynthetic else { return }
-        // Utility: it runs on every return to the foreground, and the music playing matters more.
-        scanInBackground = UIApplication.shared.beginBackgroundTask(withName: "Library scan") { [weak self] in
-            self?.endScanInBackground()  // out of time: the files in flight are retried on the next scan
-        }
-        scan = Task(priority: .utility) {
-            defer {
-                scan = nil
-                endScanInBackground()
-            }
-            do {
-                let report = try await scanner.scan(.documentsDirectory, retryingFailures: retryingFailures)
-                // Views reload, and the queue playing follows its folder or album, only when something changed.
-                if report.added + report.removed > 0 {
-                    libraryRevision += 1
-                    if let playlist = player?.playlist {
-                        await reconcilePlayer(with: playlist.source, playlist.rules)
-                    }
-                }
-                log.info(
-                    "Scan: \(report.added) added, \(report.unchanged) unchanged, \(report.removed) removed, \(report.failures.count) failed, listing complete: \(report.listingComplete)"
-                )
-                for failure in report.failures {
-                    log.error("Couldn't import \(failure.path): \(failure.reason)")
-                }
-            } catch {
-                log.error("Scan failed: \(error)")
-            }
-        }
+    /// On launch and every return to the foreground: Documents (files may have been copied in meanwhile), and the
+    /// servers not synced for 6 hours.
+    func syncLibrary() {
+        guard let sync else { return }
+        Task { await sync.syncAll(olderThan: 6 * 3600) }
     }
 
-    /// Scans now (or joins the scan running) and returns when it's done: pull to refresh.
+    /// Pull to refresh: Documents again, retrying files that failed before, then every server. Returns once Documents
+    /// is done: a server's sync can take long, and its progress shows in Sources.
     func refresh() async {
-        await scan?.value  // a scan already running doesn't retry failures: let it finish, then scan again
-        scanDocuments(retryingFailures: true)  // asked for: a file that failed gets another chance
-        await scan?.value
+        guard let sync, let sources = try? await sync.library.database.sources() else { return }
+        for source in sources where source.kind != .documents {
+            Task { await sync.sync(source) }
+        }
+        if let documents = sources.first(where: { $0.kind == .documents }) {
+            await sync.sync(documents, retryingFailures: true)
+        }
     }
 
-    private func endScanInBackground() {
-        guard scanInBackground != .invalid else { return }
-        UIApplication.shared.endBackgroundTask(scanInBackground)
-        scanInBackground = .invalid
+    /// A server to browse while adding or editing it. Listings only, so on any network, Wi-Fi only or not.
+    func browser(url: URL, user: String, password: String) -> (any RemoteSource)? {
+        downloads.map { WebDAVSource(root: url, user: user, password: password, wifiOnly: false, downloads: $0) }
     }
+
+    /// A saved server to browse, signed in with its password from the Keychain.
+    func browser(for source: Source) throws -> (any RemoteSource)? {
+        guard let url = source.url, let user = source.user,
+            let password = try Keychain().password(for: url, user: user)
+        else { throw RemoteSourceError.unauthorized }
+        return browser(url: url, user: user, password: password)
+    }
+
+    /// Saves a new or changed server, with its password when given (the one stored is kept otherwise), and syncs it.
+    /// The database first: a password stored for a server that failed to save would stay in the Keychain for good.
+    /// One that fails to store leaves the server asking to sign in.
+    func save(_ source: Source, password: String?, replacing previous: Source? = nil) async throws {
+        guard let sync, let url = source.url, let user = source.user else { return }
+        var source = source
+        if source.id == nil {
+            source.id = try await sync.library.database.add(source)
+        } else {
+            try await sync.library.database.update(source)
+        }
+        if let password { try Keychain().setPassword(password, for: url, user: user) }
+        if let old = previous?.url, let oldUser = previous?.user, old != url || oldUser != user {
+            if password == nil, let stored = try Keychain().password(for: old, user: oldUser) {
+                try Keychain().setPassword(stored, for: url, user: user)
+            }
+            if await !isPasswordShared(url: old, user: oldUser) {
+                try Keychain().deletePassword(for: old, user: oldUser)
+            }
+        }
+        Task { await sync.sync(source, retryingFailures: true) }
+    }
+
+    /// Removes a server, its music and its password, unless another server shares it.
+    func remove(_ source: Source) async {
+        await sync?.remove(source)
+        guard let url = source.url, let user = source.user, await !isPasswordShared(url: url, user: user) else {
+            return
+        }
+        try? Keychain().deletePassword(for: url, user: user)
+    }
+
+    /// Whether a saved server uses this address and user, and so the one Keychain item for them (plan D8.11).
+    private func isPasswordShared(url: URL, user: String) async -> Bool {
+        let sources = (try? await scanner?.database.sources()) ?? []
+        return sources.contains { $0.url?.absoluteString == url.absoluteString && $0.user == user }
+    }
+
+    /// The system woke the app for its downloads, all finished (in staging): a sync stores them.
+    func application(
+        _ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
+        completionHandler: @escaping () -> Void
+    ) {
+        // UIKit's handler isn't marked Sendable; it's called on the main thread, as UIKit expects.
+        nonisolated(unsafe) let handler = completionHandler
+        downloads?.onEventsDelivered { handler() }
+        Task { await sync?.syncAll() }
+    }
+
+    /// The background download session, created now, at launch, so the system can hand over downloads that finished
+    /// while the app was gone; the sync center; and the network monitor that resumes a sync once there's a connection.
+    private func startSync(_ scanner: LibraryScanner, in library: URL) {
+        let configuration = URLSessionConfiguration.background(
+            withIdentifier: "\(Bundle.main.bundleIdentifier ?? "Salem").downloads")
+        configuration.sessionSendsLaunchEvents = true
+        configuration.isDiscretionary = false  // the user asked for it: don't wait for a charger
+        let downloads = DownloadSession(configuration: configuration, staging: library.appending(path: "staging"))
+        let paused = UserDefaults.standard.array(forKey: Self.pausedKey) as? [SourceID] ?? []
+        let sync = SyncCenter(library: scanner, documents: .documentsDirectory, paused: Set(paused)) { source in
+            guard let url = source.url, let user = source.user,
+                let password = try Keychain().password(for: url, user: user)
+            else { throw RemoteSourceError.unauthorized }
+            return WebDAVSource(
+                root: url, user: user, password: password, wifiOnly: Self.wifiOnly, downloads: downloads)
+        }
+        sync.wifiOnly = { Self.wifiOnly }
+        sync.onPausedChanged = { UserDefaults.standard.set(Array($0), forKey: Self.pausedKey) }
+        sync.keepAlive = { cancel in
+            let time = BackgroundTime("Library sync", onExpiry: cancel)
+            return { time.end() }
+        }
+        sync.onLibraryChanged = { [weak self] in await self?.libraryChanged() }
+        network.pathUpdateHandler = Self.pathHandler(for: sync)
+        network.start(queue: .global(qos: .utility))
+        (self.downloads, self.sync) = (downloads, sync)
+    }
+
+    /// Built outside the main actor: the monitor calls it on its own queue (a closure made in a main-actor method
+    /// would be isolated to it, and stop the app there).
+    private nonisolated static func pathHandler(for sync: SyncCenter) -> @Sendable (NWPath) -> Void {
+        { path in
+            let (available, expensive) = (path.status == .satisfied, path.isExpensive)
+            Task { @MainActor in sync.networkChanged(available: available, expensive: expensive) }
+        }
+    }
+
+    /// Whether `folder` is hidden from albums, on its own or with a folder it's in.
+    func isHiddenFromAlbums(_ folder: Folder) -> Bool {
+        FolderChoice(hiddenFromAlbums.filter { $0.sourceID == folder.sourceID }.map(\.path)).covers(folder.path)
+    }
+
+    /// Hides a folder from albums, or shows it again: albums reload, and an album playing follows.
+    func setHiddenFromAlbums(_ folder: Folder, _ hidden: Bool) async {
+        guard let database = scanner?.database else { return }
+        do {
+            try await database.setHiddenFromAlbums(folder, hidden)
+            hiddenFromAlbums = try await database.foldersHiddenFromAlbums()
+        } catch {
+            log.error("Hide from albums: \(error)")
+        }
+        await libraryChanged()
+    }
+
+    /// Views reload, and the queue playing follows its folder or album.
+    private func libraryChanged() async {
+        libraryRevision += 1
+        if let playlist = player?.playlist {
+            await reconcilePlayer(with: playlist.source, playlist.rules)
+        }
+    }
+
+    /// The servers paused in Sources, kept between launches (plan D15).
+    private static let pausedKey = "sync.paused"
+
+    /// "Wi-Fi only" in Settings (plan D8.7, D15), on unless turned off.
+    static let wifiOnlyKey = "sync.wifiOnly"
+    static var wifiOnly: Bool { UserDefaults.standard.object(forKey: wifiOnlyKey) as? Bool ?? true }
 
     /// Plays the playlist of `source` with what it holds now, per its rules (subfolders or not, plan D10): from
     /// `track`, or where its `onReturn` rule says.
@@ -150,7 +263,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         if let album = track.albumKey {
             await play(.album(id: album), startingAt: track.blobID)
         } else if let folder = try? await scanner?.database.folder(of: track.blobID) {
-            await play(.folder(path: folder), startingAt: track.blobID)
+            await play(.folder(folder), startingAt: track.blobID)
         }
     }
 
@@ -192,5 +305,25 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     func coverURL(_ artworkID: String?, thumbnail: Bool = false) -> URL? {
         guard let artworkID, let artwork = scanner?.artwork else { return nil }
         return thumbnail ? artwork.thumbnailURL(for: artworkID) : artwork.url(for: artworkID)
+    }
+}
+
+/// UIKit background time for one sync job: asked for as it starts, given back as it ends or when the time runs out
+/// (`onExpiry` first: it cancels the job).
+@MainActor
+private final class BackgroundTime {
+    private var id = UIBackgroundTaskIdentifier.invalid
+
+    init(_ name: String, onExpiry: @escaping () -> Void) {
+        id = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
+            onExpiry()
+            self?.end()
+        }
+    }
+
+    func end() {
+        guard id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
     }
 }

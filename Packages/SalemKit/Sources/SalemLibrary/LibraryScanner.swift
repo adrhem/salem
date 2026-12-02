@@ -1,5 +1,6 @@
 import Foundation
 import GRDB
+import SalemCore
 
 /// Keeps the library in step with a folder of audio files: the app's Documents, until sync exists (Phase 4).
 ///
@@ -7,6 +8,9 @@ import GRDB
 /// read; a file that disappeared leaves the library, but only after a complete listing (plan D8: a partial
 /// listing never deletes). Blobs and covers nothing refers to anymore are deleted afterwards.
 /// Don't run two scans at once: the caller owns a single scan task.
+///
+/// Its import pipeline (`importAlone`, `previousFailure`, `sweep`) is shared with the sync from a server (SalemSync).
+
 public struct LibraryScanner: Sendable {
     public let database: LibraryDatabase
     public let blobs: BlobStore
@@ -33,6 +37,11 @@ public struct LibraryScanner: Sendable {
     public struct Failure: Equatable, Sendable {
         public var path: String
         public var reason: String
+
+        public init(path: String, reason: String) {
+            self.path = path
+            self.reason = reason
+        }
     }
 
     /// Scans `root` as the `documents` source. `@concurrent`: hashing, remuxing and decoding never run on the
@@ -43,7 +52,7 @@ public struct LibraryScanner: Sendable {
     @concurrent
     public func scan(_ root: URL, retryingFailures: Bool = false) async throws -> Report {
         var report = Report()
-        let sourceID = try await documentsSourceID()
+        guard let sourceID = try await database.documentsSource().id else { return report }
         let (files, listingComplete) = listAudioFiles(in: root)
         report.listingComplete = listingComplete
         let known = try await database.writer.read { db in
@@ -57,7 +66,7 @@ public struct LibraryScanner: Sendable {
 
         var batch: [File] = []
         // Files that were being imported when the app stopped: with several imports at once, any of them may be the
-        // one that stopped it. Each goes again alone, after the rest, so a second stop names exactly one file.
+        // one that stopped it. Each goes again alone, after the rest, so a later stop names exactly one file.
         var suspects: [File] = []
         for file in files {
             if let entry = entries[file.path], entry.size == file.size, entry.modified == file.modified {
@@ -70,9 +79,13 @@ public struct LibraryScanner: Sendable {
                 continue
             }
             switch attempt.reason {
-            case nil: suspects.append(file)
-            case Self.importingAlone?:
-                report.failures.append(Failure(path: file.path, reason: Self.crashedReason))
+            case nil, Self.importingAlone?: suspects.append(file)
+            case Self.importingAgain?:
+                if retryingFailures {
+                    suspects.append(file)
+                } else {
+                    report.failures.append(Failure(path: file.path, reason: Self.crashedReason))
+                }
             case let reason? where !retryingFailures:
                 report.failures.append(Failure(path: file.path, reason: reason))
             default: batch.append(file)
@@ -90,7 +103,8 @@ public struct LibraryScanner: Sendable {
             }
         }
         for file in suspects {
-            if let failure = try await importFile(file, sourceID: sourceID, marker: Self.importingAlone) {
+            let marker = Self.marker(after: attempts[file.path]?.reason)
+            if let failure = try await importFile(file, sourceID: sourceID, marker: marker) {
                 report.failures.append(failure)
             } else {
                 report.added += 1
@@ -103,30 +117,81 @@ public struct LibraryScanner: Sendable {
             let gone = entries.keys.filter { !present.contains($0) }
             report.removed = gone.count
             let goneAttempts = attempts.keys.filter { !present.contains($0) }
-            try await database.writer.write { db in
-                _ = try SyncEntry.filter(Column("sourceID") == sourceID && gone.contains(Column("path"))).deleteAll(db)
-                _ = try ImportAttempt.filter(Column("sourceID") == sourceID && goneAttempts.contains(Column("path")))
-                    .deleteAll(db)
-            }
+            try await database.removeEntries(Array(Set(gone + goneAttempts)), of: sourceID)
         }
         try await sweep()
         return report
     }
 
-    static let crashedReason = "The app stopped while importing this file; it's skipped until the file changes."
+    static let crashedReason = "The app stopped twice while importing it."
 
     /// Imports at once. Each one hashes, remuxes and decodes on its own core; a phone has six, and the UI and the
     /// music playing need theirs.
     static let parallelImports = 3
 
-    /// The `reason` of a file imported alone (see `suspects`): left behind, it stopped the app on its own.
+    /// The `reason` of a file imported alone (see `suspects`). Left behind, the app stopped during its import: once,
+    /// which may not be the file's fault (iOS ends apps in the background, the user closes it), so it's tried again.
     static let importingAlone = "importing alone"
+    /// The same, a second time in a row: the file stops the app, and is skipped until it changes or a retry is asked.
+    static let importingAgain = "importing again"
+
+    /// The mark for importing a file alone after `previous`, its attempt's reason.
+    static func marker(after previous: String?) -> String {
+        previous == importingAlone || previous == importingAgain ? importingAgain : importingAlone
+    }
+
+    /// Imports `file` with nothing else importing (a sync: one file at a time). Nil when it was added; its failure
+    /// otherwise, remembered so `previousFailure` skips it until it changes. Throws only when the database does.
+    public func importAlone(_ file: File, sourceID: Int64) async throws -> Failure? {
+        let previous = try await attempt(of: file, sourceID: sourceID)
+        return try await importFile(file, sourceID: sourceID, marker: Self.marker(after: previous?.reason))
+    }
+
+    /// Why `file` isn't worth importing again, if it failed before with the same size and date: its reason, or that
+    /// it stopped the app twice. Nil to import it, and always with `retryingFailures` (the user asked).
+    public func previousFailure(of file: File, sourceID: Int64, retryingFailures: Bool) async throws -> Failure? {
+        guard let attempt = try await attempt(of: file, sourceID: sourceID), !retryingFailures else { return nil }
+        switch attempt.reason {
+        case nil, Self.importingAlone?: return nil  // stopped the app once: once more
+        case Self.importingAgain?: return Failure(path: file.path, reason: Self.crashedReason)
+        case let reason?: return Failure(path: file.path, reason: reason)
+        }
+    }
+
+    /// `file`'s attempt, if it's of this version: same size and date, and same ETag when both have one (as the sync
+    /// planner tells versions apart).
+    private func attempt(of file: File, sourceID: Int64) async throws -> ImportAttempt? {
+        let attempt = try await database.writer.read { db in
+            try ImportAttempt.filter(Column("sourceID") == sourceID && Column("path") == file.path).fetchOne(db)
+        }
+        guard let attempt, attempt.size == file.size, attempt.modified == file.modified,
+            attempt.etag == nil || file.etag == nil || attempt.etag == file.etag
+        else { return nil }
+        return attempt
+    }
+
+    /// The files of a source that failed to import, and why, by path: skipped until they change. Ask between jobs:
+    /// during one, a file being imported alone would read as one that stopped the app.
+    public func skippedFiles(of sourceID: Int64) async throws -> [Failure] {
+        try await database.writer.read { db in
+            try ImportAttempt.filter(Column("sourceID") == sourceID).order(Column("path")).fetchAll(db)
+                .compactMap { attempt in
+                    switch attempt.reason {
+                    // The app stopped during its import once, maybe with others: the next job tries it again alone.
+                    case nil, Self.importingAlone?: nil
+                    case Self.importingAgain?: Failure(path: attempt.path, reason: Self.crashedReason)
+                    case let reason?: Failure(path: attempt.path, reason: reason)
+                    }
+                }
+        }
+    }
 
     /// Imports `file`, marking it in `importAttempt` meanwhile (`marker` as the reason). Nil when it was added; its
     /// failure otherwise, remembered so it's skipped until it changes. Throws only when the database does.
     private func importFile(_ file: File, sourceID: Int64, marker: String? = nil) async throws -> Failure? {
         let attempt = ImportAttempt(
-            sourceID: sourceID, path: file.path, size: file.size, modified: file.modified, reason: marker)
+            sourceID: sourceID, path: file.path, size: file.size, modified: file.modified, reason: marker,
+            etag: file.etag)
         try await database.writer.write { try attempt.save($0) }
         do {
             try await add(file, sourceID: sourceID)
@@ -134,7 +199,7 @@ public struct LibraryScanner: Sendable {
             return nil
         } catch {
             var failed = attempt
-            failed.reason = String(describing: error)
+            failed.reason = error.localizedDescription
             try await database.writer.write { [failed] in try failed.save($0) }
             return Failure(path: file.path, reason: failed.reason ?? "")
         }
@@ -148,6 +213,8 @@ public struct LibraryScanner: Sendable {
         var modified: Date
         /// Why it failed; nil while it's being imported (`importingAlone` when alone), or if the app stopped then.
         var reason: String?
+        /// The server's ETag for this version; nil for Documents, and for attempts before the v3 migration.
+        var etag: String? = nil
 
         static func databaseDateEncodingStrategy(for column: String) -> DatabaseDateEncodingStrategy {
             .timeIntervalSinceReferenceDate
@@ -158,12 +225,21 @@ public struct LibraryScanner: Sendable {
         }
     }
 
-    /// One file found on disk, with its path relative to the scanned root.
-    struct File {
-        var url: URL
-        var path: String
-        var size: Int64
-        var modified: Date
+    /// One file to import: where it is now, and the path, size and date (and ETag) it has in its source.
+    public struct File: Sendable {
+        public var url: URL
+        public var path: String
+        public var size: Int64
+        public var modified: Date
+        public var etag: String?
+
+        public init(url: URL, path: String, size: Int64, modified: Date, etag: String? = nil) {
+            self.url = url
+            self.path = path
+            self.size = size
+            self.modified = modified
+            self.etag = etag
+        }
     }
 
     /// Every `.flac` and `.m4a` under `root`, sorted by path, and whether the whole tree could be listed.
@@ -182,7 +258,7 @@ public struct LibraryScanner: Sendable {
         // Resolve /var → /private/var and the like, so paths relative to the root are stable.
         let rootPath = root.resolvingSymlinksInPath().path + "/"
         var files: [File] = []
-        for case let url as URL in enumerator where ["flac", "m4a"].contains(url.pathExtension.lowercased()) {
+        for case let url as URL in enumerator where audioFileExtensions.contains(url.pathExtension.lowercased()) {
             // Unreadable attributes make the listing incomplete: the file is there, so it must not count as gone.
             guard let values = try? url.resourceValues(forKeys: Set(keys)) else {
                 complete = false
@@ -202,7 +278,7 @@ public struct LibraryScanner: Sendable {
     private func add(_ file: File, sourceID: Int64) async throws {
         let id = try BlobStore.sha256(of: file.url)
         let entry = SyncEntry(
-            sourceID: sourceID, path: file.path, size: file.size, modified: file.modified, blobID: id)
+            sourceID: sourceID, path: file.path, size: file.size, modified: file.modified, etag: file.etag, blobID: id)
         if try await database.writer.read({ try Blob.exists($0, id: id) }) {
             try await database.writer.write { try entry.save($0) }
             return
@@ -222,7 +298,7 @@ public struct LibraryScanner: Sendable {
 
     /// Deletes blobs no path points to, then the files on disk that no row refers to: those blobs' files, covers
     /// no track uses, and leftovers from a crash between a file move and its database commit (plan D8).
-    private func sweep() async throws {
+    public func sweep() async throws {
         let (blobFiles, artworkFiles) = try await database.writer.write { db in
             _ = try Blob.filter(sql: "id NOT IN (SELECT blobID FROM syncEntry)").deleteAll(db)
             let blobFiles = Set(try Blob.fetchAll(db).map { "\($0.id).\($0.fileExtension)" })
@@ -236,18 +312,6 @@ public struct LibraryScanner: Sendable {
             for name in names where !keep.contains(name) {
                 try? FileManager.default.removeItem(at: directory.appending(path: name))
             }
-        }
-    }
-
-    /// The `documents` source's row, created on first use.
-    private func documentsSourceID() async throws -> Int64 {
-        try await database.writer.write { db in
-            if let id = try Source.filter(Column("kind") == Source.Kind.documents.rawValue).fetchOne(db)?.id {
-                return id
-            }
-            var source = Source(kind: .documents, name: "Documents")
-            try source.insert(db)
-            return source.id!
         }
     }
 }

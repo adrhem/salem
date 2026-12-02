@@ -1,0 +1,679 @@
+import SalemCore
+import SalemLibrary
+import SalemSourceWebDAV
+import SalemSync
+import SwiftUI
+
+/// Where music comes from: one card per source (this iPhone's Documents, then each server), each opening its detail.
+/// Without servers or files, how to bring music in.
+struct SourcesView: View {
+    @Environment(AppDelegate.self) private var app
+    @State private var sources: [SourceSummary] = []
+    @State private var loaded = false
+    @State private var adding = false
+    @State private var removing: Source?
+
+    var body: some View {
+        List {
+            if loaded && sources.allSatisfy({ $0.source.kind == .documents && $0.files == 0 }) {
+                EmptySources(adding: $adding)
+            } else {
+                ForEach(sources) { summary in
+                    Section {
+                        NavigationLink {
+                            SourceDetail(id: summary.id)
+                        } label: {
+                            SourceCard(summary: summary)
+                        }
+                        .swipeActions {
+                            if summary.source.kind == .webdav {
+                                Button("Remove", systemImage: "trash") { removing = summary.source }.tint(.red)
+                                PauseButton(source: summary.source)
+                            }
+                        }
+                    }
+                }
+                if !sources.contains(where: { $0.source.kind == .webdav }) { AddServerSection(adding: $adding) }
+            }
+        }
+        .navigationTitle("Sources")
+        .toolbar {
+            Button("Add Server", systemImage: "plus") { adding = true }
+        }
+        .sheet(isPresented: $adding) {
+            ServerForm(editing: nil) { adding = false }
+        }
+        .confirmRemoving($removing) { await load() }
+        .refreshable { await app.refresh() }
+        .task(id: app.libraryRevision) { await load() }
+        .onChange(of: app.sync?.outcomes) { Task { await load() } }
+        .onChange(of: adding) { Task { await load() } }
+    }
+
+    private func load() async {
+        guard let database = app.scanner?.database, let all = try? await database.sources() else { return }
+        var summaries: [SourceSummary] = []
+        for source in all {
+            guard let id = source.id, let summary = try? await database.summary(of: id) else { continue }
+            summaries.append(SourceSummary(source: source, files: summary.files, bytes: summary.bytes))
+        }
+        sources = summaries
+        loaded = true
+    }
+}
+
+/// A source with what it holds in the library.
+struct SourceSummary: Identifiable, Equatable {
+    var source: Source
+    var files = 0
+    var bytes: Int64 = 0
+
+    var id: SourceID { source.id ?? 0 }
+
+    /// "3 folders · 1,204 tracks · 32 GB".
+    var line: String {
+        var parts: [String] = []
+        if source.kind == .webdav { parts.append(counting(source.folders.count, "folder")) }
+        parts.append(counting(files, "track"))
+        if files > 0 { parts.append(bytes.formatted(.byteCount(style: .file))) }
+        return parts.joined(separator: " · ")
+    }
+}
+
+/// "1 track", "1,204 tracks".
+private func counting(_ count: Int, _ noun: String) -> String {
+    "\(count.formatted()) \(noun)\(count == 1 ? "" : "s")"
+}
+
+/// A source, collapsed: its name, what it's doing or how its last sync went, and what it holds.
+private struct SourceCard: View {
+    let summary: SourceSummary
+    @Environment(AppDelegate.self) private var app
+
+    var body: some View {
+        let status = SourceStatus(of: summary.source, in: app.sync)
+        VStack(alignment: .leading, spacing: 6) {
+            Label(summary.source.name, systemImage: summary.source.kind == .documents ? "iphone" : "server.rack")
+                .font(.headline)
+            StatusLine(status: status)
+            Text(summary.line).font(.subheadline).foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 4)
+    }
+}
+
+/// The status text, red for a problem, with a progress bar while syncing.
+private struct StatusLine: View {
+    let status: SourceStatus
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(status.text)
+                .font(.subheadline)
+                .foregroundStyle(status.isProblem ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+            if status.isSyncing {
+                if let progress = status.progress { ProgressView(value: progress) } else { ProgressView(value: 0) }
+            }
+        }
+    }
+}
+
+/// What a source is doing, or how its last job went, in a few words; what the user can do about it.
+struct SourceStatus {
+    enum Action { case syncNow, signIn, chooseFolders, resume }
+
+    var text: String
+    var isProblem = false
+    var isSyncing = false
+    /// 0 to 1, by bytes, once a server's downloads are planned.
+    var progress: Double?
+    var action = Action.syncNow
+
+    @MainActor
+    init(of source: Source, in sync: SyncCenter?) {
+        let id = source.id ?? 0
+        if sync?.paused.contains(id) == true {
+            text = "Paused"
+            action = .resume
+            return
+        }
+        switch sync?.states[id] {
+        case .waiting?:
+            text = "Waiting to sync"
+            isSyncing = true
+            return
+        case .syncing(let progress?)? where progress.totalFiles > 0:
+            let bytes = progress.bytes.formatted(.byteCount(style: .file))
+            let total = progress.totalBytes.formatted(.byteCount(style: .file))
+            text =
+                "Downloading \(progress.files.formatted()) of \(counting(progress.totalFiles, "track")) · \(bytes) of \(total)"
+            // Downloads wait for Wi-Fi on their own (URLSession): say so instead of a count that doesn't move.
+            if sync?.isOnlyExpensiveNetwork == true && AppDelegate.wifiOnly { text = "Waiting for Wi-Fi" }
+            isSyncing = true
+            self.progress = progress.fraction
+            return
+        case .syncing?:
+            text = "Checking for changes…"
+            isSyncing = true
+            return
+        case nil: break
+        }
+        if source.kind == .webdav && source.folders.isEmpty {
+            text = "No folders chosen"
+            action = .chooseFolders
+            return
+        }
+        switch sync?.outcomes[id] {
+        case .failed(let message)?:
+            text = "Couldn't sync: \(message)"
+            isProblem = true
+            return
+        case .finished(let report)?:
+            switch report.stopped {
+            case .unauthorized?:
+                text = RemoteSourceError.unauthorized.localizedDescription
+                isProblem = true
+                action = .signIn
+                return
+            case .unreachable? where sync?.isOnlyExpensiveNetwork == true && AppDelegate.wifiOnly:
+                text = "Waiting for Wi-Fi"
+                return
+            case .unreachable?:
+                text = RemoteSourceError.unreachable.localizedDescription
+                isProblem = true
+                return
+            case .notEnoughSpace(let needed, let available)?:
+                text = "Needs \((needed - available).formatted(.byteCount(style: .file))) more free space"
+                isProblem = true
+                return
+            case nil:
+                if !report.unlisted.isEmpty {
+                    text = "Some folders couldn't be read"
+                    isProblem = true
+                    return
+                }
+            }
+            text = Self.synced(source) + (report.failures.isEmpty ? "" : " · \(report.failures.count) skipped")
+        case nil:
+            text = Self.synced(source)
+        }
+    }
+
+    private static func synced(_ source: Source) -> String {
+        guard let synced = source.syncedAt else { return "Not synced yet" }
+        return synced.timeIntervalSinceNow > -60
+            ? "Synced just now" : "Synced \(synced.formatted(.relative(presentation: .named)))"
+    }
+}
+
+/// No servers and no files yet: what Salem plays, and the two ways to bring music in.
+private struct EmptySources: View {
+    @Binding var adding: Bool
+
+    var body: some View {
+        Section {
+            VStack(spacing: 10) {
+                Image(systemName: "externaldrive.fill").font(.largeTitle).foregroundStyle(.tint)
+                Text("Your Music Lives Here").font(.title3.bold())
+                Text("Salem plays your own FLAC, ALAC and AAC files, fully offline. Every folder becomes a playlist.")
+                    .foregroundStyle(.secondary)
+            }
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical)
+        }
+        AddServerSection(adding: $adding)
+        CopyFilesSection()
+    }
+}
+
+/// Until there's a server: the way to add one.
+private struct AddServerSection: View {
+    @Binding var adding: Bool
+
+    var body: some View {
+        Section {
+            Button("Add WebDAV Server", systemImage: "server.rack") { adding = true }
+        } footer: {
+            Text("Syncs the folders you choose from your own server.")
+        }
+    }
+}
+
+/// How to copy music into Documents by hand.
+private struct CopyFilesSection: View {
+    var body: some View {
+        Section("Copy Files Directly") {
+            Label {
+                Text("Copy with Finder")
+                Text("On a Mac, open your iPhone in Finder, choose Files › Salem, and drag folders in.")
+            } icon: {
+                Image(systemName: "laptopcomputer")
+            }
+            Label {
+                Text("On My iPhone")
+                Text("Drop folders into Salem's folder in the Files app.")
+            } icon: {
+                Image(systemName: "folder")
+            }
+        }
+    }
+}
+
+/// One source: its status, folders, skipped files and account, and Remove.
+private struct SourceDetail: View {
+    let id: SourceID
+    @Environment(AppDelegate.self) private var app
+    @Environment(\.dismiss) private var dismiss
+    @State private var summary: SourceSummary?
+    @State private var skipped: [LibraryScanner.Failure] = []
+    @State private var editing = false
+    @State private var choosing = false
+    @State private var removing: Source?
+
+    var body: some View {
+        List {
+            if let summary {
+                let source = summary.source
+                let status = SourceStatus(of: source, in: app.sync)
+                // A problem or a sync in progress gets its own row; how the last one went sits in the footer.
+                let isNews = status.isProblem || status.isSyncing
+                Section {
+                    if isNews { StatusLine(status: status) }
+                    switch status.action {
+                    case .signIn: Button("Sign In…") { editing = true }
+                    case .chooseFolders: Button("Choose Folders…") { choosing = true }
+                    case .resume: PauseButton(source: source).labelStyle(.titleOnly)
+                    case .syncNow:
+                        Button("Sync Now") { Task { await app.sync?.sync(source, retryingFailures: true) } }
+                            .disabled(status.isSyncing)
+                    }
+                    if source.kind == .webdav && status.action != .resume {
+                        PauseButton(source: source).labelStyle(.titleOnly)
+                    }
+                } footer: {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(summary.line)
+                        Spacer(minLength: 12)
+                        if !isNews { Text(status.text).multilineTextAlignment(.trailing) }
+                    }
+                }
+                if source.kind == .webdav {
+                    let folders = source.folders.sorted(
+                        using: KeyPathComparator(\.self, comparator: .localizedStandard))
+                    Section("Folders") {
+                        ForEach(folders, id: \.self) { Text($0) }
+                            .onDelete { offsets in
+                                var changed = source
+                                changed.folders = source.folders.filter { !offsets.map { folders[$0] }.contains($0) }
+                                Task {
+                                    try? await app.save(changed, password: nil)
+                                    await load()
+                                }
+                            }
+                        Button("Choose Folders…") { choosing = true }
+                    }
+                }
+                if !skipped.isEmpty {
+                    Section("Skipped Files") {
+                        ForEach(skipped.prefix(5), id: \.path) { SkippedRow(failure: $0) }
+                        if skipped.count > 5 {
+                            NavigationLink("Show All (\(skipped.count.formatted()))") {
+                                List(skipped, id: \.path) { SkippedRow(failure: $0) }
+                                    .navigationTitle("Skipped Files")
+                            }
+                        }
+                    }
+                }
+                if source.kind == .webdav {
+                    Section("Account") {
+                        LabeledContent("Address", value: source.url?.absoluteString ?? "")
+                        LabeledContent("User", value: source.user ?? "")
+                        Button("Edit Server…") { editing = true }
+                    }
+                    Section {
+                        Button("Remove Server", role: .destructive) { removing = source }
+                    }
+                } else {
+                    CopyFilesSection()
+                }
+            }
+        }
+        .navigationTitle(summary?.source.name ?? "")
+        .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $editing) {
+            if let source = summary?.source { ServerForm(editing: source) { editing = false } }
+        }
+        .sheet(isPresented: $choosing) {
+            if let source = summary?.source { FolderChooser(source: source) { choosing = false } }
+        }
+        .confirmRemoving($removing) { dismiss() }
+        .task(id: app.libraryRevision) { await load() }
+        .onChange(of: app.sync?.outcomes) { Task { await load() } }
+        .onChange(of: app.sync?.states[id] == nil) { Task { await load() } }
+        .onChange(of: editing || choosing) { Task { await load() } }
+    }
+
+    private func load() async {
+        guard let scanner = app.scanner, let source = try? await scanner.database.source(id),
+            let counts = try? await scanner.database.summary(of: id)
+        else { return }
+        summary = SourceSummary(source: source, files: counts.files, bytes: counts.bytes)
+        // Asked between jobs only: during one, a file being imported reads as one that stopped the app.
+        guard app.sync?.states[id] == nil else { return }
+        var failures = (try? await scanner.skippedFiles(of: id)) ?? []
+        // Downloads that failed this launch aren't remembered: only the last job's report has them.
+        if case .finished(let report)? = app.sync?.outcomes[id] {
+            let known = Set(failures.map(\.path))
+            failures += report.failures.filter { !known.contains($0.path) }
+        }
+        skipped = failures.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
+    }
+}
+
+/// A file that wasn't imported, and why.
+private struct SkippedRow: View {
+    let failure: LibraryScanner.Failure
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(failure.path).lineLimit(2).truncationMode(.middle)
+            Text(failure.reason).font(.subheadline).foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// Pause Syncing, or Resume Syncing for a paused server.
+private struct PauseButton: View {
+    let source: Source
+    @Environment(AppDelegate.self) private var app
+
+    var body: some View {
+        if app.sync?.paused.contains(source.id ?? 0) == true {
+            Button("Resume Syncing", systemImage: "play") { Task { await app.sync?.resume(source) } }
+        } else {
+            Button("Pause Syncing", systemImage: "pause") { Task { await app.sync?.pause(source) } }
+        }
+    }
+}
+
+extension View {
+    /// Asks before removing a server and its music; `then` runs once it's gone.
+    fileprivate func confirmRemoving(_ source: Binding<Source?>, then: @escaping () async -> Void) -> some View {
+        modifier(ConfirmRemoving(source: source, then: then))
+    }
+}
+
+private struct ConfirmRemoving: ViewModifier {
+    @Binding var source: Source?
+    let then: () async -> Void
+    @Environment(AppDelegate.self) private var app
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog(
+            "Remove \(source?.name ?? "")?",
+            isPresented: Binding {
+                source != nil
+            } set: {
+                if !$0 { source = nil }
+            },
+            presenting: source
+        ) { source in
+            Button("Remove Server", role: .destructive) {
+                Task {
+                    await app.remove(source)
+                    await then()
+                }
+            }
+        } message: { _ in
+            Text("Its music is deleted from this iPhone.")
+        }
+    }
+}
+
+/// Adds a server (then its folders are chosen), or edits one: name, address, user and password, checked by listing the
+/// server before saving.
+private struct ServerForm: View {
+    let editing: Source?
+    let onDone: () -> Void
+    @Environment(AppDelegate.self) private var app
+    @State private var name = ""
+    @State private var address = ""
+    @State private var user = ""
+    @State private var password = ""
+    @State private var error: String?
+    @State private var connecting = false
+    /// Signed in while adding: its folders are chosen next.
+    @State private var connected: Connected?
+    @State private var choice = FolderChoice([])
+
+    /// A new server that answered, and what it was asked with.
+    struct Connected: Hashable {
+        let source: Source
+        let password: String
+        let remote: any RemoteSource
+
+        static func == (a: Self, b: Self) -> Bool { a.source == b.source }
+        func hash(into hasher: inout Hasher) { hasher.combine(source.url) }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Name", text: $name, prompt: Text(host ?? "Name"))
+                    TextField("Address", text: $address, prompt: Text("music.example.com or 192.168.1.20"))
+                        .keyboardType(.URL)
+                        .textContentType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                } header: {
+                    Text("Server")
+                } footer: {
+                    if let url, WebDAVSource.isOnLocalNetwork(url) {
+                        Text("Not encrypted: others on your network can see the password.")
+                    }
+                }
+                Section {
+                    TextField("User", text: $user)
+                        .textContentType(.username)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    SecureField("Password", text: $password, prompt: Text(editing == nil ? "Password" : "Unchanged"))
+                        .textContentType(.password)
+                } header: {
+                    Text("Credentials")
+                } footer: {
+                    if let error { Text(error).foregroundStyle(.red) }
+                }
+            }
+            .navigationTitle(editing == nil ? "Add WebDAV Server" : "Edit Server")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel", systemImage: "xmark", role: .cancel) { onDone() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    if connecting {
+                        ProgressView()
+                    } else {
+                        Button(editing == nil ? "Next" : "Save", role: .confirm) { Task { await connect() } }
+                            .disabled(url == nil || user.isEmpty || (editing == nil && password.isEmpty))
+                    }
+                }
+            }
+            .navigationDestination(item: $connected) { connected in
+                FolderBrowser(remote: connected.remote, path: "", choice: $choice) { choice in
+                    var source = connected.source
+                    source.folders = choice.folders.sorted()
+                    try? await app.save(source, password: connected.password)
+                    onDone()
+                }
+            }
+        }
+        .interactiveDismissDisabled(connecting)
+        .onAppear {
+            guard let editing else { return }
+            (name, address, user) = (editing.name, editing.url?.absoluteString ?? "", editing.user ?? "")
+        }
+    }
+
+    /// The address as typed. Without a scheme: `http://` for an address on the local network (`192.168.1.20`,
+    /// `nas.local`), `https://` otherwise.
+    private var url: URL? {
+        let typed = address.trimmingCharacters(in: .whitespaces)
+        guard !typed.isEmpty else { return nil }
+        if typed.contains("://") { return URL(string: typed) }
+        if let local = URL(string: "http://" + typed), WebDAVSource.isOnLocalNetwork(local) { return local }
+        return URL(string: "https://" + typed)
+    }
+
+    private var host: String? { url?.host() }
+
+    /// Lists the server's top folder with these credentials, so a wrong address or password shows now; then saves (an
+    /// edit) or goes on to choose folders (a new server).
+    private func connect() async {
+        guard let url else { return }
+        connecting = true
+        defer { connecting = false }
+        error = nil
+        do {
+            var password: String? = password.isEmpty ? nil : password
+            let stored = editing.flatMap { old in
+                old.url.flatMap { try? Keychain().password(for: $0, user: old.user ?? "") }
+            }
+            guard let check = password ?? stored, let remote = app.browser(url: url, user: user, password: check) else {
+                throw RemoteSourceError.unauthorized
+            }
+            _ = try await remote.list("")
+            let trimmed = name.trimmingCharacters(in: .whitespaces)
+            var source = editing ?? Source(kind: .webdav, name: "")
+            (source.name, source.url, source.user) = (trimmed.isEmpty ? host ?? "Server" : trimmed, url, user)
+            if let editing {
+                if password == nil, url != editing.url || user != editing.user { password = stored }
+                try await app.save(source, password: password, replacing: editing)
+                onDone()
+            } else {
+                connected = Connected(source: source, password: check, remote: remote)
+            }
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+/// A saved server's folders, chosen in a sheet; saving syncs it.
+private struct FolderChooser: View {
+    let source: Source
+    let onDone: () -> Void
+    @Environment(AppDelegate.self) private var app
+    @State private var choice: FolderChoice
+
+    init(source: Source, onDone: @escaping () -> Void) {
+        self.source = source
+        self.onDone = onDone
+        _choice = State(initialValue: FolderChoice(source.folders))
+    }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if let remote = try? app.browser(for: source) {
+                    FolderBrowser(remote: remote, path: "", choice: $choice) { choice in
+                        var source = source
+                        source.folders = choice.folders.sorted()
+                        try? await app.save(source, password: nil)
+                        onDone()
+                    }
+                } else {
+                    ContentUnavailableView(
+                        "Sign In First", systemImage: "key",
+                        description: Text(RemoteSourceError.unauthorized.localizedDescription))
+                }
+            }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel", systemImage: "xmark", role: .cancel) { onDone() }
+                }
+            }
+        }
+    }
+}
+
+/// One level of a server's folders, listed as it opens: a checkmark chooses a folder (with everything inside it), a
+/// tap opens it. Every level edits the same choice and can save it.
+private struct FolderBrowser: View {
+    let remote: any RemoteSource
+    let path: RemotePath
+    @Binding var choice: FolderChoice
+    let onSave: (FolderChoice) async -> Void
+    @State private var folders: [RemotePath]?
+    @State private var error: String?
+    @State private var saving = false
+
+    var body: some View {
+        List {
+            if let error {
+                Text(error).foregroundStyle(.red)
+                Button("Try Again") { Task { await load() } }
+            } else if let folders {
+                if folders.isEmpty { Text("No folders inside.").foregroundStyle(.secondary) }
+                ForEach(folders, id: \.self) { folder in
+                    let covered = choice.covers(folder)
+                    let inherited = covered && !choice.folders.contains(folder)
+                    HStack {
+                        Button {
+                            choice.toggle(folder)
+                        } label: {
+                            let partly = !covered && choice.hasChosen(inside: folder)
+                            Image(
+                                systemName: covered ? "checkmark.circle.fill" : partly ? "minus.circle.fill" : "circle"
+                            )
+                            .font(.title2)
+                            .foregroundStyle(covered || partly ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                        }
+                        .buttonStyle(.borderless)
+                        .disabled(inherited)
+                        .accessibilityLabel(name(of: folder))
+                        .accessibilityAddTraits(covered ? .isSelected : [])
+                        NavigationLink(name(of: folder)) {
+                            FolderBrowser(remote: remote, path: folder, choice: $choice, onSave: onSave)
+                        }
+                    }
+                }
+            } else {
+                ProgressView().frame(maxWidth: .infinity)
+            }
+        }
+        .navigationTitle(path.isEmpty ? "Choose Folders" : name(of: path))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                if saving {
+                    ProgressView()
+                } else {
+                    Button("Save", systemImage: "checkmark", role: .confirm) {
+                        saving = true
+                        Task { await onSave(choice) }
+                    }
+                    .disabled(choice.folders.isEmpty)
+                }
+            }
+        }
+        .task { await load() }
+    }
+
+    private func name(of folder: RemotePath) -> String {
+        folder.split(separator: "/").last.map(String.init) ?? folder
+    }
+
+    private func load() async {
+        error = nil
+        do {
+            folders = try await remote.list(path).filter(\.isDirectory).map(\.path)
+                .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}

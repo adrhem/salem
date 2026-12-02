@@ -12,19 +12,19 @@ struct PlaylistsTests {
     }
 
     @Test func aSourceHasOnePlaylistAndItsRulesPersist() throws {
-        var album = try database.playlist(for: .folder(path: "Artist/Album"))
-        #expect(try database.playlist(for: .folder(path: "Artist/Album")).id == album.id)
-        #expect(try database.playlist(for: .folder(path: "Artist")).id != album.id)
+        var album = try database.playlist(for: .folder(sourceID: 1, path: "Artist/Album"))
+        #expect(try database.playlist(for: .folder(sourceID: 1, path: "Artist/Album")).id == album.id)
+        #expect(try database.playlist(for: .folder(sourceID: 1, path: "Artist")).id != album.id)
 
         album.rules.shuffle = true
         try database.update(album)
-        #expect(try database.playlist(for: .folder(path: "Artist/Album")).rules.shuffle)
+        #expect(try database.playlist(for: .folder(sourceID: 1, path: "Artist/Album")).rules.shuffle)
     }
 
     @Test func theLatestSavedQueueIsRestored() throws {
         var rng = SplitMix64(seed: 1)
-        let first = try #require(try database.playlist(for: .folder(path: "A")).id)
-        let second = try #require(try database.playlist(for: .folder(path: "B")).id)
+        let first = try #require(try database.playlist(for: .folder(sourceID: 1, path: "A")).id)
+        let second = try #require(try database.playlist(for: .folder(sourceID: 1, path: "B")).id)
         var queue = QueueState(trackIDs: ["x", "y"], rules: PlaybackRules(), using: &rng)
         queue.elapsed = 83.25
         try database.save(queue, of: first, at: Date(timeIntervalSinceReferenceDate: 10))
@@ -40,7 +40,7 @@ struct PlaylistsTests {
 
     @Test func savingTheSecondLeavesTheRestOfTheQueue() throws {
         var rng = SplitMix64(seed: 1)
-        let id = try #require(try database.playlist(for: .folder(path: "A")).id)
+        let id = try #require(try database.playlist(for: .folder(sourceID: 1, path: "A")).id)
         var queue = QueueState(trackIDs: ["x", "y", "z"], rules: PlaybackRules(shuffle: true), using: &rng)
         try database.save(queue, of: id, at: Date(timeIntervalSinceReferenceDate: 10))
         try database.saveElapsed(61.5, of: id, at: Date(timeIntervalSinceReferenceDate: 20))
@@ -49,9 +49,9 @@ struct PlaylistsTests {
     }
 
     @Test func aPlaylistIsSavedOnlyOnceCreated() throws {
-        #expect(try database.savedPlaylist(for: .folder(path: "A")) == nil)
-        let created = try database.playlist(for: .folder(path: "A"), rules: PlaybackRules(shuffle: true))
-        #expect(try database.savedPlaylist(for: .folder(path: "A")) == created)
+        #expect(try database.savedPlaylist(for: .folder(sourceID: 1, path: "A")) == nil)
+        let created = try database.playlist(for: .folder(sourceID: 1, path: "A"), rules: PlaybackRules(shuffle: true))
+        #expect(try database.savedPlaylist(for: .folder(sourceID: 1, path: "A")) == created)
         #expect(created.rules.shuffle)  // created with the rules given: the app's defaults
     }
 
@@ -72,16 +72,18 @@ struct PlaylistsTests {
         let queue = QueueState(trackIDs: ["a"], rules: PlaybackRules(), using: &rng)
         let albumID = try #require(try await database.albums().first?.id)
         for (second, source) in [
-            PlaylistSource.folder(path: "Artist/Album"), .folder(path: "Gone"), .album(id: albumID), .folder(path: ""),
+            PlaylistSource.folder(sourceID: 1, path: "Artist/Album"), .folder(sourceID: 1, path: "Gone"),
+            .album(id: albumID), .folder(sourceID: 1, path: ""),
         ].enumerated() {
             let id = try #require(try database.playlist(for: source).id)
             try database.save(queue, of: id, at: Date(timeIntervalSinceReferenceDate: Double(second)))
         }
 
         let recent = try await database.recentlyPlayed()
-        #expect(recent.map(\.title) == ["All Music", "Album", "Album"])
+        #expect(recent.map(\.title) == ["Documents", "Album", "Album"])  // a source's top: its name
         #expect(recent.map(\.subtitle) == [nil, "Artist", "Artist"])
         #expect(recent.map(\.artworkID) == ["cover", "cover", "cover"])  // the first track with one
-        #expect(recent[1].source == .album(id: albumID) && recent[2].source == .folder(path: "Artist/Album"))
+        #expect(
+            recent[1].source == .album(id: albumID) && recent[2].source == .folder(sourceID: 1, path: "Artist/Album"))
     }
 }

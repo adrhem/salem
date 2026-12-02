@@ -31,7 +31,7 @@ public struct Album: Decodable, Identifiable, Equatable, Sendable, FetchableReco
         """
         SELECT albumKey AS id, min(album) AS albumTitle, coalesce(min(albumArtist), min(artist)) AS albumArtistOrArtist,
           min(year) AS year, count(*) AS trackCount, sum(duration) AS duration, min(artworkID) AS artworkID
-        FROM track WHERE albumKey IS NOT NULL AND (\(filter))
+        FROM track WHERE albumKey IS NOT NULL AND \(Track.formsAlbum) AND (\(filter))
         GROUP BY albumKey
         ORDER BY \(order.sql)
         """
@@ -60,7 +60,50 @@ public enum AlbumOrder: String, CaseIterable, Sendable {
     }
 }
 
+extension Track {
+    /// SQL over `track`: whether it's part of its album (plan D19). Not when every copy of it is under a folder hidden
+    /// from albums: a playlist kept as a folder doesn't make an album of each song in it, and a song also stored
+    /// under its album's folder stays in that album.
+    static let formsAlbum: String = {
+        let hidden = """
+            EXISTS (SELECT 1 FROM hiddenFromAlbums h WHERE h.sourceID = e.sourceID
+              AND (h.path = '' OR substr(e.path, 1, length(h.path) + 1) = h.path || '/'))
+            """
+        return """
+            (NOT EXISTS (SELECT 1 FROM syncEntry e WHERE e.blobID = track.blobID AND \(hidden))
+              OR EXISTS (SELECT 1 FROM syncEntry e WHERE e.blobID = track.blobID AND NOT \(hidden)))
+            """
+    }()
+}
+
 extension LibraryDatabase {
+    /// The folders hidden from albums (plan D19); their subfolders are too.
+    public func foldersHiddenFromAlbums() async throws -> Set<Folder> {
+        try await writer.read { db in
+            Set(
+                try Row.fetchAll(db, sql: "SELECT sourceID, path FROM hiddenFromAlbums").map {
+                    Folder(sourceID: $0["sourceID"], path: $0["path"])
+                })
+        }
+    }
+
+    /// Hides `folder` and its subfolders from albums, or shows them again. A subfolder hidden on its own before is
+    /// shown again either way: hidden, it's covered by `folder`; shown, it goes with it.
+    public func setHiddenFromAlbums(_ folder: Folder, _ hidden: Bool) async throws {
+        try await writer.write { db in
+            try db.execute(
+                sql: """
+                    DELETE FROM hiddenFromAlbums WHERE sourceID = ?
+                      AND (path = ? OR ? = '' OR substr(path, 1, length(?) + 1) = ? || '/')
+                    """, arguments: [folder.sourceID, folder.path, folder.path, folder.path, folder.path])
+            if hidden {
+                try db.execute(
+                    sql: "INSERT INTO hiddenFromAlbums (sourceID, path) VALUES (?, ?)",
+                    arguments: [folder.sourceID, folder.path])
+            }
+        }
+    }
+
     /// Every album, by artist then title unless `order` says otherwise.
     public func albums(_ order: AlbumOrder = .artist) async throws -> [Album] {
         try await writer.read { try Album.fetchAll($0, sql: Album.sql(order: order)) }
@@ -73,7 +116,7 @@ extension LibraryDatabase {
             try Track.fetchAll(
                 db,
                 sql: """
-                    SELECT * FROM track WHERE albumKey = ?
+                    SELECT * FROM track WHERE albumKey = ? AND \(Track.formsAlbum)
                     ORDER BY coalesce(discNumber, 1), trackNumber IS NULL, trackNumber,
                       title COLLATE swiftLocalizedStandardCompare
                     """, arguments: [album])
