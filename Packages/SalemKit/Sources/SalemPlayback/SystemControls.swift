@@ -19,6 +19,9 @@ public final class SystemControls {
     private var shown: (track: TrackID, info: [String: Any])?
     #if os(iOS)
         private var observations: [NotificationCenter.ObservationToken] = []
+        private var routeChanges: (any NSObjectProtocol)?
+        /// The last route logged (`logRoute`).
+        private var loggedRoute: String?
     #endif
 
     public init(controller: PlaybackController, database: LibraryDatabase, artwork: ArtworkStore) {
@@ -98,6 +101,9 @@ public final class SystemControls {
         info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = controller.elapsed
         info[MPNowPlayingInfoPropertyPlaybackRate] = controller.isPlaying ? 1.0 : 0.0
         center.nowPlayingInfo = info
+        #if os(iOS)
+            logRoute()  // the rate may change once playback starts
+        #endif
     }
 
     private func staticInfo(of id: TrackID) -> [String: Any] {
@@ -127,10 +133,10 @@ public final class SystemControls {
                 Logger(subsystem: Bundle.main.bundleIdentifier ?? "Salem", category: "playback").error(
                     "Audio session: \(error)")
             }
-            // AVPlayer pauses itself when the session is interrupted (a call, an alarm); resuming is ours to do.
-            // iOS 27's typed messages arrive on the main actor.
             let center = NotificationCenter.default
             let session = AVAudioSession.sharedInstance()
+            // AVPlayer pauses itself when the session is interrupted (a call, an alarm); resuming is ours to do.
+            // iOS 27's typed messages arrive on the main actor.
             observations = [
                 center.addObserver(of: session, for: .didBecomeInactive) { [weak self] _ in
                     self?.controller.save()
@@ -139,6 +145,24 @@ public final class SystemControls {
                     if message.recommendation == .shouldResume { self?.controller.play() }
                 },
             ]
+            // No typed message for route changes in iOS 27: the notification, delivered on the main queue.
+            routeChanges = center.addObserver(
+                forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main
+            ) {
+                [weak self] _ in Task { @MainActor in self?.logRoute() }
+            }
+        }
+
+        /// Logs as a notice the outputs and the rate the audio session runs at, when either changes: the format a route
+        /// (CarPlay over USB or Wi-Fi, Bluetooth, the speaker) takes from the app. Its codec isn't visible to apps.
+        private func logRoute() {
+            let session = AVAudioSession.sharedInstance()
+            let outputs = session.currentRoute.outputs.map { "\($0.portType.rawValue) (\($0.portName))" }
+            let route =
+                "\(outputs.joined(separator: ", ")), \(Int(session.sampleRate)) Hz, \(session.outputNumberOfChannels) channels"
+            guard route != loggedRoute else { return }
+            loggedRoute = route
+            Self.log.notice("Audio route: \(route, privacy: .public)")
         }
     #endif
 }
