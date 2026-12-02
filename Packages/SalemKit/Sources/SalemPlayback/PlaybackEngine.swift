@@ -125,15 +125,18 @@ public final class AVQueuePlayerEngine: PlaybackEngine {
         guard item !== current else { return false }
         // AVQueuePlayer moves past an item that failed as if it had ended.
         if current?.status == .failed { onEvent?(.failed) }
-        let advanced = item != nil && item === next
+        // The queued track played if it's current, or if the player is done with it already: a very short one can
+        // end before this runs. Then that advance is reported first, and its own end after it.
+        if let next, next === item || !player.items().contains(where: { $0 === next }) {
+            current = next
+            self.next = nil
+            onEvent?(.advanced)
+            if next === item { queueUpcoming() } else { syncCurrentItem() }
+            return true
+        }
         current = item
         next = nil
-        if advanced {
-            onEvent?(.advanced)
-            queueUpcoming()
-        } else if item == nil {
-            onEvent?(.ended)
-        }
+        if item == nil { onEvent?(.ended) }
         return true
     }
 }
