@@ -106,11 +106,12 @@ Adding a module: create `Sources/<Name>/` and `Tests/<Name>Tests/` with at least
 - **Each level of the screen holds one kind of element:**
   - Metadata (format, quality) → next to the scrubber.
   - Playback controls (shuffle, previous, play, next, repeat) → the transport row.
-  - Ways out to other views or devices (Up Next, AirPlay; later lyrics, an equalizer) → the bottom bar.
+  - Ways out to other views or devices (AirPlay, Up Next, the ··· menu of actions; later lyrics, an equalizer) → the bottom bar.
+- **No volume slider:** the hardware buttons and Control Center cover it.
 - **Never mix** information, state toggles and navigation in one row with the same style.
 - **Secondary controls are icon-only** (SF Symbols), always with an `accessibilityLabel` and an `accessibilityValue`.
 - **Active state** = the accent color; **inactive** = `.secondary`.
-- **System components first:** `AVRoutePickerView` for AirPlay, `MPVolumeView` for volume, `.sheet` with detents for secondary views, `Menu` for contextual actions, `.popover` for short details.
+- **System components first:** `AVRoutePickerView` for AirPlay, `.sheet` with detents for secondary views, `Menu` for contextual actions, `.popover` for short details.
 - **Every playback control** stays in sync with `MPRemoteCommandCenter` / `MPNowPlayingInfoCenter` (lock screen, Control Center, CarPlay). Shuffle and repeat aren't there yet: they join with CarPlay (Phase 6).
 
 ## Decision log

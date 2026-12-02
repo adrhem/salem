@@ -1,13 +1,12 @@
 import AVKit
-import MediaPlayer
 import SalemCore
 import SalemLibrary
 import SalemPlayback
 import SwiftUI
 
-/// The current track, large. One kind of element per level (AGENTS.md, Now Playing layout): the cover; title and
-/// artist with a menu of actions; the position with the format beside it; the playback controls; the volume; and a
-/// bottom bar of ways out (AirPlay, Up Next). The cover takes the room that's left, so the rest fits an iPhone SE.
+/// The current track, large. One kind of element per level (AGENTS.md, Now Playing layout): the cover; title, artist
+/// and album; the position with the format beside it; the playback controls; and a bottom bar of ways out (AirPlay,
+/// Up Next, a menu of actions). The cover takes the room that's left, so the rest fits an iPhone SE.
 struct NowPlayingView: View {
     @Environment(AppDelegate.self) private var app
     @AppStorage(Accent.key) private var accent = Accent.red
@@ -30,21 +29,12 @@ struct NowPlayingView: View {
                     .accessibilityLabel("Show Cover")
                     .coverViewer(app.coverURL(of: track), isPresented: $showsCover)
                     .frame(maxHeight: .infinity)  // what's left: smaller on an SE, never pushing the controls out
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(track.title ?? "Untitled").font(.title3.bold())
-                            Text([track.artist, track.album].compactMap(\.self).joined(separator: " — "))
-                                .foregroundStyle(.secondary)
-                        }
-                        .lineLimit(1)
-                        Spacer()
-                        Menu {
-                            AddToPlaylistMenu(addition: .tracks([id]))
-                        } label: {
-                            Image(systemName: "ellipsis.circle").font(.title2)
-                        }
-                        .accessibilityLabel("More")
+                    VStack(spacing: 2) {
+                        Text(track.title ?? "Untitled").font(.title3.bold())
+                        if let artist = track.artist { Text(artist).foregroundStyle(.secondary) }
+                        if let album = track.album { Text(album).foregroundStyle(.secondary) }
                     }
+                    .lineLimit(1)
                     ProgressBar(player: player, duration: track.duration) {
                         if let format = track.format { FormatBadge(format: format, track: id) }
                     }
@@ -67,22 +57,21 @@ struct NowPlayingView: View {
                     }
                     .labelStyle(.iconOnly)
                     .tint(.primary)
-                    HStack(spacing: 12) {
-                        Image(systemName: "speaker.fill")
-                        VolumeSlider(tint: accent.color).frame(height: 34)
-                        Image(systemName: "speaker.wave.3.fill")
-                    }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .accessibilityElement(children: .contain)
-                    HStack(spacing: 96) {
+                    HStack(spacing: 72) {
                         AirPlayButton(activeTint: accent.color).frame(width: 44, height: 44)
                         Button("Up Next", systemImage: "list.bullet") { showsUpNext = true }
                             .labelStyle(.iconOnly)
-                            .font(.title3)
                             .foregroundStyle(showsUpNext ? AnyShapeStyle(accent.color) : AnyShapeStyle(.secondary))
                             .frame(width: 44, height: 44)
+                        Menu {
+                            AddToPlaylistMenu(addition: .tracks([id]))
+                        } label: {
+                            Image(systemName: "ellipsis").frame(width: 44, height: 44)
+                        }
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel("More")
                     }
+                    .font(.title3)
                 }
                 .padding(.horizontal, 24)
                 .padding(.top, 32)
@@ -129,20 +118,6 @@ struct AirPlayButton: UIViewRepresentable {
 
     func updateUIView(_ picker: AVRoutePickerView, context: Context) {
         picker.activeTintColor = UIColor(activeTint)
-    }
-}
-
-/// The system volume slider: it follows the volume buttons. The Simulator doesn't draw it. AirPlay is only the
-/// `AirPlayButton` below: `showsRouteButton` is deprecated since iOS 13 and isn't used.
-struct VolumeSlider: UIViewRepresentable {
-    let tint: Color
-
-    func makeUIView(context: Context) -> MPVolumeView {
-        MPVolumeView()
-    }
-
-    func updateUIView(_ view: MPVolumeView, context: Context) {
-        view.tintColor = UIColor(tint)
     }
 }
 
@@ -231,10 +206,10 @@ struct FormatBadge: View {
             showsDetails = true
         } label: {
             Text(format.quality)
-                .font(.caption.weight(.semibold))
+                .font(.caption2.weight(.semibold))
                 .foregroundStyle(accent.color)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
                 .background(accent.color.opacity(0.15), in: .capsule)
                 .contentShape(.capsule)
         }
