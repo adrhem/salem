@@ -228,8 +228,8 @@ private struct CustomPlaylistActions: ViewModifier {
     }
 }
 
-/// The top of a playlist screen: a large cover, its name, and Play (Resume when it picks up where it was left) and
-/// Shuffle (a new cycle, reshuffled).
+/// The top of a playlist screen: a large cover, its name, and Play (Resume when it picks up where it was left, Pause
+/// while it plays) and Shuffle (a new cycle, reshuffled).
 struct PlaylistHeader: View {
     let source: PlaylistSource
     let title: String
@@ -273,13 +273,18 @@ struct PlaylistHeader: View {
             Text(details).font(.footnote).foregroundStyle(.secondary)
             if canPlay {
                 HStack(spacing: 12) {
+                    // Pause while this playlist plays; Play (or Resume) otherwise.
+                    let playing = app.player?.playlist?.source == source && app.player?.isPlaying == true
                     Button {
-                        Task { await app.play(source) }
+                        if playing { app.player?.pause() } else { Task { await app.play(source) } }
                     } label: {
                         // White like the title: left alone, the symbol takes the button's own color and vanishes.
-                        Label(resumes ? "Resume" : "Play", systemImage: "play.fill")
-                            .foregroundStyle(.white)
-                            .frame(maxWidth: .infinity)
+                        Label(
+                            playing ? "Pause" : resumes ? "Resume" : "Play",
+                            systemImage: playing ? "pause.fill" : "play.fill"
+                        )
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
                     Button {

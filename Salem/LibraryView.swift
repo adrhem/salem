@@ -431,7 +431,7 @@ struct PlaylistTile: View {
             }
             .lineLimit(1)
             Spacer()
-            PlayOrPlaying(isPlaying: isPlaying, title: summary.title) { await app.play(summary.source) }
+            PlayOrPlaying(isCurrent: isPlaying, title: summary.title) { await app.play(summary.source) }
             if !inList { Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary) }
         }
         .contentShape(.rect)
@@ -442,7 +442,7 @@ struct PlaylistTile: View {
             Cover(url: app.coverURL(summary.artworkID, thumbnail: true), thumbnail: 200, placeholder: placeholder)
                 .clipShape(.rect(cornerRadius: 10))
                 .overlay(alignment: .bottomTrailing) {
-                    PlayOrPlaying(isPlaying: isPlaying, title: summary.title) { await app.play(summary.source) }
+                    PlayOrPlaying(isCurrent: isPlaying, title: summary.title) { await app.play(summary.source) }
                         .background(.regularMaterial, in: .circle)
                         .padding(4)
                 }
@@ -456,17 +456,26 @@ struct PlaylistTile: View {
     }
 }
 
-/// On a tile: the playing mark on the one playing, a play button on the others, so a playlist starts (or resumes,
-/// per its rules) without opening it. A button inside the tile's link: the innermost control takes the tap.
+/// On a tile: the playing mark while it plays, which pauses it; a play button otherwise, so a playlist starts (or
+/// resumes, per its rules, or after a pause) without opening it. A button inside the tile's link: the innermost
+/// control takes the tap.
 struct PlayOrPlaying: View {
-    let isPlaying: Bool
+    /// The playlist loaded in the player, playing or paused.
+    let isCurrent: Bool
     let title: String
     let play: () async -> Void
+    @Environment(AppDelegate.self) private var app
 
     var body: some View {
         Group {
-            if isPlaying {
-                PlayingIndicator()
+            if isCurrent, app.player?.isPlaying == true {
+                Button {
+                    app.player?.pause()
+                } label: {
+                    PlayingIndicator()
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Pause \(title)")
             } else {
                 Button("Play \(title)", systemImage: "play.fill") { Task { await play() } }
                     .labelStyle(.iconOnly)
