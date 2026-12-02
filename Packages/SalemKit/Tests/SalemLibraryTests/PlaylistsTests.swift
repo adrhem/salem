@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 import SalemCore
 import Testing
 
@@ -57,17 +58,7 @@ struct PlaylistsTests {
 
     /// The latest first, named after their folder or album, with a cover; a folder or album that's gone is left out.
     @Test func recentlyPlayedListsWhatIsStillThere() async throws {
-        try await database.writer.write { db in
-            var source = Source(kind: .documents, name: "Documents")
-            try source.insert(db)
-            for (path, blob, artwork) in [
-                ("Artist/Album/01.m4a", "a", nil), ("Artist/Album/02.m4a", "b", "cover"), ("Loose.m4a", "c", nil),
-            ] {
-                try Blob(id: blob, size: 1, fileExtension: "m4a").insert(db)
-                try Track(blobID: blob, artist: "Artist", album: "Album", duration: 1, artworkID: artwork).insert(db)
-                try SyncEntry(sourceID: source.id!, path: path, size: 1, modified: .now, blobID: blob).insert(db)
-            }
-        }
+        try await addAlbum()
         var rng = SplitMix64(seed: 1)
         let queue = QueueState(trackIDs: ["a"], rules: PlaybackRules(), using: &rng)
         let albumID = try #require(try await database.albums().first?.id)
@@ -85,5 +76,69 @@ struct PlaylistsTests {
         #expect(recent.map(\.artworkID) == ["cover", "cover", "cover"])  // the first track with one
         #expect(
             recent[1].source == .album(id: albumID) && recent[2].source == .folder(sourceID: 1, path: "Artist/Album"))
+    }
+
+    /// Documents with "Artist/Album" (tracks a and b, b with a cover) and a loose track c.
+    private func addAlbum() async throws {
+        try await database.writer.write { db in
+            var source = Source(kind: .documents, name: "Documents")
+            try source.insert(db)
+            for (path, blob, artwork) in [
+                ("Artist/Album/01.m4a", "a", nil), ("Artist/Album/02.m4a", "b", "cover"), ("Loose.m4a", "c", nil),
+            ] {
+                try Blob(id: blob, size: 1, fileExtension: "m4a").insert(db)
+                try Track(blobID: blob, artist: "Artist", album: "Album", duration: 1, artworkID: artwork).insert(db)
+                try SyncEntry(sourceID: source.id!, path: path, size: 1, modified: .now, blobID: blob).insert(db)
+            }
+        }
+    }
+
+    /// Playing adds nothing to the shelf (plan D20): only what was added, the latest played first, then the rest.
+    @Test func theShelfListsOnlyWhatWasAdded() async throws {
+        try await addAlbum()
+        var rng = SplitMix64(seed: 1)
+        let queue = QueueState(trackIDs: ["a"], rules: PlaybackRules(), using: &rng)
+        let albumID = try #require(try await database.albums().first?.id)
+        let album = PlaylistSource.folder(sourceID: 1, path: "Artist/Album")
+        for (second, source) in [album, .album(id: albumID)].enumerated() {
+            let id = try #require(try database.playlist(for: source).id)
+            try database.save(queue, of: id, at: Date(timeIntervalSinceReferenceDate: Double(second)))
+        }
+        #expect(try await database.listedPlaylists().isEmpty)
+
+        try database.setListed(true, .folder(sourceID: 1, path: ""), rules: PlaybackRules(shuffle: true))
+        try database.setListed(true, album)
+        try database.setListed(true, .folder(sourceID: 1, path: "Gone"))
+        #expect(try await database.listedPlaylists().map(\.title) == ["Album", "Documents"])  // never played last
+        #expect(try database.savedPlaylist(for: .folder(sourceID: 1, path: ""))?.rules.shuffle == true)
+        #expect(try await database.listedSources().count == 3)  // gone, but still listed
+
+        var stale = try database.playlist(for: album)  // a copy held while it plays
+        stale.rules.repeatMode = .all
+        try database.update(stale)
+        try database.setListed(false, .folder(sourceID: 1, path: ""))
+        #expect(try await database.listedPlaylists().map(\.title) == ["Album"])
+        #expect(try database.savedQueue(of: try #require(stale.id)) == queue)  // taken off the shelf, not forgotten
+    }
+
+    /// v4 lists the folders played before it; albums and folders only given rules stay off the shelf.
+    @Test func foldersPlayedBeforeTheShelfStayOnIt() async throws {
+        let queue = try DatabaseQueue()
+        try LibraryDatabase.migrator.migrate(queue, upTo: "v3")
+        var rng = SplitMix64(seed: 1)
+        let state = QueueState(trackIDs: ["a"], rules: PlaybackRules(), using: &rng)
+        try await queue.write { db in
+            for (source, played) in [
+                (PlaylistSource.folder(sourceID: 1, path: "Played"), true),
+                (.folder(sourceID: 1, path: "Rules"), false),
+                (.album(id: "artist\u{1F}album"), true),
+            ] {
+                var playlist = Playlist(source: source, rules: PlaybackRules())
+                try playlist.insert(db)
+                if played { try PlaylistState(playlistID: playlist.id!, queue: state, playedAt: .now).insert(db) }
+            }
+        }
+        let database = try LibraryDatabase(queue)
+        #expect(try await database.listedSources() == [.folder(sourceID: 1, path: "Played")])
     }
 }

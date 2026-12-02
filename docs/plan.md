@@ -249,6 +249,12 @@ Rules are edited in a per-playlist settings screen (Phase 3). New playlists star
 - A track forms no album when every copy of it (D8: one blob, several paths) is under a hidden folder. A song also stored under its album's folder stays in that album. Hidden tracks still play in their folders and are found by search; only albums and artists leave them out.
 - Marked by hand, not by a folder name convention: no name to learn, and any layout works. Stored in the `hiddenFromAlbums` table (source, path), checked by every album and artist query.
 
+### D20. The Playlists shelf shows what was added ✅
+
+- Playing a folder or an album still makes it a playlist with its own rules and queue (D10), but it doesn't show on the Playlists shelf: an album describes itself, and an artist's folder played once isn't a playlist anyone chose. The shelf shows custom playlists and the folders added from their menu in Folders ("Add to Playlists"), the latest played first.
+- "Remove From Playlists" takes one off the shelf and keeps its rules and queue: coming back to it still follows `onReturn`. This replaces the "forget a played playlist" candidate.
+- Stored as `playlist.listed` (migration `v4`): folders played before it stay listed, albums leave. It isn't a property of the `Playlist` value, so a copy held while it plays can't write it back stale.
+
 ## 3. Phases
 
 Ordered by dependency. Every step ends with something verifiable and a proposed commit message.
@@ -311,7 +317,7 @@ Ordered by dependency. Every step ends with something verifiable and a proposed 
 ### Phase 5: Custom playlists
 - [ ] Create, rename, reorder and delete playlists; add tracks from the library.
 - Candidates from device testing, each to be proposed (options, tradeoffs) before any code:
-  - **Forget a played playlist.** Playing a folder or album makes it a playlist with its own state (D10), and it shows in Playlists. Remove one from that list, and from Settings, which forgets its queue and position.
+  - **Forget a played playlist.** Decided as D20: playing adds nothing to the Playlists shelf; folders are added and removed by hand.
   - **Play controls that follow playback.** A playlist that's playing shows Pause (and Stop) instead of Resume.
   - **Up Next.** See the current queue: what plays, in what order, and whether it's shuffled.
   - **Playlist covers.** Pick one: a generated cover with text (the folder's name or custom) in a few preset styles, or up to four album covers in a grid.

@@ -137,7 +137,7 @@ struct LibraryHome: View {
                 // stays at the top while scrolling. A bar outside the scroll view changed the safe area whenever the
                 // large title collapsed, which moved the content, which expanded the title: on a slow pull it shook.
                 switch shelf {
-                case .playlists: RecentlyPlayedShelf(layout: playlistsLayout) { header(controls: $0) }
+                case .playlists: PlaylistShelf(layout: playlistsLayout) { header(controls: $0) }
                 case .albums: AlbumShelf(layout: albumsLayout, order: albumOrder) { header(controls: $0) }
                 case .folders: FolderShelf(layout: foldersLayout, order: folderOrder) { header(controls: $0) }
                 }
@@ -311,6 +311,15 @@ struct PlaylistTile: View {
                     let folder = Folder(sourceID: sourceID, path: path)
                     let hidden = app.isHiddenFromAlbums(folder)
                     Divider()
+                    if app.listed.contains(summary.source) {
+                        Button("Remove From Playlists", systemImage: "minus.circle") {
+                            Task { await app.setListed(summary.source, false) }
+                        }
+                    } else {
+                        Button("Add to Playlists", systemImage: "plus.circle") {
+                            Task { await app.setListed(summary.source, true) }
+                        }
+                    }
                     Toggle(
                         "Hide From Albums", systemImage: "square.stack",
                         isOn: Binding {
@@ -404,8 +413,8 @@ struct PlayingIndicator: View {
     }
 }
 
-/// The playlists played, the latest first.
-struct RecentlyPlayedShelf<Header: View>: View {
+/// The playlists added to the shelf (plan D20), the latest played first.
+struct PlaylistShelf<Header: View>: View {
     let layout: Layout
     /// Given whether there's anything to show (true until loaded).
     @ViewBuilder let header: (Bool) -> Header
@@ -420,16 +429,16 @@ struct RecentlyPlayedShelf<Header: View>: View {
         } footer: {
             if playlists?.isEmpty == true {
                 ContentUnavailableView(
-                    "Nothing played yet", systemImage: "music.note.list",
-                    description: Text("Folders and albums you play show up here, the latest first.")
+                    "No playlists yet", systemImage: "music.note.list",
+                    description: Text("Add folders to Playlists from Folders.")
                 )
                 .padding(.top, 60)
             }
         }
         .refreshable { await app.refresh() }
-        // Again when a scan changed the library or another playlist starts playing.
-        .task(id: [app.libraryRevision, app.player?.playlist?.id.map(Int.init) ?? -1]) {
-            let loaded = (try? await app.scanner?.database.recentlyPlayed()) ?? []
+        // Again when a scan changed the library, the shelf changed or another playlist starts playing.
+        .task(id: [AnyHashable(app.libraryRevision), app.listed, app.player?.playlist?.id]) {
+            let loaded = (try? await app.scanner?.database.listedPlaylists()) ?? []
             guard !Task.isCancelled else { return }  // a newer load replaces this one: keep what's shown
             playlists = loaded
         }
@@ -679,11 +688,13 @@ struct SearchResultsList: View {
             guard !Task.isCancelled else { return }  // the next keystroke's search replaces this one
             results = found
         }
-        .task(id: app.libraryRevision) {
+        .task(id: [AnyHashable(app.libraryRevision), app.listed]) {
             guard let database = app.scanner?.database else { return }
-            let (played, all) = ((try? await database.recentlyPlayed()) ?? [], (try? await database.allFolders()) ?? [])
+            let (shelf, all) = (
+                (try? await database.listedPlaylists()) ?? [], (try? await database.allFolders()) ?? []
+            )
             guard !Task.isCancelled else { return }
-            (playlists, folders) = (played, all)
+            (playlists, folders) = (shelf, all)
         }
     }
 

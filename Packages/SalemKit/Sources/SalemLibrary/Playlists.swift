@@ -93,6 +93,27 @@ extension LibraryDatabase {
         }
     }
 
+    /// The playlists on the Playlists shelf (plan D20), the latest played first, then those never played; those whose
+    /// folder or album is gone are left out.
+    public func listedPlaylists() async throws -> [PlaylistSummary] {
+        try await writer.read { db in
+            try Playlist.fetchAll(
+                db,
+                sql: """
+                    SELECT playlist.* FROM playlist LEFT JOIN playlistState ON playlistState.playlistID = playlist.id
+                    WHERE playlist.listed ORDER BY playlistState.playedAt DESC NULLS LAST, playlist.id DESC
+                    """
+            ).compactMap { try Self.summary(of: $0.source, db) }
+        }
+    }
+
+    /// The sources of the playlists on the Playlists shelf, gone or not: what menus offer to add or remove.
+    public func listedSources() async throws -> Set<PlaylistSource> {
+        try await writer.read { db in
+            Set(try Playlist.fetchAll(db, sql: "SELECT * FROM playlist WHERE listed").map(\.source))
+        }
+    }
+
     /// How lists show `source`; nil when its folder or album is gone.
     public func summary(of source: PlaylistSource) async throws -> PlaylistSummary? {
         try await writer.read { try Self.summary(of: source, $0) }
@@ -179,6 +200,16 @@ extension LibraryDatabase {
     /// The `source` column's value: the same JSON GRDB writes for it (sorted keys), so a lookup matches it exactly.
     private static func key(of source: PlaylistSource) throws -> String {
         String(decoding: try Playlist.databaseJSONEncoder(for: "source").encode(source), as: UTF8.self)
+    }
+
+    /// Adds the playlist of `source` to the Playlists shelf, or takes it off (plan D20); created with `rules` the first
+    /// time. Only the shelf changes: its rules and queue stay. `listed` isn't a `Playlist` property on purpose, so a
+    /// copy held while it plays can't write it back stale.
+    public func setListed(_ listed: Bool, _ source: PlaylistSource, rules: PlaybackRules = PlaybackRules()) throws {
+        guard let id = try playlist(for: source, rules: rules).id else { return }
+        try writer.write {
+            try $0.execute(sql: "UPDATE playlist SET listed = ? WHERE id = ?", arguments: [listed, id])
+        }
     }
 
     public func update(_ playlist: Playlist) throws {

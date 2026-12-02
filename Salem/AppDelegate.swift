@@ -21,6 +21,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     private(set) var rulesRevision = 0
     /// The folders hidden from albums (plan D19), loaded at launch.
     private(set) var hiddenFromAlbums: Set<Folder> = []
+    /// The playlists on the Playlists shelf (plan D20), loaded at launch.
+    private(set) var listed: Set<PlaylistSource> = []
     /// Nil only if the library couldn't be opened at launch (logged).
     @ObservationIgnored private(set) var scanner: LibraryScanner?
     /// Nil like `scanner`. Restored at launch, paused where it was left (plan D10). Observable itself.
@@ -79,7 +81,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             systemControls = SystemControls(controller: player, database: database, artwork: artwork)
             player.restore()
             self.player = player
-            Task { hiddenFromAlbums = (try? await database.foldersHiddenFromAlbums()) ?? [] }
+            Task {
+                hiddenFromAlbums = (try? await database.foldersHiddenFromAlbums()) ?? []
+                listed = (try? await database.listedSources()) ?? []
+            }
             if !isSynthetic { startSync(scanner, in: library) }
         } catch {
             log.fault("Couldn't open the library: \(error)")
@@ -220,6 +225,17 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             log.error("Hide from albums: \(error)")
         }
         await libraryChanged()
+    }
+
+    /// Adds a playlist to the Playlists shelf or takes it off (plan D20); its rules and queue stay.
+    func setListed(_ source: PlaylistSource, _ on: Bool) async {
+        guard let database = scanner?.database else { return }
+        do {
+            try database.setListed(on, source, rules: .appDefaults)
+            listed = try await database.listedSources()
+        } catch {
+            log.error("Playlists shelf: \(error)")
+        }
     }
 
     /// Views reload, and the queue playing follows its folder or album.
