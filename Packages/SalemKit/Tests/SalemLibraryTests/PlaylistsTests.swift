@@ -141,4 +141,39 @@ struct PlaylistsTests {
         let database = try LibraryDatabase(queue)
         #expect(try await database.listedSources() == [.folder(sourceID: 1, path: "Played")])
     }
+
+    /// Made by hand and on the shelf; each track once, in the order given; one not on this device stays listed but
+    /// isn't played; deleting it leaves the tracks in the library.
+    @Test func aCustomPlaylistKeepsItsTracksInOrder() async throws {
+        try await addAlbum()  // a and b (with a cover), and c
+        let created = try database.createPlaylist(named: "Road Trip", rules: PlaybackRules(shuffle: true))
+        let road = created.source
+        #expect(try await database.listedPlaylists().map(\.title) == ["Road Trip"])
+        #expect(try await database.summary(of: road)?.artworkID == nil)  // empty: no cover yet
+
+        #expect(try database.add(["c", "gone", "a", "c"], to: road) == 3)  // "gone" isn't on this device
+        #expect(try database.add(["a", "b"], to: road) == 1)
+        #expect(try await database.customTrackIDs(of: road) == ["c", "gone", "a", "b"])
+        #expect(try await database.trackIDs(of: road) == ["c", "a", "b"])  // what plays
+        #expect(try await database.summary(of: road)?.artworkID == "cover")  // b's, the first with one
+
+        try database.setTracks(["b", "gone", "b", "c"], of: road)  // reordered, a removed
+        #expect(try await database.customTrackIDs(of: road) == ["b", "gone", "c"])
+        #expect(try database.add(["a"], to: road) == 1)
+        #expect(try await database.customTrackIDs(of: road) == ["b", "gone", "c", "a"])
+
+        try database.renamePlaylist(road, to: "Night Drive")
+        #expect(try await database.summary(of: road)?.title == "Night Drive")
+        #expect(try database.savedPlaylist(for: road)?.rules.shuffle == true)
+
+        let other = try database.createPlaylist(named: "Night Drive").source  // same name, another playlist
+        #expect(other != road)
+        try database.deletePlaylist(road)
+        #expect(try await database.customTrackIDs(of: road) == nil)
+        #expect(try await database.trackIDs(of: road) == nil)
+        #expect(try await database.listedSources() == [other])
+        #expect(try database.track("a") != nil)
+        let rows = try await database.writer.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM playlistTrack") }
+        #expect(rows == 0)
+    }
 }
