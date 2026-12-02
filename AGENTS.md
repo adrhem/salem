@@ -112,7 +112,7 @@ Adding a module: create `Sources/<Name>/` and `Tests/<Name>Tests/` with at least
 - **Secondary controls are icon-only** (SF Symbols), always with an `accessibilityLabel`; state toggles (shuffle, repeat) also carry an `accessibilityValue`.
 - **Active state** = the accent color; **inactive** = `.secondary`.
 - **System components first:** `AVRoutePickerView` for AirPlay, `.sheet` with detents for secondary views, `Menu` for contextual actions, `.popover` for short details.
-- **Every playback control** stays in sync with `MPRemoteCommandCenter` / `MPNowPlayingInfoCenter` (lock screen, Control Center, CarPlay). Shuffle and repeat aren't there yet: they join with CarPlay (Phase 6).
+- **Every playback control** stays in sync with `MPRemoteCommandCenter` / `MPNowPlayingInfoCenter` (lock screen, Control Center, CarPlay). Shuffle and repeat show only in CarPlay.
 
 ## Decision log
 

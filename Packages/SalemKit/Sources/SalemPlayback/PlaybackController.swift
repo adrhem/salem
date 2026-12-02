@@ -21,7 +21,8 @@ public final class PlaybackController {
     public private(set) var queue: QueueState?
     public private(set) var isPlaying = false
 
-    /// Called after anything the system's Now Playing shows changed: the track, playing or paused, a seek.
+    /// Called after anything the system's Now Playing shows changed: the track, playing or paused, a seek, shuffle or
+    /// repeat.
     @ObservationIgnored public var onChange: (() -> Void)?
     /// The rules a playlist starts with, read when it's first played: the app's defaults (plan D15). Changing them
     /// later leaves existing playlists as they are.
@@ -279,6 +280,7 @@ public final class PlaybackController {
         }
         upcoming = queue?.next(rules: rules, using: &rng)
         engine.refreshUpcoming()
+        onChange?()
     }
 
     // ponytail: the whole queue is encoded and written on the main thread at each track change. For 20,000 tracks:

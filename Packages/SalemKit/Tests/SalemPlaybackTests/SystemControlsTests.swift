@@ -8,10 +8,10 @@ import Testing
     import UIKit
 #endif
 
-/// Now Playing follows the controller. One test, because the info center is shared by the whole process.
+/// Now Playing follows the controller. One test, because the info and command centers are shared by the whole process.
 @MainActor
 struct SystemControlsTests {
-    @Test func nowPlayingFollowsPlayPauseAndSeek() throws {
+    @Test func nowPlayingFollowsPlayPauseSeekShuffleAndRepeat() throws {
         let engine = FakeEngine()
         let controller = PlaybackControllerTests.controller(engine, try .inMemory())
         let controls = SystemControls(
@@ -27,6 +27,15 @@ struct SystemControlsTests {
         #expect(center.nowPlayingInfo?[MPNowPlayingInfoPropertyElapsedPlaybackTime] as? Double == 12)
         controller.pause()
         #expect(center.nowPlayingInfo?[MPNowPlayingInfoPropertyPlaybackRate] as? Double == 0)
+
+        // CarPlay draws its shuffle and repeat buttons from these.
+        let commands = MPRemoteCommandCenter.shared()
+        #expect(commands.changeShuffleModeCommand.currentShuffleType == .off)
+        #expect(commands.changeRepeatModeCommand.currentRepeatType == .off)
+        controller.setShuffle(true)
+        controller.setRepeat(.one)
+        #expect(commands.changeShuffleModeCommand.currentShuffleType == .items)
+        #expect(commands.changeRepeatModeCommand.currentRepeatType == .one)
         _ = controls
     }
 

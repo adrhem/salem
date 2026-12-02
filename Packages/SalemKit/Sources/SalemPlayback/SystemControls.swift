@@ -36,29 +36,42 @@ public final class SystemControls {
     private func addCommands() {
         let center = MPRemoteCommandCenter.shared()
         let controller = controller
-        Self.on(center.playCommand) { _ in controller.play() }
-        Self.on(center.pauseCommand) { _ in controller.pause() }
-        Self.on(center.togglePlayPauseCommand) { _ in controller.togglePlayPause() }
-        Self.on(center.nextTrackCommand) { _ in controller.next() }
-        Self.on(center.previousTrackCommand) { _ in controller.previous() }
-        Self.on(center.changePlaybackPositionCommand) { position in
-            if let position { controller.seek(to: position) }
+        Self.on(center.playCommand, "play") { _ in controller.play() }
+        Self.on(center.pauseCommand, "pause") { _ in controller.pause() }
+        Self.on(center.togglePlayPauseCommand, "toggle") { _ in controller.togglePlayPause() }
+        Self.on(center.nextTrackCommand, "next") { _ in controller.next() }
+        Self.on(center.previousTrackCommand, "previous") { _ in controller.previous() }
+        Self.on(center.changePlaybackPositionCommand, "position") { event in
+            if let position = event.position { controller.seek(to: position) }
+        }
+        // Shown in CarPlay's Now Playing; the lock screen and Control Center don't show them.
+        Self.on(center.changeShuffleModeCommand, "shuffle") { event in
+            if let shuffle = event.shuffle { controller.setShuffle(shuffle) }
+        }
+        Self.on(center.changeRepeatModeCommand, "repeat") { event in
+            if let mode = event.repeatMode { controller.setRepeat(mode) }
         }
     }
 
     // MediaPlayer calls these closures on its own queues. Formed in a main-actor method they would be isolated to the
     // main actor, and Swift 6 stops the app when they're called elsewhere. So they're formed here, nonisolated, and hop.
 
-    /// Runs `action` on the main actor for each `command`, with the target second of a scrub on the lock screen.
+    /// Runs `action` on the main actor for each `command`, with what its event carries. Each one is logged as a notice,
+    /// which the device keeps (`log collect`): a car's buttons can only be checked in the car.
     private nonisolated static func on(
-        _ command: MPRemoteCommand, _ action: @escaping @MainActor @Sendable (TimeInterval?) -> Void
+        _ command: MPRemoteCommand, _ name: StaticString,
+        _ action: @escaping @MainActor @Sendable (RemoteEvent) -> Void
     ) {
         command.addTarget { event in
-            let position = (event as? MPChangePlaybackPositionCommandEvent)?.positionTime
-            Task { @MainActor in action(position) }
+            let remote = RemoteEvent(event)
+            log.notice("Remote command: \(name, privacy: .public) \(remote.description, privacy: .public)")
+            Task { @MainActor in action(remote) }
             return .success
         }
     }
+
+    private nonisolated static let log = Logger(
+        subsystem: Bundle.main.bundleIdentifier ?? "Salem", category: "playback")
 
     #if canImport(UIKit)
         nonisolated static func artwork(_ image: UIImage) -> MPMediaItemArtwork {
@@ -69,6 +82,9 @@ public final class SystemControls {
     /// Publishes the current track, its position and whether it plays. The system moves the position on by itself
     /// from the rate, so this runs only on changes (`PlaybackController.onChange`), not on a timer.
     func update() {
+        let commands = MPRemoteCommandCenter.shared()
+        commands.changeShuffleModeCommand.currentShuffleType = controller.rules.shuffle ? .items : .off
+        commands.changeRepeatModeCommand.currentRepeatType = MPRepeatType(controller.rules.repeatMode)
         let center = MPNowPlayingInfoCenter.default()
         guard let id = controller.queue?.current else {
             shown = nil
@@ -125,4 +141,47 @@ public final class SystemControls {
             ]
         }
     #endif
+}
+
+/// What a remote command's event carries, read where MediaPlayer calls: the event itself isn't Sendable.
+struct RemoteEvent: Sendable, CustomStringConvertible {
+    /// The second to go to, from a scrub.
+    var position: TimeInterval?
+    var shuffle: Bool?
+    var repeatMode: RepeatMode?
+
+    init(_ event: MPRemoteCommandEvent) {
+        position = (event as? MPChangePlaybackPositionCommandEvent)?.positionTime
+        // CarPlay's button steps through off, items, collections (albums), and asks for the step after the one
+        // published. Salem shuffles tracks only and publishes items when on, so collections, the step after it, is off.
+        shuffle = (event as? MPChangeShuffleModeCommandEvent).map { $0.shuffleType == .items }
+        repeatMode = (event as? MPChangeRepeatModeCommandEvent).map { RepeatMode($0.repeatType) }
+    }
+
+    var description: String {
+        [position.map { "at \($0) s" }, shuffle.map { $0 ? "on" : "off" }, repeatMode.map { "\($0)" }]
+            .compactMap { $0 }.joined(separator: " ")
+    }
+}
+
+extension RepeatMode {
+    init(_ type: MPRepeatType) {
+        self =
+            switch type {
+            case .one: .one
+            case .all: .all
+            default: .off
+            }
+    }
+}
+
+extension MPRepeatType {
+    init(_ mode: RepeatMode) {
+        self =
+            switch mode {
+            case .off: .off
+            case .one: .one
+            case .all: .all
+            }
+    }
 }
