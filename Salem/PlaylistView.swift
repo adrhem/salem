@@ -52,7 +52,6 @@ struct AlbumView: View {
     @Environment(AppDelegate.self) private var app
     @State private var album: Album?
     @State private var artist: Artist?
-    @State private var showsArtist = false
     @State private var tracks: [Track] = []
 
     var body: some View {
@@ -61,7 +60,7 @@ struct AlbumView: View {
                 Section {
                     PlaylistHeader(
                         source: .album(id: id), title: album.title, subtitle: album.artist,
-                        showArtist: artist.map { _ in { showsArtist = true } },
+                        showArtist: artist.map { artist in { app.show(artist) } },
                         details: details(album), artworkIDs: album.artworkID.map { [$0] } ?? [],
                         canPlay: !tracks.isEmpty)
                 }
@@ -84,8 +83,6 @@ struct AlbumView: View {
                 }
             }
         }
-        // On the List, not in its row: a destination inside a lazy container can be lost.
-        .navigationDestination(isPresented: $showsArtist) { artist.map(ArtistView.init) }
         .navigationTitle(album?.title ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarVisibility(.hidden, for: .tabBar)  // a playlist gets the whole screen; the mini player stays

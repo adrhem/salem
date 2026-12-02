@@ -7,10 +7,11 @@ struct RootView: View {
     @State private var showsNowPlaying = false
 
     var body: some View {
-        TabView {
-            Tab("Library", systemImage: "music.note.square.stack") { LibraryView() }
-            Tab("Sources", systemImage: "externaldrive") { NavigationStack { SourcesView() } }
-            Tab("Settings", systemImage: "gear") { NavigationStack { SettingsView() } }
+        @Bindable var app = app
+        TabView(selection: $app.tab) {
+            Tab("Library", systemImage: "music.note.square.stack", value: .library) { LibraryView() }
+            Tab("Sources", systemImage: "externaldrive", value: .sources) { NavigationStack { SourcesView() } }
+            Tab("Settings", systemImage: "gear", value: .settings) { NavigationStack { SettingsView() } }
         }
         .tabBarMinimizeBehavior(.onScrollDown)  // the tabs shrink to one while scrolling down, back on scrolling up
         .tabViewBottomAccessory(isEnabled: app.player?.queue?.current != nil) {
@@ -27,6 +28,10 @@ struct RootView: View {
         .newPlaylistAlert(isActive: !showsNowPlaying)
         .tint(accent.color)
     }
+}
+
+enum AppTab: Hashable {
+    case library, sources, settings
 }
 
 /// The one accent color, chosen in Settings. System colors, so each adapts to dark mode and Increase Contrast.

@@ -5,8 +5,11 @@ import SwiftUI
 /// The Library tab: playlists played, albums and folders, and search over all of it. Every playlist screen is reached
 /// by its `PlaylistSource`, an artist's by its `Artist`.
 struct LibraryView: View {
+    @Environment(AppDelegate.self) private var app
+
     var body: some View {
-        NavigationStack {
+        @Bindable var app = app
+        NavigationStack(path: $app.libraryPath) {
             LibraryHome()
                 .navigationDestination(for: PlaylistSource.self) { source in
                     switch source {

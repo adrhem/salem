@@ -5,13 +5,17 @@ import SalemPlayback
 import SwiftUI
 
 /// The current track, large. One kind of element per level (AGENTS.md, Now Playing layout): the cover; title, artist
-/// and album; the position with the format beside it; the playback controls; and a bottom bar of ways out (AirPlay,
-/// Up Next, a menu of actions). The cover takes the room that's left, so the rest fits an iPhone SE.
+/// (a link to their albums) and album; the position with the format beside it; the playback controls; and a bottom
+/// bar of ways out (Up Next, AirPlay, a menu of actions). The cover takes the room that's left, so the rest fits an iPhone SE.
 struct NowPlayingView: View {
     @Environment(AppDelegate.self) private var app
     @AppStorage(Accent.key) private var accent = Accent.red
     @State private var showsCover = false
     @State private var showsUpNext = false
+    @Environment(\.dismiss) private var dismiss
+    /// The playing track's album and its artist (plan D14); nil when it forms none, or none is tagged.
+    @State private var album: AlbumID?
+    @State private var artist: Artist?
 
     var body: some View {
         Group {
@@ -31,7 +35,13 @@ struct NowPlayingView: View {
                     .frame(maxHeight: .infinity)  // what's left: smaller on an SE, never pushing the controls out
                     VStack(spacing: 2) {
                         Text(track.title ?? "Untitled").font(.title3.bold())
-                        if let artist = track.artist { Text(artist).foregroundStyle(.secondary) }
+                        if let name = track.artist {
+                            if let artist {
+                                Button(name) { go(to: artist) }.accessibilityHint("Shows their albums")
+                            } else {
+                                Text(name).foregroundStyle(.secondary)
+                            }
+                        }
                         if let album = track.album { Text(album).foregroundStyle(.secondary) }
                     }
                     .lineLimit(1)
@@ -58,13 +68,22 @@ struct NowPlayingView: View {
                     .labelStyle(.iconOnly)
                     .tint(.primary)
                     HStack(spacing: 72) {
-                        AirPlayButton(activeTint: accent.color).frame(width: 44, height: 44)
                         Button("Up Next", systemImage: "list.bullet") { showsUpNext = true }
                             .labelStyle(.iconOnly)
                             .foregroundStyle(showsUpNext ? AnyShapeStyle(accent.color) : AnyShapeStyle(.secondary))
                             .frame(width: 44, height: 44)
+                        AirPlayButton(activeTint: accent.color).frame(width: 44, height: 44)
                         Menu {
                             AddToPlaylistMenu(addition: .tracks([id]))
+                            // Not while that album is what plays: it's where you came from.
+                            if let album, player.playlist?.source != .album(id: album) {
+                                Button("Go to Album", systemImage: "square.stack") {
+                                    go(to: PlaylistSource.album(id: album))
+                                }
+                            }
+                            if let artist {
+                                Button("Go to Artist", systemImage: "music.microphone") { go(to: artist) }
+                            }
                         } label: {
                             Image(systemName: "ellipsis").frame(width: 44, height: 44)
                         }
@@ -76,6 +95,14 @@ struct NowPlayingView: View {
                 .padding(.horizontal, 24)
                 .padding(.top, 32)
                 .padding(.bottom, 8)
+                .task(id: track.albumKey) {
+                    var found: (AlbumID?, Artist?) = (nil, nil)
+                    if let key = track.albumKey, let database = app.scanner?.database {
+                        found = ((try? await database.album(key))?.id, try? await database.artist(of: key))
+                    }
+                    guard !Task.isCancelled else { return }
+                    (album, artist) = found
+                }
                 .sheet(isPresented: $showsUpNext) {
                     UpNextView(player: player)
                         .presentationDetents([.medium, .large])
@@ -86,6 +113,12 @@ struct NowPlayingView: View {
             }
         }
         .newPlaylistAlert()  // "New Playlist…" from the menu above: this sheet covers RootView's
+    }
+
+    /// Closes Now Playing and opens `destination` in the Library tab.
+    private func go(to destination: some Hashable) {
+        app.show(destination)
+        dismiss()
     }
 }
 
