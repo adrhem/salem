@@ -5,8 +5,6 @@ struct RootView: View {
     @Environment(AppDelegate.self) private var app
     @AppStorage(Accent.key) private var accent = Accent.red
     @State private var showsNowPlaying = false
-    /// What the New Playlist alert adds: kept here, since `addingToNewPlaylist` is cleared as the alert closes.
-    @State private var adding: Addition?
 
     var body: some View {
         TabView {
@@ -25,21 +23,8 @@ struct RootView: View {
                 .tint(accent.color)
                 .presentationDragIndicator(.visible)  // the grabber: swipe down to close
         }
-        // "New Playlist…" from any "Add to Playlist" menu: one alert for all of them.
-        .nameAlert(
-            "New Playlist", button: "Create",
-            isPresented: Binding {
-                app.addingToNewPlaylist != nil
-            } set: {
-                if !$0 { app.addingToNewPlaylist = nil }
-            }
-        ) { name in
-            let addition = adding
-            Task { await app.createPlaylist(named: name, adding: addition) }
-        }
-        .onChange(of: app.addingToNewPlaylist) { _, new in
-            if let new { adding = new }
-        }
+        // "New Playlist…" from any "Add to Playlist" menu; Now Playing, a sheet over this, has its own.
+        .newPlaylistAlert(isActive: !showsNowPlaying)
         .tint(accent.color)
     }
 }
@@ -61,5 +46,38 @@ enum Accent: String, CaseIterable {
         case .indigo: .indigo
         case .purple: .purple
         }
+    }
+}
+
+extension View {
+    /// The name alert for "New Playlist…" in an "Add to Playlist" menu, once per screen that can show one: an alert
+    /// can't show over a sheet presented above its view.
+    func newPlaylistAlert(isActive: Bool = true) -> some View {
+        modifier(NewPlaylistAlert(isActive: isActive))
+    }
+}
+
+private struct NewPlaylistAlert: ViewModifier {
+    let isActive: Bool
+    @Environment(AppDelegate.self) private var app
+    /// What it adds: kept here, since `addingToNewPlaylist` is cleared as the alert closes.
+    @State private var adding: Addition?
+
+    func body(content: Content) -> some View {
+        content
+            .nameAlert(
+                "New Playlist", button: "Create",
+                isPresented: Binding {
+                    isActive && app.addingToNewPlaylist != nil
+                } set: {
+                    if !$0 { app.addingToNewPlaylist = nil }
+                }
+            ) { name in
+                let addition = adding
+                Task { await app.createPlaylist(named: name, adding: addition) }
+            }
+            .onChange(of: app.addingToNewPlaylist) { _, new in
+                if let new { adding = new }
+            }
     }
 }

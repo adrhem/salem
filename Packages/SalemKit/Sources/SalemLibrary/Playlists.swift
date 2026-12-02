@@ -139,6 +139,19 @@ extension LibraryDatabase {
         }
     }
 
+    /// Where a track's file came from: its source's name and its path there; the first copy when there are several.
+    public func location(of track: TrackID) async throws -> (source: String, path: String)? {
+        try await writer.read { db in
+            try Row.fetchOne(
+                db,
+                sql: """
+                    SELECT source.name, syncEntry.path FROM syncEntry JOIN source ON source.id = syncEntry.sourceID
+                    WHERE blobID = ? ORDER BY sourceID, path LIMIT 1
+                    """, arguments: [track]
+            ).map { (source: $0["name"], path: $0["path"]) }
+        }
+    }
+
     /// The album `id`, nil when no track has it anymore.
     public func album(_ id: AlbumID) async throws -> Album? {
         try await writer.read { try Album.fetchOne($0, sql: Album.sql(where: "albumKey = ?"), arguments: [id]) }

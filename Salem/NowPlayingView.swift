@@ -1,68 +1,148 @@
+import AVKit
+import MediaPlayer
 import SalemCore
 import SalemLibrary
 import SalemPlayback
 import SwiftUI
 
-/// The current track, large: cover, title, position, and the few controls that matter.
+/// The current track, large. One kind of element per level (AGENTS.md, Now Playing layout): the cover; title and
+/// artist with a menu of actions; the position with the format beside it; the playback controls; the volume; and a
+/// bottom bar of ways out (AirPlay, Up Next). The cover takes the room that's left, so the rest fits an iPhone SE.
 struct NowPlayingView: View {
     @Environment(AppDelegate.self) private var app
+    @AppStorage(Accent.key) private var accent = Accent.red
     @State private var showsCover = false
     @State private var showsUpNext = false
 
     var body: some View {
-        if let player = app.player, let id = player.queue?.current, let track = app.track(id) {
-            VStack(spacing: 28) {
-                Button {
-                    showsCover = true
-                } label: {
-                    Cover(url: app.coverURL(of: track))
-                        .clipShape(.rect(cornerRadius: 12))
-                        .shadow(radius: 16, y: 8)
-                }
-                .buttonStyle(.plain)
-                .disabled(track.artworkID == nil)
-                .accessibilityLabel("Show Cover")
-                .coverViewer(app.coverURL(of: track), isPresented: $showsCover)
-                VStack(spacing: 4) {
-                    Text(track.title ?? "Untitled").font(.title2.bold())
-                    Text([track.artist, track.album].compactMap(\.self).joined(separator: " · "))
-                        .foregroundStyle(.secondary)
-                }
-                .multilineTextAlignment(.center)
-                .lineLimit(2)
-                ProgressBar(player: player, duration: track.duration)
-                HStack(spacing: 48) {
-                    Button("Previous", systemImage: "backward.fill") { player.previous() }
-                    Button(
-                        player.isPlaying ? "Pause" : "Play", systemImage: player.isPlaying ? "pause.fill" : "play.fill"
-                    ) {
-                        player.togglePlayPause()
+        Group {
+            if let player = app.player, let id = player.queue?.current, let track = app.track(id) {
+                VStack(spacing: 20) {
+                    Button {
+                        showsCover = true
+                    } label: {
+                        Cover(url: app.coverURL(of: track))
+                            .clipShape(.rect(cornerRadius: 12))
+                            .shadow(radius: 16, y: 8)
                     }
-                    .font(.system(size: 44))
-                    Button("Next", systemImage: "forward.fill") { player.next() }
+                    .buttonStyle(.plain)
+                    .disabled(track.artworkID == nil)
+                    .accessibilityLabel("Show Cover")
+                    .coverViewer(app.coverURL(of: track), isPresented: $showsCover)
+                    .frame(maxHeight: .infinity)  // what's left: smaller on an SE, never pushing the controls out
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(track.title ?? "Untitled").font(.title3.bold())
+                            Text([track.artist, track.album].compactMap(\.self).joined(separator: " — "))
+                                .foregroundStyle(.secondary)
+                        }
+                        .lineLimit(1)
+                        Spacer()
+                        Menu {
+                            AddToPlaylistMenu(addition: .tracks([id]))
+                        } label: {
+                            Image(systemName: "ellipsis.circle").font(.title2)
+                        }
+                        .accessibilityLabel("More")
+                    }
+                    ProgressBar(player: player, duration: track.duration) {
+                        if let format = track.format { FormatBadge(format: format, track: id) }
+                    }
+                    HStack {
+                        ShuffleButton(player: player)
+                        Spacer()
+                        Button("Previous", systemImage: "backward.fill") { player.previous() }.font(.title)
+                        Spacer()
+                        Button(
+                            player.isPlaying ? "Pause" : "Play",
+                            systemImage: player.isPlaying ? "pause.fill" : "play.fill"
+                        ) {
+                            player.togglePlayPause()
+                        }
+                        .font(.system(size: 44))
+                        Spacer()
+                        Button("Next", systemImage: "forward.fill") { player.next() }.font(.title)
+                        Spacer()
+                        RepeatButton(player: player)
+                    }
+                    .labelStyle(.iconOnly)
+                    .tint(.primary)
+                    HStack(spacing: 12) {
+                        Image(systemName: "speaker.fill")
+                        VolumeSlider(tint: accent.color).frame(height: 34)
+                        Image(systemName: "speaker.wave.3.fill")
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityElement(children: .contain)
+                    HStack(spacing: 96) {
+                        AirPlayButton(activeTint: accent.color).frame(width: 44, height: 44)
+                        Button("Up Next", systemImage: "list.bullet") { showsUpNext = true }
+                            .labelStyle(.iconOnly)
+                            .font(.title3)
+                            .foregroundStyle(showsUpNext ? AnyShapeStyle(accent.color) : AnyShapeStyle(.secondary))
+                            .frame(width: 44, height: 44)
+                    }
                 }
-                .font(.title)
-                .labelStyle(.iconOnly)
-                .tint(.primary)
-                HStack {
-                    Button("Shuffle", systemImage: "shuffle") { player.setShuffle(!player.rules.shuffle) }
-                        .foregroundStyle(player.rules.shuffle ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
-                        .accessibilityValue(player.rules.shuffle ? "On" : "Off")
-                    Spacer()
-                    if let format = track.format { FormatBadge(format: format) }
-                    Spacer()
-                    RepeatButton(player: player)
-                    Button("Up Next", systemImage: "list.bullet") { showsUpNext = true }
-                        .foregroundStyle(.secondary)
-                        .padding(.leading, 20)
+                .padding(.horizontal, 24)
+                .padding(.top, 32)
+                .padding(.bottom, 8)
+                .sheet(isPresented: $showsUpNext) {
+                    UpNextView(player: player)
+                        .presentationDetents([.medium, .large])
+                        .presentationDragIndicator(.visible)
                 }
-                .font(.subheadline)
-                .sheet(isPresented: $showsUpNext) { UpNextView(player: player) }
+            } else {
+                ContentUnavailableView("Nothing playing", systemImage: "music.note")
             }
-            .padding(24)
-        } else {
-            ContentUnavailableView("Nothing playing", systemImage: "music.note")
         }
+        .newPlaylistAlert()  // "New Playlist…" from the menu above: this sheet covers RootView's
+    }
+}
+
+/// Shuffle: the accent when on, secondary when off; it bounces when it changes.
+struct ShuffleButton: View {
+    let player: PlaybackController
+    @AppStorage(Accent.key) private var accent = Accent.red
+
+    var body: some View {
+        let on = player.rules.shuffle
+        Button("Shuffle", systemImage: "shuffle") { player.setShuffle(!on) }
+            .font(.title3)
+            .foregroundStyle(on ? AnyShapeStyle(accent.color) : AnyShapeStyle(.secondary))
+            .symbolEffect(.bounce, value: on)
+            .accessibilityValue(on ? "On" : "Off")
+    }
+}
+
+/// An AirPlay button: the system's route picker, in the accent while playing somewhere else.
+struct AirPlayButton: UIViewRepresentable {
+    let activeTint: Color
+
+    func makeUIView(context: Context) -> AVRoutePickerView {
+        let picker = AVRoutePickerView()
+        picker.prioritizesVideoDevices = false
+        picker.tintColor = .secondaryLabel
+        picker.accessibilityLabel = "AirPlay"
+        return picker
+    }
+
+    func updateUIView(_ picker: AVRoutePickerView, context: Context) {
+        picker.activeTintColor = UIColor(activeTint)
+    }
+}
+
+/// The system volume slider: it follows the volume buttons. The Simulator doesn't draw it. AirPlay is only the
+/// `AirPlayButton` below: `showsRouteButton` is deprecated since iOS 13 and isn't used.
+struct VolumeSlider: UIViewRepresentable {
+    let tint: Color
+
+    func makeUIView(context: Context) -> MPVolumeView {
+        MPVolumeView()
+    }
+
+    func updateUIView(_ view: MPVolumeView, context: Context) {
+        view.tintColor = UIColor(tint)
     }
 }
 
@@ -93,6 +173,13 @@ struct UpNextView: View {
                             if let track = tracks[id] { row(track, isCurrent: false) } else { Text(" ") }
                         }
                         .tint(.primary)
+                        .contextMenu {
+                            if id != rows.first {
+                                Button("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") {
+                                    player.playNext(id)
+                                }
+                            }
+                        }
                     }
                     .onMove { player.moveUpNext($0, to: $1) }
                     .onDelete { player.removeUpNext($0) }
@@ -129,54 +216,72 @@ struct UpNextView: View {
     }
 }
 
-/// The playing track's codec in the accent color ("FLAC"), with a box when it's stored remuxed into MP4 (plan D2).
-/// A tap shows the details: sample rate, bit depth, channels, bitrate, how it's stored.
+/// The playing track's format and quality in the accent color ("FLAC 24/96", "AAC 256"), between the times. A tap
+/// shows the details: sample rate, bit depth, channels, bitrate, how it's stored (plan D2) and where it came from.
 struct FormatBadge: View {
     let format: AudioFormat
+    let track: TrackID
+    @Environment(AppDelegate.self) private var app
     @AppStorage(Accent.key) private var accent = Accent.red
     @State private var showsDetails = false
+    @State private var location: (source: String, path: String)?
 
     var body: some View {
         Button {
             showsDetails = true
         } label: {
-            HStack(spacing: 4) {
-                Text(format.codec)
-                if format.remuxed {
-                    Image(systemName: "shippingbox.fill").accessibilityLabel("Remuxed into MP4")
-                }
-            }
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(accent.color)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 4)
-            .background(accent.color.opacity(0.15), in: .capsule)
-            .contentShape(.capsule)
+            Text(format.quality)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(accent.color)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(accent.color.opacity(0.15), in: .capsule)
+                .contentShape(.capsule)
         }
         .buttonStyle(.plain)
         .accessibilityHint("Shows the format's details")
         .popover(isPresented: $showsDetails) {
-            FormatDetails(format: format).presentationCompactAdaptation(.popover)
+            FormatDetails(format: format, location: location).presentationCompactAdaptation(.popover)
         }
+        .task(id: track) { location = try? await app.scanner?.database.location(of: track) }
     }
 }
 
-/// The format of the playing track, one line per property.
+extension AudioFormat {
+    /// "FLAC 24/96", "ALAC 16/44.1" (bit depth / kHz), or "AAC 256" (kbps); the codec alone when that's unknown.
+    var quality: String {
+        if isLossless, let bitDepth, sampleRate > 0 {
+            let kHz = (Double(sampleRate) / 1000).formatted(.number.precision(.fractionLength(0...1)))
+            return "\(codec) \(bitDepth)/\(kHz)"
+        }
+        if !isLossless, let bitrate { return "\(codec) \(bitrate / 1000)" }
+        return codec
+    }
+}
+
+/// The format of the playing track, one line per property, and where its file came from.
 struct FormatDetails: View {
     let format: AudioFormat
+    var location: (source: String, path: String)?
 
     var body: some View {
         Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
             row("Codec", "\(format.codec), \(format.isLossless ? "lossless" : "lossy")")
-            row(
-                "Sample rate",
-                "\((Double(format.sampleRate) / 1000).formatted(.number.precision(.fractionLength(0...1)))) kHz")
+            if format.sampleRate > 0 {
+                row(
+                    "Sample rate",
+                    "\((Double(format.sampleRate) / 1000).formatted(.number.precision(.fractionLength(0...1)))) kHz")
+            }
             if let bitDepth = format.bitDepth { row("Bit depth", "\(bitDepth)-bit") }
             if let channels = format.channels {
                 row("Channels", channels == 1 ? "Mono" : channels == 2 ? "Stereo" : "\(channels)")
             }
             if let bitrate = format.bitrate { row("Bitrate", "\((bitrate / 1000).formatted()) kbps") }
             row("Stored as", format.remuxed ? "Remuxed into MP4, sample-exact" : "The original file")
+            if let location {
+                row("Source", location.source)
+                row("Path", location.path)
+            }
         }
         .font(.footnote)
         .padding()
@@ -190,16 +295,19 @@ struct FormatDetails: View {
     }
 }
 
-/// Off → all → one → off.
+/// Off → all → one → off: the accent when on, secondary when off; it bounces when it changes.
 struct RepeatButton: View {
     let player: PlaybackController
+    @AppStorage(Accent.key) private var accent = Accent.red
 
     var body: some View {
         let mode = player.rules.repeatMode
         Button("Repeat", systemImage: mode == .one ? "repeat.1" : "repeat") {
             player.setRepeat(mode == .off ? .all : mode == .all ? .one : .off)
         }
-        .foregroundStyle(mode == .off ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
+        .font(.title3)
+        .foregroundStyle(mode == .off ? AnyShapeStyle(.secondary) : AnyShapeStyle(accent.color))
+        .symbolEffect(.bounce, value: mode)
         .accessibilityValue(mode == .off ? "Off" : mode == .all ? "All" : "One")
     }
 }
@@ -209,9 +317,11 @@ struct RepeatButton: View {
 /// Letting go isn't always reported: in the Now Playing sheet, the end of a drag often never reaches
 /// `onEditingChanged` (the sheet's own drag gesture takes the touch), and the slider stayed where it was left without
 /// seeking. So a drag also seeks once it rests for a moment; a reported end seeks at once.
-struct ProgressBar: View {
+struct ProgressBar<Center: View>: View {
     let player: PlaybackController
     let duration: TimeInterval
+    /// Between the elapsed and the remaining time: the format.
+    @ViewBuilder var center: () -> Center
     /// Where the slider was dragged to, until the seek.
     @State private var scrubbing: TimeInterval?
     @State private var pendingSeek: Task<Void, Never>?
@@ -227,6 +337,8 @@ struct ProgressBar: View {
                 .accessibilityLabel("Position")
                 HStack {
                     Text(format(time))
+                    Spacer()
+                    center()
                     Spacer()
                     Text("-" + format(duration - time))
                 }

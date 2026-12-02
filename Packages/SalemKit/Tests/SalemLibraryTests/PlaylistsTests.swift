@@ -70,6 +70,8 @@ struct PlaylistsTests {
             try database.save(queue, of: id, at: Date(timeIntervalSinceReferenceDate: Double(second)))
         }
 
+        let location = try #require(try await database.location(of: "b"))
+        #expect(location.source == "Documents" && location.path == "Artist/Album/02.m4a")
         let recent = try await database.recentlyPlayed()
         #expect(recent.map(\.title) == ["Documents", "Album", "Album"])  // a source's top: its name
         #expect(recent.map(\.subtitle) == [nil, "Artist", "Artist"])

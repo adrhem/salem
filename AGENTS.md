@@ -101,6 +101,18 @@ Adding a module: create `Sources/<Name>/` and `Tests/<Name>Tests/` with at least
 - **Don't describe the UI** ("tap the Rules button"); name the destination: "in Rules".
 - **Settings sections in this order**: Playback, Sync, Appearance, then anything else.
 
+## Now Playing layout
+
+- **Each level of the screen holds one kind of element:**
+  - Metadata (format, quality) → next to the scrubber.
+  - Playback controls (shuffle, previous, play, next, repeat) → the transport row.
+  - Ways out to other views or devices (Up Next, AirPlay; later lyrics, an equalizer) → the bottom bar.
+- **Never mix** information, state toggles and navigation in one row with the same style.
+- **Secondary controls are icon-only** (SF Symbols), always with an `accessibilityLabel` and an `accessibilityValue`.
+- **Active state** = the accent color; **inactive** = `.secondary`.
+- **System components first:** `AVRoutePickerView` for AirPlay, `MPVolumeView` for volume, `.sheet` with detents for secondary views, `Menu` for contextual actions, `.popover` for short details.
+- **Every playback control** stays in sync with `MPRemoteCommandCenter` / `MPNowPlayingInfoCenter` (lock screen, Control Center, CarPlay). Shuffle and repeat aren't there yet: they join with CarPlay (Phase 6).
+
 ## Decision log
 
 | # | Decision | Status | Reason |
