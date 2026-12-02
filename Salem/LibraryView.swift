@@ -129,6 +129,20 @@ struct AddToPlaylistMenu: View {
     }
 }
 
+/// "Play Next" for a track of the playing playlist (plan D21): it moves to right after the current one. Nothing for
+/// other playlists' tracks, or the current one.
+struct PlayNextButton: View {
+    let source: PlaylistSource
+    let track: TrackID
+    @Environment(AppDelegate.self) private var app
+
+    var body: some View {
+        if let player = app.player, player.playlist?.source == source, player.queue?.current != track {
+            Button("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") { player.playNext(track) }
+        }
+    }
+}
+
 /// Creates a custom playlist, asking its name.
 struct NewPlaylistButton: View {
     @Environment(AppDelegate.self) private var app
@@ -769,7 +783,10 @@ struct TrackList: View {
                         isCurrent: app.player?.queue?.current == entry.track.blobID)
                 }
                 .tint(.primary)
-                .contextMenu { AddToPlaylistMenu(addition: .tracks([entry.track.blobID])) }
+                .contextMenu {
+                    PlayNextButton(source: .folder(folder), track: entry.track.blobID)
+                    AddToPlaylistMenu(addition: .tracks([entry.track.blobID]))
+                }
             }
         }
     }

@@ -77,7 +77,10 @@ struct AlbumView: View {
                             isCurrent: app.player?.queue?.current == track.blobID)
                     }
                     .tint(.primary)
-                    .contextMenu { AddToPlaylistMenu(addition: .tracks([track.blobID])) }
+                    .contextMenu {
+                        PlayNextButton(source: .album(id: id), track: track.blobID)
+                        AddToPlaylistMenu(addition: .tracks([track.blobID]))
+                    }
                 }
             }
         }
@@ -146,7 +149,10 @@ struct CustomPlaylistView: View {
                                 isCurrent: app.player?.queue?.current == track.blobID)
                         }
                         .tint(.primary)
-                        .contextMenu { AddToPlaylistMenu(addition: .tracks([track.blobID]), excluding: source) }
+                        .contextMenu {
+                            PlayNextButton(source: source, track: track.blobID)
+                            AddToPlaylistMenu(addition: .tracks([track.blobID]), excluding: source)
+                        }
                     } else {
                         Text("Not on This iPhone").foregroundStyle(.secondary)
                     }

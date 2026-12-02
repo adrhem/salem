@@ -50,6 +50,8 @@ public struct QueueState: Codable, Equatable, Sendable {
             state.position = 0
             if rules.shuffle {
                 state.order = Self.shuffledCycle(count: order.count, avoiding: order[position], using: &rng)
+            } else {
+                state.order = Array(trackIDs.indices)  // an order edited in Up Next lasts one cycle (D21)
             }
         }
         state.elapsed = 0
@@ -107,6 +109,54 @@ public struct QueueState: Codable, Equatable, Sendable {
         }
         state.elapsed = 0
         state.lastPlayed = track
+        return state
+    }
+
+    // MARK: Up Next (plan D21)
+    //
+    // Edits to what's left of this cycle. Each keeps `order` a full permutation, so every track still plays once per
+    // cycle, and lasts until the cycle ends.
+
+    /// The tracks after the current one in this cycle, in the order they'll play.
+    public var upNext: [TrackID] {
+        guard position + 1 < order.count else { return [] }
+        return order[(position + 1)...].map { trackIDs[$0] }
+    }
+
+    /// Moves the tracks at `offsets` of `upNext` to `destination`, as a `List` reorder gives them (`destination` counts
+    /// the moved tracks still in place).
+    public func movingUpNext(_ offsets: IndexSet, to destination: Int) -> QueueState {
+        let start = position + 1
+        let rest = Array(order[start...])
+        let moved = offsets.map { rest[$0] }
+        var kept = rest.indices.filter { !offsets.contains($0) }.map { rest[$0] }
+        kept.insert(contentsOf: moved, at: destination - offsets.count(in: 0..<destination))
+        var state = self
+        state.order = Array(order[..<start]) + kept
+        return state
+    }
+
+    /// Takes the tracks at `offsets` of `upNext` out of this cycle: they count as played, placed before what was
+    /// played, so the cycle stays a full permutation (going back far enough reaches them).
+    public func removingUpNext(_ offsets: IndexSet) -> QueueState {
+        let start = position + 1
+        let rest = Array(order[start...])
+        var state = self
+        state.order =
+            offsets.map { rest[$0] } + order[..<start] + rest.indices.filter { !offsets.contains($0) }.map { rest[$0] }
+        state.position = position + offsets.count
+        return state
+    }
+
+    /// Moves `track` to right after the current one; nil if it isn't in this queue or is the current one. A track
+    /// already played this cycle plays again, leaving its earlier slot, so it's still once per cycle.
+    public func playingNext(_ track: TrackID) -> QueueState? {
+        guard let index = trackIDs.firstIndex(of: track), let slot = order.firstIndex(of: index), slot != position
+        else { return nil }
+        var state = self
+        state.order.remove(at: slot)
+        if slot < position { state.position -= 1 }
+        state.order.insert(index, at: state.position + 1)
         return state
     }
 

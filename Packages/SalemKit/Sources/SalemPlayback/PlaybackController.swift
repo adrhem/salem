@@ -129,10 +129,24 @@ public final class PlaybackController {
         if state.current != queue.current {
             return load(state, playing: engine.isPlaying)
         }
-        self.queue = state
-        persist(state, of: id)
-        upcoming = state.next(rules: rules, using: &rng)
-        engine.refreshUpcoming()
+        requeue(state, of: id)
+    }
+
+    // MARK: Up Next (plan D21): edits to what's left of this cycle; the track playing goes on.
+
+    /// Reorders `upNext`, as a `List` move gives it.
+    public func moveUpNext(_ offsets: IndexSet, to destination: Int) {
+        editUpNext { $0.movingUpNext(offsets, to: destination) }
+    }
+
+    /// Takes tracks of `upNext` out of this cycle.
+    public func removeUpNext(_ offsets: IndexSet) {
+        editUpNext { $0.removingUpNext(offsets) }
+    }
+
+    /// Plays `track`, from the playing playlist, right after the current one.
+    public func playNext(_ track: TrackID) {
+        editUpNext { $0.playingNext(track) }
     }
 
     /// Plays what's loaded; nothing when nothing is (never played, or the playlist was deleted).
@@ -239,6 +253,19 @@ public final class PlaybackController {
         // The property, not the parameter: that one is nil for a skip, a jump or a rescan within the playlist.
         if let id = self.playlist?.id { persist(state, of: id) }
         onChange?()
+    }
+
+    private func editUpNext(_ change: (QueueState) -> QueueState?) {
+        guard let queue = liveQueue, let id = playlist?.id, let state = change(queue) else { return }
+        requeue(state, of: id)
+    }
+
+    /// A new order after the current track: saved, and the engine queues its next track. The current one goes on.
+    private func requeue(_ state: QueueState, of playlistID: Int64) {
+        queue = state
+        persist(state, of: playlistID)
+        upcoming = state.next(rules: rules, using: &rng)
+        engine.refreshUpcoming()
     }
 
     /// New rules: saved, and the upcoming track recomputed with them.

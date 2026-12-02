@@ -255,6 +255,12 @@ Rules are edited in a per-playlist settings screen (Phase 3). New playlists star
 - "Remove From Playlists" takes one off the shelf and keeps its rules and queue: coming back to it still follows `onReturn`. This replaces the "forget a played playlist" candidate.
 - Stored as `playlist.listed` (migration `v4`): folders played before it stay listed, albums leave. It isn't a property of the `Playlist` value, so a copy held while it plays can't write it back stale.
 
+### D21. Up Next edits the playing cycle ✅
+
+- Up Next (from Now Playing) lists what plays after the current track in this cycle, in order, with the playlist's shuffle and repeat. A tap plays a track now (D10 jump). Tracks can be reordered and removed there, and "Play Next" on a track of the playing playlist moves it to right after the current one.
+- Edits stay inside the playlist's own queue and keep each cycle a full permutation (D10): a removed track counts as played this cycle, and a track played already that is played next leaves its earlier slot. They're saved with the queue and last until the cycle ends: the next cycle is the natural order again, or a new shuffle. A change to the playlist's tracks (a sync, a reorder) reconciles the queue and, without shuffle, drops them too.
+- Not a separate queue: playing tracks from outside the playlist next, as Apple Music's queue does, would need state of its own across the engine, "previous", play counts and restoring at launch. That's a later phase.
+
 ## 3. Phases
 
 Ordered by dependency. Every step ends with something verifiable and a proposed commit message.
@@ -319,7 +325,7 @@ Ordered by dependency. Every step ends with something verifiable and a proposed 
 - Candidates from device testing, each to be proposed (options, tradeoffs) before any code:
   - **Forget a played playlist.** Decided as D20: playing adds nothing to the Playlists shelf; folders are added and removed by hand.
   - **Play controls that follow playback.** A playlist that's playing shows Pause (and Stop) instead of Resume.
-  - **Up Next.** See the current queue: what plays, in what order, and whether it's shuffled.
+  - **Up Next.** Decided as D21: edits within the playing playlist's cycle.
   - **Playlist covers.** Pick one: a generated cover with text (the folder's name or custom) in a few preset styles, or up to four album covers in a grid.
   - **Shuffle by plays.** Explore weighting the shuffle by how often each track was played in that playlist, keeping the order visible in Up Next.
 

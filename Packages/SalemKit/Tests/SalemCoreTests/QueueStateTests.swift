@@ -258,3 +258,54 @@ private func remaining(_ state: QueueState) -> [TrackID] {
         }
     }
 }
+
+/// Up Next (plan D21): edits to the rest of the cycle, which stays a full permutation and lasts one cycle.
+struct UpNextTests {
+    let natural = PlaybackRules()
+
+    /// On t1 of t0…t5: up next is t2…t5.
+    private func playingT1() throws -> QueueState {
+        var rng = SplitMix64(seed: 1)
+        return try #require(QueueState(trackIDs: ids(6), rules: natural, using: &rng).jump(to: "t1", rules: natural))
+    }
+
+    private func isPermutation(_ state: QueueState) -> Bool {
+        state.order.sorted() == Array(state.trackIDs.indices)
+    }
+
+    @Test func movingReordersOnlyWhatsLeft() throws {
+        let state = try playingT1()
+        #expect(state.upNext == ["t2", "t3", "t4", "t5"])
+        let moved = state.movingUpNext([3], to: 0)
+        #expect(moved.upNext == ["t5", "t2", "t3", "t4"] && moved.current == "t1" && isPermutation(moved))
+        let twoDown = moved.movingUpNext([0, 1], to: 4)  // t5 and t2 to the end
+        #expect(twoDown.upNext == ["t3", "t4", "t5", "t2"] && isPermutation(twoDown))
+    }
+
+    @Test func aRemovedTrackDoesntPlayThisCycle() throws {
+        var rng = SplitMix64(seed: 1)
+        var state = try playingT1().removingUpNext([1])  // t3
+        #expect(state.upNext == ["t2", "t4", "t5"] && state.current == "t1" && isPermutation(state))
+        var played: [TrackID] = []
+        while let next = state.next(rules: natural, using: &rng) {
+            state = next
+            played.append(next.current ?? "")
+        }
+        #expect(played == ["t2", "t4", "t5"])
+    }
+
+    @Test func playNextMovesATrackRightAfterTheCurrentOne() throws {
+        let state = try playingT1()
+        #expect(state.playingNext("t4")?.upNext == ["t4", "t2", "t3", "t5"])
+        let again = try #require(state.playingNext("t0"))  // played already: it plays again, once in the cycle
+        #expect(again.current == "t1" && again.upNext == ["t0", "t2", "t3", "t4", "t5"] && isPermutation(again))
+        #expect(state.playingNext("t1") == nil && state.playingNext("nope") == nil)
+    }
+
+    @Test func editsLastOneCycle() throws {
+        var rng = SplitMix64(seed: 1)
+        var state = try playingT1().movingUpNext([3], to: 0)
+        for _ in 0..<5 { state = try #require(state.next(rules: PlaybackRules(repeatMode: .all), using: &rng)) }
+        #expect(state.position == 0 && state.order == Array(0..<6))  // the next cycle: natural order again
+    }
+}

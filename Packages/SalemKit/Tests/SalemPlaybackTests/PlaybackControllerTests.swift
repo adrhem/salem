@@ -315,6 +315,22 @@ extension PlaybackControllerTests {
         controller.togglePlayPause()  // from the lock screen: nothing to play
         #expect(!engine.isPlaying)
     }
+
+    /// Up Next (plan D21): the engine queues what the edited queue says, the track playing goes on, and it's saved.
+    @Test func upNextEditsRequeueWithoutInterrupting() throws {
+        controller.play(tracks, in: album)
+        let loads = engine.loads
+        controller.playNext("d")
+        #expect(engine.queued == "d" && controller.queue?.upNext == ["d", "b", "c"])
+        controller.removeUpNext([0])
+        #expect(engine.queued == "b")
+        controller.moveUpNext([1], to: 0)
+        #expect(engine.queued == "c" && engine.playing == "a" && engine.loads == loads)
+        let id = try #require(controller.playlist?.id)
+        #expect(try database.savedQueue(of: id)?.upNext == ["c", "b"])
+        engine.finishTrack()
+        #expect(controller.queue?.current == "c")
+    }
 }
 
 /// Plays nothing: it records what it was told and reports as AVQueuePlayerEngine would.
