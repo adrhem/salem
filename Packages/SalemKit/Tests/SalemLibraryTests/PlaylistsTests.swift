@@ -177,4 +177,24 @@ struct PlaylistsTests {
         let rows = try await database.writer.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM playlistTrack") }
         #expect(rows == 0)
     }
+
+    /// A folder's or a custom playlist's first four different covers, in path or playlist order: its 2×2 cover.
+    @Test func aPlaylistCoverIsItsFirstFourDifferentCovers() async throws {
+        try await database.writer.write { db in
+            var source = Source(kind: .documents, name: "Documents")
+            try source.insert(db)
+            for (n, cover) in ["c1", "c1", nil, "c2", "c3", "c4", "c5"].enumerated() {
+                try Blob(id: "t\(n)", size: 1, fileExtension: "m4a").insert(db)
+                try Track(blobID: "t\(n)", album: cover, duration: 1, artworkID: cover).insert(db)
+                try SyncEntry(sourceID: source.id!, path: "Mix/\(n).m4a", size: 1, modified: .now, blobID: "t\(n)")
+                    .insert(db)
+            }
+        }
+        #expect(
+            try await database.summary(of: .folder(sourceID: 1, path: "Mix"))?.artworkIDs == ["c1", "c2", "c3", "c4"])
+
+        let custom = try database.createPlaylist(named: "Few").source
+        try database.add(["t6", "t2", "t0", "t1"], to: custom)
+        #expect(try await database.summary(of: custom)?.artworkIDs == ["c5", "c1"])  // fewer than four: the first alone
+    }
 }

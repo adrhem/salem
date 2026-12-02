@@ -50,20 +50,26 @@ public struct PlaylistSummary: Identifiable, Hashable, Sendable {
     public var title: String
     /// The folder it's in, or the album's artist.
     public var subtitle: String?
-    /// The album's cover, or the first one found in the folder by path.
-    public var artworkID: String?
+    /// The album's cover; for a folder or a custom playlist, its first four different covers, in path or playlist
+    /// order: four make a 2×2 cover.
+    public var artworkIDs: [String]
     public var id: PlaylistSource { source }
 
-    public init(source: PlaylistSource, title: String, subtitle: String? = nil, artworkID: String? = nil) {
+    /// The first cover, the one shown alone.
+    public var artworkID: String? { artworkIDs.first }
+
+    public init(source: PlaylistSource, title: String, subtitle: String? = nil, artworkIDs: [String] = []) {
         self.source = source
         self.title = title
         self.subtitle = subtitle
-        self.artworkID = artworkID
+        self.artworkIDs = artworkIDs
     }
 
     /// An album as a playlist.
     public init(_ album: Album) {
-        self.init(source: .album(id: album.id), title: album.title, subtitle: album.artist, artworkID: album.artworkID)
+        self.init(
+            source: .album(id: album.id), title: album.title, subtitle: album.artist,
+            artworkIDs: album.artworkID.map { [$0] } ?? [])
     }
 }
 
@@ -149,11 +155,11 @@ extension LibraryDatabase {
                     db, sql: "SELECT EXISTS (SELECT 1 FROM syncEntry WHERE \(range))",
                     arguments: [sourceID, low, high]) == true
             else { return nil }
-            let artworkID = try String.fetchOne(
+            let artworkIDs = try firstCovers(
                 db,
                 sql: """
                     SELECT track.artworkID FROM syncEntry JOIN track ON track.blobID = syncEntry.blobID
-                    WHERE \(range) AND track.artworkID IS NOT NULL ORDER BY path LIMIT 1
+                    WHERE \(range) AND track.artworkID IS NOT NULL ORDER BY path
                     """, arguments: [sourceID, low, high])
             let components = path.split(separator: "/")
             // A source's top folder is called by the source's name.
@@ -162,7 +168,7 @@ extension LibraryDatabase {
                 ?? String.fetchOne(db, sql: "SELECT name FROM source WHERE id = ?", arguments: [sourceID]) ?? ""
             return PlaylistSummary(
                 source: source, title: title, subtitle: components.dropLast().last.map(String.init),
-                artworkID: artworkID)
+                artworkIDs: artworkIDs)
         case .album(let id):
             guard let album = try Album.fetchOne(db, sql: Album.sql(where: "albumKey = ?"), arguments: [id]) else {
                 return nil
@@ -173,15 +179,26 @@ extension LibraryDatabase {
                 let name = try String.fetchOne(
                     db, sql: "SELECT name FROM playlist WHERE source = ?", arguments: [key(of: source)])
             else { return nil }
-            let artworkID = try String.fetchOne(
+            let artworkIDs = try firstCovers(
                 db,
                 sql: """
                     SELECT track.artworkID FROM playlistTrack JOIN track ON track.blobID = playlistTrack.blobID
                     WHERE playlistID = (SELECT id FROM playlist WHERE source = ?) AND track.artworkID IS NOT NULL
-                    ORDER BY position LIMIT 1
+                    ORDER BY position
                     """, arguments: [key(of: source)])
-            return PlaylistSummary(source: source, title: name, artworkID: artworkID)
+            return PlaylistSummary(source: source, title: name, artworkIDs: artworkIDs)
         }
+    }
+
+    /// The first four different covers that `sql` lists, in its order. It stops reading at the fourth, so the top of
+    /// a 20,000-track source costs a few rows, not all of them.
+    private static func firstCovers(_ db: Database, sql: String, arguments: StatementArguments) throws -> [String] {
+        var covers: [String] = []
+        let rows = try String.fetchCursor(db, sql: sql, arguments: arguments)
+        while covers.count < 4, let cover = try rows.next() {
+            if !covers.contains(cover) { covers.append(cover) }
+        }
+        return covers
     }
 }
 

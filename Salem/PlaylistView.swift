@@ -17,7 +17,7 @@ struct FolderView: View {
             Section {
                 PlaylistHeader(
                     source: .folder(folder), title: title, subtitle: summary?.subtitle,
-                    details: count == 1 ? "1 track" : "\(count) tracks", artworkID: summary?.artworkID,
+                    details: count == 1 ? "1 track" : "\(count) tracks", artworkIDs: summary?.artworkIDs ?? [],
                     placeholder: "folder", canPlay: count > 0)
             }
             Section {
@@ -62,7 +62,8 @@ struct AlbumView: View {
                     PlaylistHeader(
                         source: .album(id: id), title: album.title, subtitle: album.artist,
                         showArtist: artist.map { _ in { showsArtist = true } },
-                        details: details(album), artworkID: album.artworkID, canPlay: !tracks.isEmpty)
+                        details: details(album), artworkIDs: album.artworkID.map { [$0] } ?? [],
+                        canPlay: !tracks.isEmpty)
                 }
             }
             Section {
@@ -131,7 +132,7 @@ struct CustomPlaylistView: View {
             Section {
                 PlaylistHeader(
                     source: source, title: title, subtitle: nil, details: count == 1 ? "1 track" : "\(count) tracks",
-                    artworkID: summary?.artworkID, placeholder: "music.note.list",
+                    artworkIDs: summary?.artworkIDs ?? [], placeholder: "music.note.list",
                     canPlay: entries?.contains { $0.track != nil } ?? false)
             }
             Section {
@@ -237,12 +238,16 @@ struct PlaylistHeader: View {
     /// What tapping the subtitle does: an album's artist opens their albums. Nil leaves it plain text.
     var showArtist: (() -> Void)?
     let details: String
-    let artworkID: String?
+    /// One cover, or four for a 2×2 one (`PlaylistCover`).
+    let artworkIDs: [String]
     var placeholder = "music.note"
     let canPlay: Bool
     @Environment(AppDelegate.self) private var app
     @State private var resumes = false
     @State private var showsCover = false
+
+    /// The cover a tap shows full screen: the one cover, not a 2×2 one, whose parts are other albums'.
+    private var shownCover: String? { artworkIDs.count < 4 ? artworkIDs.first : nil }
 
     var body: some View {
         VStack(spacing: 6) {
@@ -250,15 +255,17 @@ struct PlaylistHeader: View {
             Button {
                 showsCover = true
             } label: {
-                Cover(url: app.coverURL(artworkID), placeholder: placeholder)
-                    .frame(maxWidth: 240)
-                    .clipShape(.rect(cornerRadius: 12))
-                    .shadow(color: .black.opacity(0.2), radius: 12, y: 6)
+                PlaylistCover(
+                    source: source, title: title, artworkIDs: artworkIDs, size: nil, placeholder: placeholder
+                )
+                .frame(maxWidth: 240)
+                .clipShape(.rect(cornerRadius: 12))
+                .shadow(color: .black.opacity(0.2), radius: 12, y: 6)
             }
             .buttonStyle(.borderless)
-            .disabled(artworkID == nil)
+            .disabled(shownCover == nil)
             .accessibilityLabel("Show Cover")
-            .coverViewer(app.coverURL(artworkID), isPresented: $showsCover)
+            .coverViewer(app.coverURL(shownCover), isPresented: $showsCover)
             .padding(.bottom, 10)
             Text(title).font(.title2.bold())
             if let subtitle, let showArtist {

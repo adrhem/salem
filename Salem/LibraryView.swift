@@ -420,9 +420,12 @@ struct PlaylistTile: View {
 
     private var row: some View {
         HStack(spacing: 12) {
-            Cover(url: app.coverURL(summary.artworkID, thumbnail: true), thumbnail: 48, placeholder: placeholder)
-                .frame(width: 48, height: 48)
-                .clipShape(.rect(cornerRadius: 6))
+            PlaylistCover(
+                source: summary.source, title: summary.title, artworkIDs: summary.artworkIDs, size: 48,
+                placeholder: placeholder
+            )
+            .frame(width: 48, height: 48)
+            .clipShape(.rect(cornerRadius: 6))
             VStack(alignment: .leading) {
                 Text(summary.title).foregroundStyle(isPlaying ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
                 if let subtitle = summary.subtitle {
@@ -439,20 +442,77 @@ struct PlaylistTile: View {
 
     private var cell: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Cover(url: app.coverURL(summary.artworkID, thumbnail: true), thumbnail: 200, placeholder: placeholder)
-                .clipShape(.rect(cornerRadius: 10))
-                .overlay(alignment: .bottomTrailing) {
-                    PlayOrPlaying(isCurrent: isPlaying, title: summary.title) { await app.play(summary.source) }
-                        .background(.regularMaterial, in: .circle)
-                        .padding(4)
-                }
-                .padding(.bottom, 6)
+            PlaylistCover(
+                source: summary.source, title: summary.title, artworkIDs: summary.artworkIDs, size: 200,
+                placeholder: placeholder
+            )
+            .clipShape(.rect(cornerRadius: 10))
+            .overlay(alignment: .bottomTrailing) {
+                PlayOrPlaying(isCurrent: isPlaying, title: summary.title) { await app.play(summary.source) }
+                    .background(.regularMaterial, in: .circle)
+                    .padding(4)
+            }
+            .padding(.bottom, 6)
             Text(summary.title).font(.subheadline.weight(.semibold))
                 .foregroundStyle(isPlaying ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
             Text(summary.subtitle ?? " ").font(.footnote).foregroundStyle(.secondary)
         }
         .lineLimit(1)
         .contentShape(.rect)
+    }
+}
+
+/// A playlist's cover (plan D16, Phase 5): four different album covers in a 2×2 grid when it has them, else its first
+/// one. A custom playlist with none shows its name on the accent color. Built from the thumbnails when shown, so
+/// nothing is stored.
+struct PlaylistCover: View {
+    let source: PlaylistSource
+    let title: String
+    let artworkIDs: [String]
+    /// The side it's shown at, in points, for a thumbnail decoded at that size; nil for the full-size cover (a
+    /// playlist's screen).
+    let size: CGFloat?
+    var placeholder = "music.note"
+    @Environment(AppDelegate.self) private var app
+    @AppStorage(Accent.key) private var accent = Accent.red
+
+    var body: some View {
+        if artworkIDs.count >= 4 {
+            Grid(horizontalSpacing: 0, verticalSpacing: 0) {
+                GridRow {
+                    quarter(0)
+                    quarter(1)
+                }
+                GridRow {
+                    quarter(2)
+                    quarter(3)
+                }
+            }
+            .accessibilityHidden(true)
+        } else if artworkIDs.isEmpty, case .custom = source {
+            LinearGradient(
+                colors: [accent.color, accent.color.opacity(0.6)], startPoint: .topLeading, endPoint: .bottomTrailing
+            )
+            .aspectRatio(1, contentMode: .fit)
+            .overlay {
+                Text(title)
+                    .font(.system(size: (size ?? 240) / 6, weight: .bold))
+                    .foregroundStyle(.white)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(3)
+                    .minimumScaleFactor(0.5)
+                    .padding((size ?? 240) / 12)
+            }
+            .accessibilityHidden(true)  // the name is next to it
+        } else {
+            Cover(
+                url: app.coverURL(artworkIDs.first, thumbnail: size != nil), thumbnail: size, placeholder: placeholder)
+        }
+    }
+
+    /// A quarter of the grid: a thumbnail is enough even on a playlist's screen (600 px for ~120 pt).
+    private func quarter(_ index: Int) -> some View {
+        Cover(url: app.coverURL(artworkIDs[index], thumbnail: true), thumbnail: (size ?? 240) / 2)
     }
 }
 
