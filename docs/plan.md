@@ -189,6 +189,7 @@ Rules:
 - **End of a cycle with shuffle + repeat all:** a **new** random order, never a return to index 0 of the old one. If its first track is the one that just played, swap it with a random position in `1..<n`. With `n == 1` a repeat is unavoidable.
 - **End of a cycle without shuffle, with repeat all:** back to the start. Here that's correct.
 - **Repeat one:** the same track when it ends. A manual skip moves on, as repeat all would, and repeat one stays on. **Repeat off:** stop at the end, paused at the start of a new cycle (reshuffled with shuffle on), so play starts the playlist over. A skip on the last track does the same.
+- **Previous:** in a track's first 3 seconds it goes back one; after them it restarts the track, as Apple Music does. On the first track of a cycle there's no track before it, so it restarts, except without shuffle and with repeat on: the natural order loops both ways, so it goes to the last track.
 - **Jumping to a track** (tapping it): without shuffle, playback moves there. With shuffle, the track is moved to right after the current one and plays, so the cycle stays a full permutation and no unplayed track is skipped.
 - **`lastPlayed`** is the last track handed to playback. It equals the current track except after a sync removed it, which is why it's stored.
 - **Coming back to a playlist** follows `onReturn`. `.resume` keeps its order and position. `.newCycle` reshuffles, and the new cycle never starts with that playlist's `lastPlayed`.

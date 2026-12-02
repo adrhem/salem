@@ -156,6 +156,16 @@ struct PlaybackControllerTests {
         #expect(engine.playing == "b" && engine.queued == "c")
     }
 
+    @Test func previousOnTheFirstTrackRestartsItOrLoopsBackWithRepeat() {
+        controller.play(tracks, in: album)
+        engine.elapsed = 1
+        controller.previous()
+        #expect(engine.playing == "a" && engine.elapsed == 0)
+        controller.setRepeat(.all)
+        controller.previous()
+        #expect(engine.playing == "d" && controller.queue?.current == "d" && engine.queued == "a")
+    }
+
     @Test func turningShuffleOnKeepsTheTrackAndRequeues() {
         controller.play(tracks, in: album)
         engine.elapsed = 42

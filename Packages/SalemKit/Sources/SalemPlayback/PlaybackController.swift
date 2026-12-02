@@ -184,15 +184,16 @@ public final class PlaybackController {
         load(state, playing: engine.isPlaying)
     }
 
-    /// Restarts the current track after its first 3 seconds (or at the top of the queue); before that, goes back one.
+    /// Goes back one track in its first 3 seconds (D10 `previous`, which loops with repeat and no shuffle). After them,
+    /// or with no track before it, restarts the current one.
     public func previous() {
         guard let queue = liveQueue() else { return }
-        if engine.elapsed > 3 || queue.position == 0 {
+        if engine.elapsed <= 3, let back = queue.previous(rules: rules) {
+            load(back, playing: engine.isPlaying)
+        } else {
             countPlay()  // past half before the restart: that listen counts
             engine.seek(to: 0)
             playCounted = false  // and the restart is a new one
-        } else {
-            load(queue.previous(), playing: engine.isPlaying)
         }
     }
 

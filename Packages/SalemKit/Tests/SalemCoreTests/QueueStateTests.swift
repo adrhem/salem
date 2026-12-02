@@ -51,19 +51,34 @@ private func remaining(_ state: QueueState) -> [TrackID] {
         let state = QueueState(trackIDs: [], rules: shuffled, using: &rng)
         #expect(state.current == nil)
         #expect(state.next(rules: PlaybackRules(shuffle: true, repeatMode: .all), using: &rng) == nil)
-        #expect(state.previous().current == nil)
+        #expect(state.previous(rules: PlaybackRules(repeatMode: .all)) == nil)
         #expect(state.jump(to: "t0", rules: shuffled) == nil)
     }
 
-    @Test func previousStepsBackAndStaysOnTheFirstTrack() throws {
+    @Test func previousStepsBackAndHasNothingBeforeTheFirstTrack() throws {
         var rng = SplitMix64(seed: 1)
         var state = QueueState(trackIDs: ids(3), rules: natural, using: &rng)
         state = try #require(state.next(rules: natural, using: &rng))
         state.elapsed = 10
-        state = state.previous()
+        state = try #require(state.previous(rules: natural))
         #expect(state.current == "t0")
         #expect(state.elapsed == 0)
-        #expect(state.previous().current == "t0")
+        #expect(state.previous(rules: natural) == nil)  // the caller restarts it
+    }
+
+    /// Without shuffle, repeat loops the natural order both ways: back from the first track is the last one. Repeat one
+    /// does the same, as a manual skip treats it as repeat all. With shuffle, the cycle before is gone.
+    @Test func previousFromTheFirstTrackLoopsToTheLastWithRepeat() throws {
+        var rng = SplitMix64(seed: 1)
+        let state = QueueState(trackIDs: ids(3), rules: natural, using: &rng)
+        for mode in [RepeatMode.all, .one] {
+            let back = try #require(state.previous(rules: PlaybackRules(repeatMode: mode)))
+            #expect(back.current == "t2" && back.upNext.isEmpty && back.lastPlayed == "t2")
+        }
+        let reordered = state.movingUpNext([1], to: 0)  // an Up Next edit lasts its cycle (D21)
+        #expect(reordered.previous(rules: PlaybackRules(repeatMode: .all))?.order == [0, 1, 2])
+        let shuffledQueue = QueueState(trackIDs: ids(3), rules: shuffled, using: &rng)
+        #expect(shuffledQueue.previous(rules: PlaybackRules(shuffle: true, repeatMode: .all)) == nil)
     }
 
     @Test(arguments: 0..<50 as Range<UInt64>)
