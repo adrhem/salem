@@ -37,6 +37,8 @@ public protocol PlaybackEngine: AnyObject {
     /// Reports now an advance that already happened but wasn't reported yet (its callback still waits for the main
     /// actor), so a command that follows works on the track playing.
     func settle()
+    /// Changes the current track's volume while it plays.
+    func setVolume(_ volume: Float)
     func play()
     func pause()
     func seek(to time: TimeInterval)
@@ -107,6 +109,8 @@ public final class AVQueuePlayerEngine: PlaybackEngine {
 
     public func settle() { syncCurrentItem() }
 
+    public func setVolume(_ volume: Float) { current?.audioMix = Self.mix(volume) }
+
     public func play() { player.play() }
 
     public func pause() { player.pause() }
@@ -123,10 +127,15 @@ public final class AVQueuePlayerEngine: PlaybackEngine {
         next = item
     }
 
-    /// An item that plays at `volume` through an audio mix, which only attenuates (AVFoundation clamps it to 0…1).
     static func item(_ url: URL, volume: Float) -> AVPlayerItem {
         let item = AVPlayerItem(url: url)
-        guard volume < 1 else { return item }
+        item.audioMix = mix(volume)
+        return item
+    }
+
+    /// An audio mix that plays at `volume`, nil for full volume. It only attenuates (AVFoundation clamps it to 0…1).
+    static func mix(_ volume: Float) -> AVAudioMix? {
+        guard volume < 1 else { return nil }
         // ponytail: the audio is assumed to be track 1, as the track's ID isn't known without loading the asset. True
         // of Salem's FLAC-in-MP4 (one track) and of M4A files from iTunes and ffmpeg (a cover is an atom, not a
         // track); audio in another track plays at full volume. Upgrade: store the audio track's ID at import.
@@ -135,8 +144,7 @@ public final class AVQueuePlayerEngine: PlaybackEngine {
         parameters.setVolume(volume, at: .zero)
         let mix = AVMutableAudioMix()
         mix.inputParameters = [parameters]
-        item.audioMix = mix
-        return item
+        return mix
     }
 
     /// The current track comes from `currentItem` (D2: counting end-of-item notifications drifted in the spike).

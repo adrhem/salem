@@ -10,6 +10,7 @@ import SwiftUI
 struct NowPlayingView: View {
     @Environment(AppDelegate.self) private var app
     @AppStorage(Accent.key) private var accent = Accent.red
+    @AppStorage(AppDelegate.replayGainKey) private var replayGain = true
     @State private var showsCover = false
     @State private var showsUpNext = false
     @Environment(\.dismiss) private var dismiss
@@ -46,7 +47,12 @@ struct NowPlayingView: View {
                     }
                     .lineLimit(1)
                     ProgressBar(player: player, duration: track.duration) {
-                        if let format = track.format { FormatBadge(format: format, track: id) }
+                        if let format = track.format {
+                            FormatBadge(
+                                format: format, track: id,
+                                replayGain: replayGain
+                                    ? ReplayGain(tags: track.tags).summary(player.replayGainMode) : "Off")
+                        }
                     }
                     HStack {
                         ShuffleButton(player: player)
@@ -229,6 +235,7 @@ struct UpNextView: View {
 struct FormatBadge: View {
     let format: AudioFormat
     let track: TrackID
+    let replayGain: String
     @Environment(AppDelegate.self) private var app
     @AppStorage(Accent.key) private var accent = Accent.red
     @State private var showsDetails = false
@@ -249,7 +256,8 @@ struct FormatBadge: View {
         .buttonStyle(.plain)
         .accessibilityHint("Shows the format's details")
         .popover(isPresented: $showsDetails) {
-            FormatDetails(format: format, location: location).presentationCompactAdaptation(.popover)
+            FormatDetails(format: format, replayGain: replayGain, location: location)
+                .presentationCompactAdaptation(.popover)
         }
         .task(id: track) { location = try? await app.scanner?.database.location(of: track) }
     }
@@ -267,9 +275,19 @@ extension AudioFormat {
     }
 }
 
-/// The format of the playing track, one line per property, and where its file came from.
+extension ReplayGain {
+    /// What plays now: "Album −7.71 dB"; a positive gain isn't applied (plan D12, attenuation only).
+    func summary(_ mode: Mode) -> String {
+        guard let gain = gain(mode) else { return "Not tagged" }
+        let decibels = gain.decibels.formatted(.number.precision(.fractionLength(2)).sign(strategy: .always()))
+        return "\(gain.mode == .album ? "Album" : "Track") \(decibels) dB\(gain.decibels > 0 ? ", not raised" : "")"
+    }
+}
+
+/// The format of the playing track, one line per property, its ReplayGain, and where its file came from.
 struct FormatDetails: View {
     let format: AudioFormat
+    let replayGain: String
     var location: (source: String, path: String)?
 
     var body: some View {
@@ -286,6 +304,7 @@ struct FormatDetails: View {
             }
             if let bitrate = format.bitrate { row("Bitrate", "\((bitrate / 1000).formatted()) kbps") }
             row("Stored as", format.remuxed ? "Remuxed into MP4, sample-exact" : "The original file")
+            row("ReplayGain", replayGain)
             if let location {
                 row("Source", location.source)
                 row("Path", location.path)

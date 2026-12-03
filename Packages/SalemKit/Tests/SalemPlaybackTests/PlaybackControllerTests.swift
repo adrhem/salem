@@ -140,6 +140,16 @@ struct PlaybackControllerTests {
         #expect(abs(engine.volume - 0.1) < 0.0001)
     }
 
+    /// Turning the setting off restores full volume at once, to the track playing and the queued one.
+    @Test func turningReplayGainOffAppliesAtOnce() throws {
+        try insertTracks(tags: ["REPLAYGAIN_TRACK_GAIN": ["-20 dB"]])
+        controller.play(tracks, in: album)
+        #expect(abs(engine.volume - 0.1) < 0.0001)
+        controller.usesReplayGain = { false }
+        controller.replayGainChanged()
+        #expect(engine.volume == 1 && engine.queuedVolume == 1 && engine.playing == "a")
+    }
+
     @Test func aTrackWithoutReplayGainPlaysAtFullVolume() throws {
         try insertTracks()
         controller.play(tracks, in: album)
@@ -432,6 +442,8 @@ final class FakeEngine: PlaybackEngine {
         queued = next.map { id($0.url) }
         queuedVolume = next?.volume ?? 1
     }
+
+    func setVolume(_ volume: Float) { self.volume = volume }
 
     func play() {
         isPlaying = true

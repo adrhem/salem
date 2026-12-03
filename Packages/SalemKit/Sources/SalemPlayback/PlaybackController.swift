@@ -27,6 +27,8 @@ public final class PlaybackController {
     /// The rules a playlist starts with, read when it's first played: the app's defaults (plan D15). Changing them
     /// later leaves existing playlists as they are.
     @ObservationIgnored public var defaultRules: () -> PlaybackRules = { PlaybackRules() }
+    /// Whether tracks play at their ReplayGain (D12), the app's setting; call `replayGainChanged()` when it changes.
+    @ObservationIgnored public var usesReplayGain: () -> Bool = { true }
 
     @ObservationIgnored private var upcoming: QueueState?
     /// False from a load until the engine played or jumped: until then its `elapsed` may not be the loaded second yet,
@@ -325,13 +327,23 @@ public final class PlaybackController {
     }
 
     /// A new track is current, or the same one again (repeat one): a new listen.
-    /// A track's file and the volume to play it at, nil if it's gone. The volume is its ReplayGain (D12): the album's
-    /// when the playlist plays in order, so an album keeps its quiet and loud songs; the track's own when shuffled.
-    /// Shuffle switched on or off applies from the next track, as a jump in the middle of one would be heard.
+    /// The ReplayGain to use (D12): the album's when the playlist plays in order, so an album keeps its quiet and loud
+    /// songs; the track's own when shuffled. Shuffle switched on or off applies from the next track, as a jump in the
+    /// middle of one would be heard.
+    public var replayGainMode: ReplayGain.Mode { rules.shuffle ? .track : .album }
+
+    /// The setting turned on or off: applied at once to the track playing, to hear the difference, and the queued one.
+    public func replayGainChanged() {
+        engine.settle()
+        if let id = queue?.current, let item = playable(id) { engine.setVolume(item.volume) }
+        engine.refreshUpcoming()
+    }
+
+    /// A track's file and the volume to play it at, nil if it's gone.
     private func playable(_ id: TrackID) -> (url: URL, volume: Float)? {
         guard let url = trackURL(id) else { return nil }
-        let tags = (attempt { try database.track(id) } ?? nil)?.tags ?? [:]
-        return (url, ReplayGain(tags: tags).volume(rules.shuffle ? .track : .album))
+        guard usesReplayGain(), let track = attempt({ try database.track(id) }) ?? nil else { return (url, 1) }
+        return (url, ReplayGain(tags: track.tags).volume(replayGainMode))
     }
 
     private func trackChanged() {

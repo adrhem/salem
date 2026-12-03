@@ -28,11 +28,20 @@ public struct ReplayGain: Equatable, Sendable {
         self.init(track: gain("REPLAYGAIN_TRACK_GAIN"), album: gain("REPLAYGAIN_ALBUM_GAIN"))
     }
 
-    /// The linear volume to play at (0…1, what `AVAudioMix` takes), with the other gain when the mode's is missing
-    /// and full volume when there's none. No preamp: positive gains are dropped rather than made room for.
+    /// The gain to play at in `mode`, or the other one when that's missing, with the mode it's from; nil untagged.
+    public func gain(_ mode: Mode) -> (decibels: Double, mode: Mode)? {
+        switch (mode, track, album) {
+        case (.track, let track?, _), (.album, let track?, nil): (track, .track)
+        case (_, _, let album?): (album, .album)
+        default: nil
+        }
+    }
+
+    /// The linear volume to play at (0…1, what `AVAudioMix` takes): `gain(mode)`, full volume without one. No
+    /// preamp: positive gains are dropped rather than made room for.
     public func volume(_ mode: Mode) -> Float {
-        guard let gain = mode == .album ? album ?? track : track ?? album else { return 1 }
-        return Float(min(1, pow(10, gain / 20)))
+        guard let gain = gain(mode) else { return 1 }
+        return Float(min(1, pow(10, gain.decibels / 20)))
     }
 
     /// "-7.20 dB", "+3.1 dB", "7.68 dB" (rsgain writes no plus sign), "-7.2", "-7,20 dB" (a comma from some locales).

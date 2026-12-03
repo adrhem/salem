@@ -90,6 +90,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
                 engine: AVQueuePlayerEngine(), database: database,
                 trackURL: { synthetic ? nil : try? database.blob($0).map(blobs.url(for:)) })
             player.defaultRules = { .appDefaults }
+            player.usesReplayGain = { Self.replayGain }
             systemControls = SystemControls(controller: player, database: database, artwork: artwork)
             player.restore()
             self.player = player
@@ -340,6 +341,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     /// "Wi-Fi only" in Settings (plan D8.7, D15), on unless turned off.
     static let wifiOnlyKey = "sync.wifiOnly"
     static var wifiOnly: Bool { UserDefaults.standard.object(forKey: wifiOnlyKey) as? Bool ?? true }
+
+    /// "ReplayGain" in Settings (plan D12, D15), on unless turned off.
+    static let replayGainKey = "playback.replayGain"
+    static var replayGain: Bool { UserDefaults.standard.object(forKey: replayGainKey) as? Bool ?? true }
 
     /// Plays the playlist of `source` with what it holds now, per its rules (subfolders or not, plan D10): from
     /// `track`, or where its `onReturn` rule says.

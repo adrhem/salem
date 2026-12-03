@@ -45,6 +45,8 @@ func ignoresUnreadableGains(text: String) {
 @Test func fallsBackToTheOtherGainThenFullVolume() {
     #expect(abs(ReplayGain(track: -20).volume(.album) - 0.1) < 0.0001)
     #expect(abs(ReplayGain(album: -20).volume(.track) - 0.1) < 0.0001)
+    #expect(ReplayGain(track: -20).gain(.album)?.mode == .track)
+    #expect(ReplayGain(tags: [:]).gain(.track) == nil)
     #expect(ReplayGain(tags: [:]).volume(.album) == 1)
     #expect(ReplayGain(tags: ["REPLAYGAIN_TRACK_GAIN": ["loud"]]).volume(.track) == 1)
 }
