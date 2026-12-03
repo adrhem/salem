@@ -5,8 +5,8 @@ import SalemCore
 import SalemLibrary
 
 /// The CarPlay scene (plan D11): Playlists, Recent and Albums tabs whose items play as their rules say, then Now
-/// Playing with shuffle, repeat and Up Next. The library and the player live in `AppDelegate`, created at launch even when iOS starts Salem
-/// for CarPlay alone. The lists follow the library and playback while the car is connected.
+/// Playing with shuffle, repeat and Up Next. The library and the player live in `AppDelegate`, created at launch even
+/// when iOS starts Salem for CarPlay alone. The lists follow the library and playback while the car is connected.
 final class CarPlayScene: UIResponder, CPTemplateApplicationSceneDelegate,
     @preconcurrency CPNowPlayingTemplateObserver  // CarPlay calls it on the main thread; checked at run time
 {
@@ -14,13 +14,19 @@ final class CarPlayScene: UIResponder, CPTemplateApplicationSceneDelegate,
     private let playlists = CPListTemplate(title: "Playlists", sections: [])
     private let recent = CPListTemplate(title: "Recent", sections: [])
     private let albums = CPListTemplate(title: "Albums", sections: [])
-    /// Every item shown, with what it plays: the playing mark follows playback on them.
-    private var items: [(source: PlaylistSource, item: CPListItem)] = []
+    /// The rows of each list, with what they play: the playing mark follows playback on them. A letter's list (Albums,
+    /// letters first) keeps its rows while it's the one open.
+    private var rows: [ObjectIdentifier: [(source: PlaylistSource, item: CPListItem)]] = [:]
+    private var openLetter: ObjectIdentifier?
+    // ponytail: kept for the whole connection, so browsing every letter of a large library holds every cover (tens of
+    // KB each at the car's size). An `NSCache` would let the system drop them under memory pressure.
     /// Covers already sized for the car's screen, by artwork ID, so a reload doesn't decode them again.
     private var covers: [String: UIImage] = [:]
     private var observers: [Task<Void, Never>] = []
     /// The Up Next list while it's open (CarPlay holds it): it follows the queue.
     private weak var upNext: CPListTemplate?
+
+    private var database: LibraryDatabase? { AppDelegate.shared?.scanner?.database }
 
     func templateApplicationScene(
         _ scene: CPTemplateApplicationScene, didConnect interfaceController: CPInterfaceController
@@ -49,25 +55,15 @@ final class CarPlayScene: UIResponder, CPTemplateApplicationSceneDelegate,
                 if let player = app.player { player.setRepeat(player.rules.repeatMode.cycled) }
             },
         ])
-        // `Observations` emits now and after each change to what its closure reads, like a MobX reaction.
+        // Each list reloads only on what it shows: Albums reads the whole library, so not on every play.
         observers = [
-            Task { [weak self] in
-                let library = Observations {
-                    (
-                        app.libraryRevision, app.listed, app.customPlaylists.map(\.source), app.hiddenFromAlbums,
-                        app.player?.playlist?.source
-                    )
-                }
-                for await _ in library { await self?.reload() }
-            },
-            Task { [weak self] in
-                for await _ in Observations({ (app.player?.playlist?.source, app.player?.isPlaying) }) {
-                    self?.showPlaying()
-                }
-            },
-            Task { [weak self] in
-                for await _ in Observations({ app.player?.queue }) { await self?.showUpNext() }
-            },
+            follow(
+                { (app.libraryRevision, app.listed, app.customPlaylists.map(\.source)) },
+                then: { await $0.showPlaylists() }),
+            follow({ (app.libraryRevision, app.player?.playlist?.source) }, then: { await $0.showRecent() }),
+            follow({ (app.libraryRevision, app.hiddenFromAlbums) }, then: { await $0.showAlbums() }),
+            follow({ (app.player?.playlist?.source, app.player?.isPlaying) }, then: { $0.showPlaying() }),
+            follow({ app.player?.queue }, then: { await $0.showUpNext() }),
         ]
     }
 
@@ -76,7 +72,21 @@ final class CarPlayScene: UIResponder, CPTemplateApplicationSceneDelegate,
     ) {
         for observer in observers { observer.cancel() }
         CPNowPlayingTemplate.shared.remove(self)
-        (interface, observers, items, covers) = (nil, [], [], [:])
+        (interface, observers, rows, openLetter, covers) = (nil, [], [:], nil, [:])
+    }
+
+    /// Runs `action` now and after every change to what `value` reads, until the car disconnects. `Observations` is the
+    /// async sequence of those changes, like a MobX reaction.
+    private func follow<Value: Sendable>(
+        _ value: @escaping @MainActor @Sendable () -> Value,
+        then action: @escaping @MainActor (CarPlayScene) async -> Void
+    ) -> Task<Void, Never> {
+        Task { [weak self] in
+            for await _ in Observations(value) {
+                guard let self else { return }
+                await action(self)
+            }
+        }
     }
 
     /// Up Next (plan D21) from Now Playing: what plays after the current track in this cycle. A tap plays it now and goes
@@ -91,9 +101,11 @@ final class CarPlayScene: UIResponder, CPTemplateApplicationSceneDelegate,
 
     /// The open Up Next list, from the queue as it is now; as many tracks as CarPlay shows.
     private func showUpNext() async {
-        guard upNext != nil, let app = AppDelegate.shared, let database = app.scanner?.database else { return }
-        let ids = Array((app.player?.queue?.upNext ?? []).prefix(CPListTemplate.maximumItemCount))
+        guard upNext != nil, let player = AppDelegate.shared?.player, let database else { return }
+        let ids = Array((player.queue?.upNext ?? []).prefix(CPListTemplate.maximumItemCount))
         let tracks = (try? await database.tracks(ids)) ?? [:]
+        // The queue changed while its tracks were read: the newer call shows it.
+        guard ids == Array((player.queue?.upNext ?? []).prefix(CPListTemplate.maximumItemCount)) else { return }
         let rows = ids.compactMap { id in
             tracks[id].map { track in
                 let row = CPListItem(text: track.title ?? "Untitled", detailText: track.artist)
@@ -109,29 +121,32 @@ final class CarPlayScene: UIResponder, CPTemplateApplicationSceneDelegate,
         upNext?.updateSections([CPListSection(items: rows)])
     }
 
-    /// The three lists from the library as it is now.
-    private func reload() async {
-        guard let database = AppDelegate.shared?.scanner?.database else { return }
-        let listed = (try? await database.listedPlaylists()) ?? []
-        let played = (try? await database.recentlyPlayed(limit: CPListTemplate.maximumItemCount)) ?? []
-        let all = (try? await database.albums()) ?? []
-        items = []
-        playlists.updateSections([CPListSection(items: listed.map(item))])
-        recent.updateSections([CPListSection(items: played.map(item))])
-        albums.updateSections(albumSections(all))
-        showPlaying()
+    /// The Playlists shelf (plan D20), as the iPhone shows it.
+    private func showPlaylists() async {
+        let listed = (try? await database?.listedPlaylists()) ?? []
+        fill(playlists, [(listed, nil, nil)])
+    }
+
+    /// What was played last, albums and folders off the shelf included.
+    private func showRecent() async {
+        let played = (try? await database?.recentlyPlayed(limit: CPListTemplate.maximumItemCount)) ?? []
+        fill(recent, [(played, nil, nil)])
     }
 
     /// Albums by artist, A–Z, in sections with an index, as on the iPhone. When they don't fit in one list, the letters
     /// come first, each opening its albums.
-    private func albumSections(_ all: [Album]) -> [CPListSection] {
+    private func showAlbums() async {
+        let all = (try? await database?.albums()) ?? []
         let groups = IndexSection.grouped(all) { $0.artist ?? "" }
         if all.count <= CPListTemplate.maximumItemCount, groups.count <= CPListTemplate.maximumSectionCount {
-            return groups.map { group in
-                CPListSection(
-                    items: group.items.map { item(PlaylistSummary($0)) }, header: Self.title(of: group.section),
-                    sectionIndexTitle: Self.indexTitle(of: group.section))
-            }
+            return fill(
+                albums,
+                groups.map { group in
+                    (
+                        group.items.map { PlaylistSummary($0) }, Self.title(of: group.section),
+                        Self.indexTitle(of: group.section)
+                    )
+                })
         }
         let letters = groups.map { group in
             let title = Self.title(of: group.section)
@@ -139,22 +154,43 @@ final class CarPlayScene: UIResponder, CPTemplateApplicationSceneDelegate,
                 text: title, detailText: group.items.count == 1 ? "1 album" : "\(group.items.count) albums")
             row.accessoryType = .disclosureIndicator
             row.handler = { [weak self] _, completion in
-                self?.showAlbums(group.items, titled: title)
+                self?.showLetter(group.items, titled: title)
                 completion()
             }
             return row
         }
-        return [CPListSection(items: letters)]
+        rows[ObjectIdentifier(albums)] = nil
+        albums.updateSections([CPListSection(items: letters)])
     }
 
     // ponytail: a letter with more albums than `maximumItemCount` shows only its first ones (CarPlay trims the rest),
-    // and an open letter's list isn't rebuilt when the library changes. Splitting by the second letter, and keeping a
-    // reference to the open list, would cover both.
-    private func showAlbums(_ letterAlbums: [Album], titled title: String) {
-        let list = CPListTemplate(
-            title: title, sections: [CPListSection(items: letterAlbums.map { item(PlaylistSummary($0)) })])
-        showPlaying()
+    // and an open letter's list isn't rebuilt when the library changes. Splitting by the second letter, and rebuilding
+    // the open list in `showAlbums`, would cover both.
+    private func showLetter(_ letterAlbums: [Album], titled title: String) {
+        let list = CPListTemplate(title: title, sections: [])
+        if let openLetter { rows[openLetter] = nil }
+        openLetter = ObjectIdentifier(list)
+        fill(list, [(letterAlbums.map { PlaylistSummary($0) }, nil, nil)])
         interface?.pushTemplate(list, animated: true, completion: nil)
+    }
+
+    /// Fills `list` with rows that play `summaries`, in sections with an optional header and index title, and keeps the
+    /// rows for the playing mark.
+    private func fill(
+        _ list: CPListTemplate, _ sections: [(summaries: [PlaylistSummary], header: String?, index: String?)]
+    ) {
+        var shown: [(source: PlaylistSource, item: CPListItem)] = []
+        list.updateSections(
+            sections.map { section in
+                let items = section.summaries.map { summary in
+                    let row = item(summary)
+                    shown.append((summary.source, row))
+                    return row
+                }
+                return CPListSection(items: items, header: section.header, sectionIndexTitle: section.index)
+            })
+        rows[ObjectIdentifier(list)] = shown
+        showPlaying()
     }
 
     /// A row that plays `summary`'s playlist, with its first cover (a custom playlist's 2×2 cover is the iPhone's).
@@ -174,7 +210,6 @@ final class CarPlayScene: UIResponder, CPTemplateApplicationSceneDelegate,
             }
         }
         if let artworkID = summary.artworkID { setCover(artworkID, on: item) }
-        items.append((summary.source, item))
         return item
     }
 
@@ -182,7 +217,7 @@ final class CarPlayScene: UIResponder, CPTemplateApplicationSceneDelegate,
     private func showPlaying() {
         let player = AppDelegate.shared?.player
         let playing = player?.isPlaying == true ? player?.playlist?.source : nil
-        for (source, item) in items { item.isPlaying = source == playing }
+        for (source, item) in rows.values.joined() { item.isPlaying = source == playing }
     }
 
     /// Sets the cover on `item` once it's decoded, at the size CarPlay shows it (plan D16's 600 px thumbnail, smaller).
@@ -227,18 +262,6 @@ final class CarPlayScene: UIResponder, CPTemplateApplicationSceneDelegate,
     /// Plays `source` where its `onReturn` rule says, and shows Now Playing once it plays.
     private func play(_ source: PlaylistSource) async {
         guard let app = AppDelegate.shared else { return }
-        // Shuffle and repeat show as selected from what `SystemControls` publishes; a tap is the action.
-        let nowPlaying = CPNowPlayingTemplate.shared
-        nowPlaying.isUpNextButtonEnabled = true
-        nowPlaying.add(self)
-        nowPlaying.updateNowPlayingButtons([
-            CPNowPlayingShuffleButton { _ in
-                if let player = app.player { player.setShuffle(!player.rules.shuffle) }
-            },
-            CPNowPlayingRepeatButton { _ in
-                if let player = app.player { player.setRepeat(player.rules.repeatMode.cycled) }
-            },
-        ])
         await app.play(source)
         guard let interface, app.player?.playlist?.source == source,
             interface.topTemplate !== CPNowPlayingTemplate.shared

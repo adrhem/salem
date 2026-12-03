@@ -362,6 +362,16 @@ extension PlaybackControllerTests {
         controller.next()
         #expect(controller.queue?.current == "c" && engine.playing == "c")
     }
+
+    /// Another playlist played as a track ends: the one left is saved on the track that was playing.
+    @Test func playingAnotherPlaylistAsATrackEndsSavesTheTrackPlaying() throws {
+        controller.play(tracks, in: album)
+        engine.finishTrackUnheard()  // "b" plays
+        controller.play(["x", "y"], in: .folder(sourceID: 1, path: "Other"))
+        #expect(controller.queue?.current == "x" && engine.playing == "x" && engine.queued == "y")
+        let id = try #require(try database.savedPlaylist(for: album)?.id)
+        #expect(try database.savedQueue(of: id)?.current == "b")
+    }
 }
 
 /// Plays nothing: it records what it was told and reports as AVQueuePlayerEngine would.

@@ -176,9 +176,7 @@ struct RemoteEvent: Sendable, CustomStringConvertible {
 
     init(_ event: MPRemoteCommandEvent) {
         position = (event as? MPChangePlaybackPositionCommandEvent)?.positionTime
-        // CarPlay's button steps through off, items, collections (albums), and asks for the step after the one
-        // published. Salem shuffles tracks only and publishes items when on, so collections, the step after it, is off.
-        shuffle = (event as? MPChangeShuffleModeCommandEvent).map { $0.shuffleType == .items }
+        shuffle = (event as? MPChangeShuffleModeCommandEvent).map { $0.shuffleType.turnsShuffleOn }
         repeatMode = (event as? MPChangeRepeatModeCommandEvent).map { RepeatMode($0.repeatType) }
     }
 
@@ -186,6 +184,13 @@ struct RemoteEvent: Sendable, CustomStringConvertible {
         [position.map { "at \($0) s" }, shuffle.map { $0 ? "on" : "off" }, repeatMode.map { "\($0)" }]
             .compactMap { $0 }.joined(separator: " ")
     }
+}
+
+extension MPShuffleType {
+    /// Whether a request for this type turns Salem's shuffle on. CarPlay's button steps through off, items, collections
+    /// (albums), and asks for the step after the one published. Salem shuffles tracks only and publishes items when on,
+    /// so collections, the step after it, is off.
+    var turnsShuffleOn: Bool { self == .items }
 }
 
 extension RepeatMode {

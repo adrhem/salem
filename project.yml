@@ -28,7 +28,7 @@ targets:
       Release: Config/Shared.xcconfig
     settings:
       TARGETED_DEVICE_FAMILY: "1" # iPhone only for now
-      # CarPlay in the Simulator only, until Apple approves the entitlement: device signing fails without it (plan D11).
+      # CarPlay in the Simulator only: device signing fails with this entitlement until Apple approves it (plan D11).
       CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]: Salem/Salem-CarPlay.entitlements
     # XcodeGen writes this Info.plist on every run (gitignored); edit the keys here.
     info:

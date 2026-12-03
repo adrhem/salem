@@ -7,8 +7,8 @@ import SalemLibrary
 /// Plays one playlist's queue (`QueueState`, plan D10) through a `PlaybackEngine`. The UI and the system controls go
 /// through it.
 ///
-/// Each playlist keeps its own queue in the database: saved on every track change, every 5 seconds while playing and
-/// whenever the app calls `save()` (going to the background, an interruption). Coming back to a playlist follows its
+/// Each playlist keeps its own queue in the database: saved on every track change, every 5 seconds while playing, on
+/// every pause and whenever the app calls `save()` (going to the background, an interruption). Coming back to a playlist follows its
 /// `onReturn` rule, and `restore()` brings back the last one played, paused at the same second.
 ///
 /// It keeps the state after the current track (`upcoming`), computed once, so the track the engine queued is exactly
@@ -78,6 +78,7 @@ public final class PlaybackController {
     public func play(
         _ trackIDs: [TrackID], in source: PlaylistSource, startingAt track: TrackID? = nil, newCycle: Bool = false
     ) {
+        engine.settle()  // a track that just ended moves the queue being left on first, so it's saved where it plays
         save()
         guard let playlist = attempt({ try database.playlist(for: source, rules: defaultRules()) }),
             let id = playlist.id

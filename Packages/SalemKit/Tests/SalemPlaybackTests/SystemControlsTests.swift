@@ -39,6 +39,12 @@ struct SystemControlsTests {
         _ = controls
     }
 
+    /// CarPlay's shuffle button asks for items when off and collections when on: collections must turn it off.
+    @Test func onlyAShuffleOfTracksTurnsShuffleOn() {
+        #expect(MPShuffleType.items.turnsShuffleOn)
+        #expect(!MPShuffleType.collections.turnsShuffleOn && !MPShuffleType.off.turnsShuffleOn)
+    }
+
     #if canImport(UIKit)
         /// MediaPlayer asks for the cover on its own queue: the closure must not be isolated to the main actor (it was,
         /// and the app stopped on launch as soon as a restored track had a cover).
