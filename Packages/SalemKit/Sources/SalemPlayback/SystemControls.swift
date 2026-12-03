@@ -108,6 +108,13 @@ public final class SystemControls {
 
     private func staticInfo(of id: TrackID) -> [String: Any] {
         guard let track = try? database.track(id) else { return [:] }
+        // Next to "Audio route": the file's rate against the route's shows whether iOS resamples (CarPlay, Bluetooth).
+        // The format only, no title.
+        if let format = track.format {
+            Self.log.notice(
+                "Track format: \(format.codec, privacy: .public) \(format.sampleRate) Hz \(format.bitDepth.map { "\($0)-bit" } ?? "lossy", privacy: .public)"
+            )
+        }
         var info: [String: Any] = [
             MPMediaItemPropertyPlaybackDuration: track.duration,
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
