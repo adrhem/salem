@@ -24,6 +24,24 @@ struct AVQueuePlayerEngineTests {
         #expect(events == [.advanced, .ended])
     }
 
+    /// Both tracks are gone before the engine hears of the first change, as when a very short track ends while the
+    /// main actor is busy: the advance to the second one still happened, so it's reported before the end.
+    @Test func anAdvanceHeardLateIsStillReported() async throws {
+        let engine = AVQueuePlayerEngine()
+        var upcoming: [URL] = [try silence(named: "second")]
+        var events: [PlaybackEvent] = []
+        engine.upcoming = { upcoming.isEmpty ? nil : upcoming.removeFirst() }
+        engine.onEvent = { if [.advanced, .ended].contains($0) { events.append($0) } }
+
+        engine.load(try silence(named: "first"), at: 0)
+        engine.player.advanceToNextItem()  // both at once: the KVO callbacks run after this
+        engine.player.advanceToNextItem()
+        for _ in 0..<100 where events.count < 2 {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(events == [.advanced, .ended])
+    }
+
     /// A file that isn't audio: reported as failed, then skipped as if it had ended.
     @Test func reportsAFileThatCantBePlayedThenMovesOn() async throws {
         let broken = URL.temporaryDirectory.appending(path: "broken-\(UUID().uuidString).m4a")

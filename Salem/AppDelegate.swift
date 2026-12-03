@@ -16,6 +16,9 @@ import UIKit
 /// Views reach it through the environment (`SalemApp`).
 @Observable
 final class AppDelegate: NSObject, UIApplicationDelegate {
+    /// The one instance, for the CarPlay scene: with `@UIApplicationDelegateAdaptor`, `UIApplication.shared.delegate`
+    /// is SwiftUI's own object, not this one.
+    private(set) static var shared: AppDelegate?
     /// Goes up after every scan or sync that changed the library, so views reload what they show from it.
     private(set) var libraryRevision = 0
     /// Goes up after a playlist's rules change, so its screen updates Play / Resume.
@@ -56,6 +59,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(
         _ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?
     ) -> Bool {
+        Self.shared = self
         do {
             // Application Support/Library: library.sqlite, blobs/ (the audio) and artwork/.
             let library = URL.applicationSupportDirectory.appending(path: isSynthetic ? "Library-synthetic" : "Library")

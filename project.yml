@@ -28,6 +28,8 @@ targets:
       Release: Config/Shared.xcconfig
     settings:
       TARGETED_DEVICE_FAMILY: "1" # iPhone only for now
+      # CarPlay in the Simulator only: device signing fails with this entitlement until Apple approves it (plan D11).
+      CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]: Salem/Salem-CarPlay.entitlements
     # XcodeGen writes this Info.plist on every run (gitignored); edit the keys here.
     info:
       path: Salem/Info.plist
@@ -42,6 +44,13 @@ targets:
         # Plain http to a server on the local network only (plan D7); everything else stays HTTPS.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
+        # The CarPlay scene (plan D11); SwiftUI's WindowGroup provides the phone's.
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: true
+          UISceneConfigurations:
+            CPTemplateApplicationSceneSessionRoleApplication:
+              - UISceneConfigurationName: CarPlay
+                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).CarPlayScene
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
     dependencies:

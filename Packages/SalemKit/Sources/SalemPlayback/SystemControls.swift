@@ -19,6 +19,9 @@ public final class SystemControls {
     private var shown: (track: TrackID, info: [String: Any])?
     #if os(iOS)
         private var observations: [NotificationCenter.ObservationToken] = []
+        private var routeChanges: (any NSObjectProtocol)?
+        /// The last route logged (`logRoute`).
+        private var loggedRoute: String?
     #endif
 
     public init(controller: PlaybackController, database: LibraryDatabase, artwork: ArtworkStore) {
@@ -36,29 +39,42 @@ public final class SystemControls {
     private func addCommands() {
         let center = MPRemoteCommandCenter.shared()
         let controller = controller
-        Self.on(center.playCommand) { _ in controller.play() }
-        Self.on(center.pauseCommand) { _ in controller.pause() }
-        Self.on(center.togglePlayPauseCommand) { _ in controller.togglePlayPause() }
-        Self.on(center.nextTrackCommand) { _ in controller.next() }
-        Self.on(center.previousTrackCommand) { _ in controller.previous() }
-        Self.on(center.changePlaybackPositionCommand) { position in
-            if let position { controller.seek(to: position) }
+        Self.on(center.playCommand, "play") { _ in controller.play() }
+        Self.on(center.pauseCommand, "pause") { _ in controller.pause() }
+        Self.on(center.togglePlayPauseCommand, "toggle") { _ in controller.togglePlayPause() }
+        Self.on(center.nextTrackCommand, "next") { _ in controller.next() }
+        Self.on(center.previousTrackCommand, "previous") { _ in controller.previous() }
+        Self.on(center.changePlaybackPositionCommand, "position") { event in
+            if let position = event.position { controller.seek(to: position) }
+        }
+        // Shown in CarPlay's Now Playing; the lock screen and Control Center don't show them.
+        Self.on(center.changeShuffleModeCommand, "shuffle") { event in
+            if let shuffle = event.shuffle { controller.setShuffle(shuffle) }
+        }
+        Self.on(center.changeRepeatModeCommand, "repeat") { event in
+            if let mode = event.repeatMode { controller.setRepeat(mode) }
         }
     }
 
     // MediaPlayer calls these closures on its own queues. Formed in a main-actor method they would be isolated to the
     // main actor, and Swift 6 stops the app when they're called elsewhere. So they're formed here, nonisolated, and hop.
 
-    /// Runs `action` on the main actor for each `command`, with the target second of a scrub on the lock screen.
+    /// Runs `action` on the main actor for each `command`, with what its event carries. Each one is logged as a notice,
+    /// which the device keeps (`log collect`): a car's buttons can only be checked in the car.
     private nonisolated static func on(
-        _ command: MPRemoteCommand, _ action: @escaping @MainActor @Sendable (TimeInterval?) -> Void
+        _ command: MPRemoteCommand, _ name: StaticString,
+        _ action: @escaping @MainActor @Sendable (RemoteEvent) -> Void
     ) {
         command.addTarget { event in
-            let position = (event as? MPChangePlaybackPositionCommandEvent)?.positionTime
-            Task { @MainActor in action(position) }
+            let remote = RemoteEvent(event)
+            log.notice("Remote command: \(name, privacy: .public) \(remote.description, privacy: .public)")
+            Task { @MainActor in action(remote) }
             return .success
         }
     }
+
+    private nonisolated static let log = Logger(
+        subsystem: Bundle.main.bundleIdentifier ?? "Salem", category: "playback")
 
     #if canImport(UIKit)
         nonisolated static func artwork(_ image: UIImage) -> MPMediaItemArtwork {
@@ -69,6 +85,9 @@ public final class SystemControls {
     /// Publishes the current track, its position and whether it plays. The system moves the position on by itself
     /// from the rate, so this runs only on changes (`PlaybackController.onChange`), not on a timer.
     func update() {
+        let commands = MPRemoteCommandCenter.shared()
+        commands.changeShuffleModeCommand.currentShuffleType = controller.rules.shuffle ? .items : .off
+        commands.changeRepeatModeCommand.currentRepeatType = MPRepeatType(controller.rules.repeatMode)
         let center = MPNowPlayingInfoCenter.default()
         guard let id = controller.queue?.current else {
             shown = nil
@@ -82,6 +101,9 @@ public final class SystemControls {
         info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = controller.elapsed
         info[MPNowPlayingInfoPropertyPlaybackRate] = controller.isPlaying ? 1.0 : 0.0
         center.nowPlayingInfo = info
+        #if os(iOS)
+            logRoute()  // the rate may change once playback starts
+        #endif
     }
 
     private func staticInfo(of id: TrackID) -> [String: Any] {
@@ -111,10 +133,10 @@ public final class SystemControls {
                 Logger(subsystem: Bundle.main.bundleIdentifier ?? "Salem", category: "playback").error(
                     "Audio session: \(error)")
             }
-            // AVPlayer pauses itself when the session is interrupted (a call, an alarm); resuming is ours to do.
-            // iOS 27's typed messages arrive on the main actor.
             let center = NotificationCenter.default
             let session = AVAudioSession.sharedInstance()
+            // AVPlayer pauses itself when the session is interrupted (a call, an alarm); resuming is ours to do.
+            // iOS 27's typed messages arrive on the main actor.
             observations = [
                 center.addObserver(of: session, for: .didBecomeInactive) { [weak self] _ in
                     self?.controller.save()
@@ -123,6 +145,72 @@ public final class SystemControls {
                     if message.recommendation == .shouldResume { self?.controller.play() }
                 },
             ]
+            // No typed message for route changes in iOS 27: the notification, delivered on the main queue.
+            routeChanges = center.addObserver(
+                forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main
+            ) {
+                [weak self] _ in Task { @MainActor in self?.logRoute() }
+            }
+        }
+
+        /// Logs as a notice the outputs and the rate the audio session runs at, when either changes: the format a route
+        /// (CarPlay over USB or Wi-Fi, Bluetooth, the speaker) takes from the app. Its codec isn't visible to apps.
+        private func logRoute() {
+            let session = AVAudioSession.sharedInstance()
+            let outputs = session.currentRoute.outputs.map { "\($0.portType.rawValue) (\($0.portName))" }
+            let route =
+                "\(outputs.joined(separator: ", ")), \(Int(session.sampleRate)) Hz, \(session.outputNumberOfChannels) channels"
+            guard route != loggedRoute else { return }
+            loggedRoute = route
+            Self.log.notice("Audio route: \(route, privacy: .public)")
         }
     #endif
+}
+
+/// What a remote command's event carries, read where MediaPlayer calls: the event itself isn't Sendable.
+struct RemoteEvent: Sendable, CustomStringConvertible {
+    /// The second to go to, from a scrub.
+    var position: TimeInterval?
+    var shuffle: Bool?
+    var repeatMode: RepeatMode?
+
+    init(_ event: MPRemoteCommandEvent) {
+        position = (event as? MPChangePlaybackPositionCommandEvent)?.positionTime
+        shuffle = (event as? MPChangeShuffleModeCommandEvent).map { $0.shuffleType.turnsShuffleOn }
+        repeatMode = (event as? MPChangeRepeatModeCommandEvent).map { RepeatMode($0.repeatType) }
+    }
+
+    var description: String {
+        [position.map { "at \($0) s" }, shuffle.map { $0 ? "on" : "off" }, repeatMode.map { "\($0)" }]
+            .compactMap { $0 }.joined(separator: " ")
+    }
+}
+
+extension MPShuffleType {
+    /// Whether a request for this type turns Salem's shuffle on. CarPlay's button steps through off, items, collections
+    /// (albums), and asks for the step after the one published. Salem shuffles tracks only and publishes items when on,
+    /// so collections, the step after it, is off.
+    var turnsShuffleOn: Bool { self == .items }
+}
+
+extension RepeatMode {
+    init(_ type: MPRepeatType) {
+        self =
+            switch type {
+            case .one: .one
+            case .all: .all
+            default: .off
+            }
+    }
+}
+
+extension MPRepeatType {
+    init(_ mode: RepeatMode) {
+        self =
+            switch mode {
+            case .off: .off
+            case .one: .one
+            case .all: .all
+            }
+    }
 }

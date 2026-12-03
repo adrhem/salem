@@ -112,7 +112,7 @@ Adding a module: create `Sources/<Name>/` and `Tests/<Name>Tests/` with at least
 - **Secondary controls are icon-only** (SF Symbols), always with an `accessibilityLabel`; state toggles (shuffle, repeat) also carry an `accessibilityValue`.
 - **Active state** = the accent color; **inactive** = `.secondary`.
 - **System components first:** `AVRoutePickerView` for AirPlay, `.sheet` with detents for secondary views, `Menu` for contextual actions, `.popover` for short details.
-- **Every playback control** stays in sync with `MPRemoteCommandCenter` / `MPNowPlayingInfoCenter` (lock screen, Control Center, CarPlay). Shuffle and repeat aren't there yet: they join with CarPlay (Phase 6).
+- **Every playback control** stays in sync with `MPRemoteCommandCenter` / `MPNowPlayingInfoCenter` (lock screen, Control Center, CarPlay). Shuffle and repeat show only in CarPlay.
 
 ## Decision log
 
@@ -128,7 +128,7 @@ Adding a module: create `Sources/<Name>/` and `Tests/<Name>Tests/` with at least
 | D8 | Sync strategy: manifest diff, content-addressed storage by SHA-256 (duplicates stored once, reference-counted deletes), no deletes after a partial listing | Approved | Overlapping source folders must not double disk usage; see plan D8. |
 | D9 | `RemoteSource` protocol; more backends after the MVP | Approved | New backends do not touch the planner, the database or the UI. |
 | D10 | Playlists with per-playlist rules (subfolders included by default); pure queue engine; state per playlist; custom playlists after the MVP | Approved | A folder playlist can cover a whole artist; see plan D10. |
-| D11 | CarPlay entitlement only in simulator builds until approved | Approved | Device signing fails with an unapproved entitlement. |
+| D11 | CarPlay entitlement only in simulator builds until approved; tabs Playlists, Recent, Albums; Now Playing with shuffle, repeat, Up Next | Approved (amended in Phase 6) | Device signing fails with an unapproved entitlement. Xcode 27's simulator has no CarPlay window, so the system's Now Playing is checked with CarPlay Simulator and an iPhone over USB, and Salem's screens once the entitlement is approved (plan D11). |
 | D12 | ReplayGain from existing tags, no ffmpeg | Approved | Tags are computed upstream (e.g. rsgain). |
 | D13 | Swift Testing; XcodeBuildMCP for agent builds | Approved | Modern test framework; no Xcode GUI needed. |
 | D14 | An album is album artist (else artist) + album title, case-insensitive; discs join one album | Approved | Works with partial tags; a MusicBrainz ID would split an album when only some tracks carry it (plan D14). |

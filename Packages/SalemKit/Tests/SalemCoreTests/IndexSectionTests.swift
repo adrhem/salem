@@ -34,6 +34,13 @@ struct IndexSectionTests {
         #expect(IndexSection.firsts(of: items, name: \.name) == [.number: 1, .letter("A"): 2, .letter("B"): 4])
     }
 
+    /// What a CarPlay list shows as sections: in index order, each keeping its items' order.
+    @Test func itemsGroupInIndexOrderKeepingTheirOwn() {
+        let groups = IndexSection.grouped(["Björk", "beck", "ABBA", "2Pac", "Кино", "Air"]) { $0 }
+        #expect(groups.map(\.section) == [.number, .letter("A"), .letter("B"), .otherScript])
+        #expect(groups.map(\.items) == [["2Pac"], ["ABBA", "Air"], ["Björk", "beck"], ["Кино"]])
+    }
+
     @Test func theIndexRunsFromNumberThroughZToOtherScripts() {
         #expect(IndexSection.all.count == 28)
         #expect(IndexSection.all.first == .number && IndexSection.all.last == .otherScript)

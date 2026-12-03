@@ -59,10 +59,21 @@ public struct QueueState: Codable, Equatable, Sendable {
         return state
     }
 
-    /// The queue one track back. At the start of a cycle it stays on the first track (it restarts it).
-    public func previous() -> QueueState {
+    /// The queue one track back, or nil when there's none before the current one (the caller restarts it).
+    ///
+    /// Without shuffle, repeat loops the natural order both ways: back from the first track is the last one. Repeat one
+    /// does the same, as a manual skip treats it as repeat all. With shuffle, the cycle before is gone: nil.
+    public func previous(rules: PlaybackRules) -> QueueState? {
+        guard current != nil else { return nil }
         var state = self
-        state.position = max(position - 1, 0)
+        if position > 0 {
+            state.position -= 1
+        } else if rules.repeatMode != .off && !rules.shuffle {
+            state.order = Array(trackIDs.indices)  // an order edited in Up Next lasts one cycle (D21)
+            state.position = state.order.count - 1
+        } else {
+            return nil
+        }
         state.elapsed = 0
         state.lastPlayed = state.current
         return state
