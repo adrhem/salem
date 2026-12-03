@@ -52,7 +52,7 @@ public final class PlaybackController {
         self.database = database
         self.trackURL = trackURL
         self.rng = rng
-        engine.upcoming = { [unowned self] in upcoming?.current.flatMap(trackURL) }
+        engine.upcoming = { [unowned self] in upcoming?.current.flatMap(trackURL).map { ($0, 1) } }
         engine.onEvent = { [unowned self] in handle($0) }
         Task { [weak self] in
             while !Task.isCancelled {
@@ -253,7 +253,7 @@ public final class PlaybackController {
         trackChanged()
         upcoming = state.next(rules: rules, using: &rng)
         positionIsLive = false
-        engine.load(url, at: state.elapsed)
+        engine.load(url, volume: 1, at: state.elapsed)
         playing ? engine.play() : engine.pause()
         // The property, not the parameter: that one is nil for a skip, a jump or a rescan within the playlist.
         if let id = self.playlist?.id { persist(state, of: id) }

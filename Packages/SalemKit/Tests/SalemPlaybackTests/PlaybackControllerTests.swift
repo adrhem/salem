@@ -378,7 +378,7 @@ extension PlaybackControllerTests {
 @MainActor
 final class FakeEngine: PlaybackEngine {
     var onEvent: ((PlaybackEvent) -> Void)?
-    var upcoming: (() -> URL?)?
+    var upcoming: (() -> (url: URL, volume: Float)?)?
     var isPlaying = false
     var elapsed: TimeInterval = 0
     /// Tracks by ID (the URL's file name without extension).
@@ -388,7 +388,7 @@ final class FakeEngine: PlaybackEngine {
     /// An advance not reported yet (`finishTrackUnheard`).
     private var unheard = false
 
-    func load(_ url: URL, at time: TimeInterval) {
+    func load(_ url: URL, volume: Float, at time: TimeInterval) {
         playing = id(url)
         elapsed = time
         loads += 1
@@ -397,14 +397,14 @@ final class FakeEngine: PlaybackEngine {
 
     func refreshUpcoming() {
         if unheard { return settle() }  // as AVQueuePlayerEngine: a pending advance queues afresh
-        queued = upcoming?().map(id)
+        queued = upcoming?().map { id($0.url) }
     }
 
     func settle() {
         guard unheard else { return }
         unheard = false
         onEvent?(.advanced)
-        queued = upcoming?().map(id)
+        queued = upcoming?().map { id($0.url) }
     }
 
     func play() {
