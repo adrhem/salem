@@ -359,7 +359,13 @@ Ordered by dependency. Every step ends with something verifiable and a proposed 
 - Up Next beyond the playing playlist (D21 keeps it to one cycle): Play Next and Play Later for tracks, albums and playlists from anywhere, as a second queue played before the playlist goes on. Proposal first: how it's saved and restored, how it shows in Up Next and CarPlay, and what happens when it runs out.
 
 ### Phase 12: Release
-- Privacy manifest (`PrivacyInfo.xcprivacy`), licenses screen, `THIRD_PARTY_NOTICES.md`, TestFlight, App Review notes, optional CI on GitHub Actions.
+- Privacy manifest (`PrivacyInfo.xcprivacy`) listing the required-reason APIs in use when the phase starts (so far: `UserDefaults`, file dates in the scanner and the downloads, free disk space before a sync; GRDB ships its own), licenses screen, `THIRD_PARTY_NOTICES.md`, optional CI on GitHub Actions.
+- `make archive` and `make upload`, with `Config/ExportOptions.plist` (`app-store-connect`, automatic signing, build number managed by App Store Connect). The export runs with a system-only `PATH`: Homebrew's rsync breaks it with "Copy failed".
+- `MARKETING_VERSION` 1.0.0, the same string as the App Store Connect version (a new record starts at "1.0").
+- `docs/privacy.md` (English and Spanish; every claim checked against the code: backup exclusion, Keychain, no network but the user's server) served by GitHub Pages from `/docs`, and `docs/app-store.md` with the listing and the App Review notes. Once Pages is on, `privacy.md` never moves (App Store Connect keeps its URL); AGENTS.md says so.
+- App Review needs music to test with: a demo WebDAV server with public-domain recordings, or notes on copying files in through Files or Finder. Proposal first; it also shapes the Content Rights answer and guideline 5.2.3 (apps that download media).
+- Screenshots on the `iPhone 18 Pro` simulator (1206 × 2622, the size App Store Connect asks for), from a Release build, with public-domain recordings and generated covers, the status bar at 9:41, one set per language.
+- TestFlight, then submission.
 
 ### Optional, after the MVP (unscheduled)
 Ideas worth keeping, not commitments. Each one starts with a proposal (options, tradeoffs) before any code. Lightness is the constraint behind all three: Salem must stay usable on the smallest iOS 27 iPhones (iPhone 11, iPhone SE 2nd gen, 64 GB).
