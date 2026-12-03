@@ -1,6 +1,6 @@
 # Salem: plan and decisions
 
-Status: **Phases 0 (scaffolding), 1 (engine spike + queue logic), 2 (local playback), 3 (library and playlists) and 4 (WebDAV sync) done: the MVP is complete. Phase 5 (custom playlists) next.** The short version of each decision lives in the Decision log in [AGENTS.md](../AGENTS.md); this file keeps the reasoning.
+Status: **Phases 0 (scaffolding), 1 (engine spike + queue logic), 2 (local playback), 3 (library and playlists) and 4 (WebDAV sync) done: the MVP is complete. Phase 5 (custom playlists) done. Phase 6 (CarPlay) built: the system's Now Playing is verified, and Salem's CarPlay screens wait for Apple's entitlement (D11).** The short version of each decision lives in the Decision log in [AGENTS.md](../AGENTS.md); this file keeps the reasoning.
 
 Reference toolchain: Xcode 27.2, Swift 6.4, iOS 27.2.
 
@@ -93,7 +93,7 @@ Albums are derived with `GROUP BY` or a view. Because tracks are per blob, a son
 ### D6. Project generation: XcodeGen ✅
 
 - `project.yml` describes the app target: sources, Info.plist keys, entitlements, the background audio capability and the dependency on `SalemKit`. `xcodegen` generates `Salem.xcodeproj`, which is gitignored. Analogy: Expo's prebuild (Continuous Native Generation), where `app.json` is the source of truth and the native `ios/` folder is generated and disposable.
-- Day-to-day work happens in VS Code + CLI: `xcodegen`, `xcodebuild`, `swift test`, XcodeBuildMCP. The Simulator app (separate from the Xcode GUI) runs the app and shows the CarPlay window.
+- Day-to-day work happens in VS Code + CLI: `xcodegen`, `xcodebuild`, `swift test`, XcodeBuildMCP. DeviceHub (the Simulator app before Xcode 27, separate from the Xcode GUI) runs the app. It has no CarPlay window for a simulator (D11).
 - The Xcode GUI is still needed once: sign in with an Apple ID under *Settings > Accounts* so `xcodebuild -allowProvisioningUpdates` can manage device signing. Optionally later, Instruments for profiling.
 - Signing: `Config/Shared.xcconfig` (committed) defines `PRODUCT_BUNDLE_IDENTIFIER = me.bincat.salem`. `Config/Local.xcconfig` (gitignored, optional include) sets `DEVELOPMENT_TEAM`. Contributors put their own team and bundle ID there.
 - Dependency pinning: the generated project would hold the app's `Package.resolved`, but it's not committed. So dependencies are pinned with `exact:` versions in `Packages/SalemKit/Package.swift`, and that package's own `Package.resolved` is committed.
@@ -182,7 +182,7 @@ struct QueueState: Codable, Equatable {
 }
 ```
 
-Pure functions, as non-mutating methods that return a new `QueueState` (`SalemCore/QueueState.swift`): `next(rules:using:)` (nil when playback stops), `previous()`, `setShuffle(_:using:)`, `jump(to:rules:)`, `reenter(rules:using:)`, `reconcile(with:rules:using:)`. `using:` is the injected random number generator.
+Pure functions, as non-mutating methods that return a new `QueueState` (`SalemCore/QueueState.swift`): `next(rules:using:)` (nil when playback stops), `previous(rules:)` (nil when there's no track before), `setShuffle(_:using:)`, `jump(to:rules:)`, `reenter(rules:using:)`, `reconcile(with:rules:using:)`. `using:` is the injected random number generator.
 
 Rules:
 - **Turning shuffle on:** Fisher–Yates over all indices, with the current track moved to position 0 so the music doesn't jump.
@@ -193,17 +193,20 @@ Rules:
 - **Jumping to a track** (tapping it): without shuffle, playback moves there. With shuffle, the track is moved to right after the current one and plays, so the cycle stays a full permutation and no unplayed track is skipped.
 - **`lastPlayed`** is the last track handed to playback. It equals the current track except after a sync removed it, which is why it's stored.
 - **Coming back to a playlist** follows `onReturn`. `.resume` keeps its order and position. `.newCycle` reshuffles, and the new cycle never starts with that playlist's `lastPlayed`.
-- **Persistence:** saved on every track change. The elapsed time is saved every ~5 s, on going to the background and when the audio session is interrupted. On launch, including a CarPlay-only launch, the last playlist played is restored paused at the exact second. Coming back to a playlist reconciles its saved queue with its current tracks before applying `onReturn`.
+- **Persistence:** saved on every track change. The elapsed time is saved every ~5 s, on every pause, on going to the background and when the audio session is interrupted. On launch, including a CarPlay-only launch, the last playlist played is restored paused at the exact second. Coming back to a playlist reconciles its saved queue with its current tracks before applying `onReturn`.
 - **Reconcile after a sync:** removed tracks leave `order`, with `position` adjusted. New tracks join in natural order, or at random positions in the not-yet-played part when shuffle is on.
 - **Tests:** an injected seeded RNG. The standard library has none, so we add a ~10-line SplitMix64. Property tests run 1,000 consecutive cycles and check that each is a full permutation whose first track differs from the previous cycle's last.
 
 Rules are edited in a per-playlist settings screen (Phase 3). New playlists start from app-wide defaults.
 
-### D11. CarPlay before the entitlement is approved ✅
+### D11. CarPlay before the entitlement is approved ✅ (amended in Phase 6)
 
-- The iOS Simulator doesn't validate provisioning profiles. With `com.apple.developer.carplay-audio` in the entitlements file, *Simulator > I/O > External Displays > CarPlay* works.
-- On a device, signing with an unapproved entitlement fails. So the entitlement is applied to simulator builds only: `CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*] = Salem/Salem-CarPlay.entitlements`, set in `project.yml`.
-- Templates: `CPTabBarTemplate` (Playlists, Albums, Recent) → `CPListTemplate`, plus `CPNowPlayingTemplate.shared` with shuffle and repeat buttons. CarPlay lists cap their item count, so large playlists are sectioned.
+- On a device, signing with an unapproved entitlement fails. So `com.apple.developer.carplay-audio` is applied to simulator builds only: `CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*] = Salem/Salem-CarPlay.entitlements`, set in `project.yml`. Once Apple approves it, the condition goes.
+- **Amended in Phase 6:** the plan relied on *Simulator > I/O > External Displays > CarPlay*, but Xcode 27's DeviceHub, which replaced the Simulator app, shows no CarPlay window for a simulator. So Salem's CarPlay screens can't be seen until the entitlement is approved. The simulator-only entitlement stays: it costs nothing and builds the scene as it will ship. What doesn't need the entitlement is verified with DeviceHub's CarPlay Simulator and an iPhone over USB: the system's Now Playing for Salem (play, pause, previous, next, scrubbing, shuffle, repeat), the remote commands and the audio route, all logged as notices.
+- **Audio:** CarPlay is one more output route. The app decodes as it always does, and iOS converts to the route's format. Over USB the route followed the file's sample rate (it switched to 44.1 kHz for a 44.1 kHz FLAC), so CD-quality files aren't resampled. Wireless CarPlay may differ, and no app can see its codec.
+- **Templates:** a `CPTabBarTemplate` with three tabs of `CPListTemplate`: Playlists (the shelf, D20), Recent (what was played last, albums and folders included) and Albums (by artist A–Z, in sections with an index, or letters first when they don't fit one list). A tap plays the item as its `onReturn` rule says and opens Now Playing. Rows show the first cover, decoded at the car's size; a custom playlist's 2×2 cover stays on the iPhone. CarPlay lists cap their item count (`maximumItemCount`). No Folders tab: CarPlay tabs carry a title and an image, so it wouldn't be more compact, and it would need navigation by levels; folders on the shelf and in Recent cover it.
+- **Now Playing:** `CPNowPlayingTemplate.shared` with shuffle and repeat buttons (their state is what `MPRemoteCommandCenter` publishes) and Up Next (D21): what plays next in the cycle, where a tap plays the track; reordering and removing stay on the iPhone.
+- **Shuffle from the system:** CarPlay's shuffle button steps off, items, collections (albums), and asks for the step after the one published. Salem shuffles tracks only and publishes items when on, so a request for collections turns shuffle off.
 - The entitlement is requested through Apple's CarPlay contact form for the App ID `me.bincat.salem`, and Apple adds it to the account as a managed capability.
 
 ### D12. ReplayGain ✅ (Phase 7)
@@ -216,7 +219,7 @@ Rules are edited in a per-playlist settings screen (Phase 3). New playlists star
 
 - **XcodeBuildMCP** for agents: build, test, simulator control, screenshots and logs, without the Xcode GUI.
 - **Swift Testing** (`@Test`, `#expect(a == b)`, parameterized `@Test(arguments:)`), the modern equivalent of Vitest or JUnit 5.
-- One test target per module in `Packages/SalemKit/Tests/<Module>Tests`. Pure modules run with `swift test` on macOS. Anything that needs iOS (audio session, CarPlay) is verified in the Simulator or on a device, with documented steps.
+- One test target per module in `Packages/SalemKit/Tests/<Module>Tests`. Pure modules run with `swift test` on macOS. Anything that needs iOS (audio session, CarPlay) is verified in the Simulator or on a device, with documented steps; CarPlay with DeviceHub's CarPlay Simulator and an iPhone over USB (D11).
 - `swift format` ships with the toolchain. Swift 6 with complete strict concurrency from day one.
 
 ### D14. Album identity ✅
@@ -332,9 +335,14 @@ Ordered by dependency. Every step ends with something verifiable and a proposed 
 - Moved out: shuffle by plays (Phase 10) and a queue of tracks from anywhere (Phase 11).
 - **Verify:** a custom playlist keeps its order across restarts and syncs; an Up Next edit survives adding a track to a playlist and changing the rules, and ends with the cycle; deleting the playing playlist stops playback.
 
-### Phase 6: CarPlay (Simulator)
-- [ ] CarPlay scene, templates, Now Playing with shuffle/repeat, simulator-only entitlement.
-- **Verify:** in the CarPlay Simulator window, launching the app only from CarPlay keeps the queue and position.
+### Phase 6: CarPlay
+- [x] Before the templates: the engine reports an advance it heard late, and every command handles a pending advance first, so an Up Next edit or a skip right as a track ends applies to the track playing.
+- [x] Simulator-only entitlement and the CarPlay scene (D11). A CarPlay-only launch restores the queue from the `AppDelegate`, and any pause saves the second at once, so a car switched off keeps the position.
+- [x] Shuffle and repeat in `MPRemoteCommandCenter`. Every remote command and every change of audio route is logged as a notice, which the device keeps, to diagnose a car's buttons.
+- [x] Previous on the first track of a cycle goes to the last one with repeat and no shuffle (D10).
+- [x] Tabs Playlists, Recent and Albums; Now Playing with shuffle, repeat and Up Next (D11).
+- [ ] Once Apple approves the entitlement: see Salem's CarPlay screens (tabs, covers, playing marks, Up Next; one tap on shuffle or repeat changes it once), launch the app only from CarPlay and check the queue and position, then drop the `[sdk=iphonesimulator*]` condition.
+- **Verify:** with DeviceHub's CarPlay Simulator and an iPhone over USB, Salem in the car's Now Playing: play, pause, previous, next, scrubbing, and shuffle and repeat changed from either side. Done. In a car, previous from the steering wheel goes back a track: a report from before this phase didn't reproduce in CarPlay Simulator, and the log shows which command arrives.
 
 ### Phase 7: ReplayGain (D12)
 

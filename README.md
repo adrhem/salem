@@ -2,7 +2,7 @@
 
 A native, simple and stable music player for iOS, built for large local libraries and organized around playlists.
 
-> **Status:** the MVP is done (Phases 0–4): local playback, the library and WebDAV sync. Phase 5 added custom playlists and Up Next; CarPlay (Phase 6) is next. See [docs/plan.md](docs/plan.md).
+> **Status:** the MVP is done (Phases 0–4): local playback, the library and WebDAV sync. Phase 5 added custom playlists and Up Next. Phase 6 builds CarPlay: the system's Now Playing works in any car, and Salem's own CarPlay screens wait for Apple's CarPlay entitlement. See [docs/plan.md](docs/plan.md).
 
 ## What works today
 
@@ -12,6 +12,7 @@ A native, simple and stable music player for iOS, built for large local librarie
 - **Sync:** add a WebDAV server, choose its folders, and Salem downloads them in the background and keeps them up to date: new and changed files are downloaded, deleted ones removed. A file in two folders is stored once. Pause a server, download on Wi-Fi only, and see progress and skipped files in Sources.
 - **Queue:** a correct shuffle (every cycle a fresh order that never starts with the track just played), and each playlist's queue and position are remembered, across restarts too. Up Next shows what plays next in the cycle, to reorder, remove or play next.
 - **Now Playing:** the format and quality beside the scrubber, AirPlay, Up Next, and Go to Album or Artist.
+- **CarPlay:** in the car's Now Playing, play, pause, previous, next, scrubbing, shuffle and repeat. Salem's own screens (Playlists, Recent and Albums tabs; Up Next in Now Playing) are built and need Apple's CarPlay entitlement to show.
 
 ## Goals
 
@@ -20,7 +21,7 @@ A native, simple and stable music player for iOS, built for large local librarie
 - Playlists based on folders, or custom ones, each with its own playback rules.
 - A correct shuffle: every shuffle + repeat cycle gets a fresh order, and a new cycle never starts with the track that just played.
 - Queue and position survive app restarts, including launches from CarPlay.
-- CarPlay: browse playlists and albums, Now Playing, shuffle and repeat.
+- CarPlay: browse playlists, recently played and albums; Now Playing with shuffle, repeat and Up Next.
 - Later: ReplayGain volume normalization, high-resolution covers from the Cover Art Archive, more sync backends (SMB, ...).
 
 ## Principles
@@ -63,6 +64,10 @@ By hand: Salem also reads music from its Documents folder, which is shared with 
 - **Device:** in Finder, select the iPhone, open the *Files* tab and drag folders onto *Salem*. Or, on the iPhone, move them into *Files > On My iPhone > Salem*. From the command line: `make device` once, then `make device-music MUSIC="/path/to/Some Album"`.
 
 Salem scans that folder on launch, whenever it returns to the foreground, and on pull to refresh (which also retries files that failed to import). The library mirrors it: deleting a file there removes the track. FLAC files are stored remuxed into MP4 (see [docs/plan.md](docs/plan.md), D2), so while the original stays in the folder they take twice their size. Neither copy goes into iCloud backups.
+
+### CarPlay
+
+Xcode 27's DeviceHub shows no CarPlay window for a simulator. To see Salem in the car's Now Playing, connect an iPhone by USB, run `make device`, and choose *CarPlay Simulator* from the iPhone's menu in DeviceHub. Salem's own CarPlay screens need the CarPlay audio entitlement: simulator builds carry it, device builds will once Apple approves it (plan D11).
 
 ### Signing for a device
 
