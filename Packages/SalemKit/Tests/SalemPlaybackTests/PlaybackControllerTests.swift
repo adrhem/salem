@@ -120,13 +120,30 @@ struct PlaybackControllerTests {
         #expect(try database.plays(of: "a") == 0)
     }
 
-    private func insertTracks() throws {
+    private func insertTracks(tags: [String: [String]] = [:]) throws {
         try database.writer.write { db in
             for id in tracks {
                 try Blob(id: id, size: 1, fileExtension: "m4a").insert(db)
-                try Track(blobID: id, duration: 100).insert(db)
+                try Track(blobID: id, duration: 100, tags: tags).insert(db)
             }
         }
+    }
+
+    /// ReplayGain (D12): the album's gain in order, the track's own once shuffled, from the next track on.
+    @Test func playsAtTheAlbumGainInOrderAndTheTrackGainShuffled() throws {
+        try insertTracks(tags: ["REPLAYGAIN_TRACK_GAIN": ["-20 dB"], "REPLAYGAIN_ALBUM_GAIN": ["-6.0206 dB"]])
+        controller.play(tracks, in: album)
+        #expect(abs(engine.volume - 0.5) < 0.0001 && abs(engine.queuedVolume - 0.5) < 0.0001)
+        controller.setShuffle(true)
+        #expect(abs(engine.volume - 0.5) < 0.0001 && abs(engine.queuedVolume - 0.1) < 0.0001)
+        engine.finishTrack()
+        #expect(abs(engine.volume - 0.1) < 0.0001)
+    }
+
+    @Test func aTrackWithoutReplayGainPlaysAtFullVolume() throws {
+        try insertTracks()
+        controller.play(tracks, in: album)
+        #expect(engine.volume == 1 && engine.queuedVolume == 1)
     }
 
     /// A file that can't be played is skipped, and isn't a listen (plan D17).
@@ -384,12 +401,15 @@ final class FakeEngine: PlaybackEngine {
     /// Tracks by ID (the URL's file name without extension).
     private(set) var playing: String?
     private(set) var queued: String?
+    private(set) var volume: Float = 1
+    private(set) var queuedVolume: Float = 1
     private(set) var loads = 0
     /// An advance not reported yet (`finishTrackUnheard`).
     private var unheard = false
 
     func load(_ url: URL, volume: Float, at time: TimeInterval) {
         playing = id(url)
+        self.volume = volume
         elapsed = time
         loads += 1
         refreshUpcoming()
@@ -397,14 +417,20 @@ final class FakeEngine: PlaybackEngine {
 
     func refreshUpcoming() {
         if unheard { return settle() }  // as AVQueuePlayerEngine: a pending advance queues afresh
-        queued = upcoming?().map { id($0.url) }
+        queueUpcoming()
     }
 
     func settle() {
         guard unheard else { return }
         unheard = false
         onEvent?(.advanced)
-        queued = upcoming?().map { id($0.url) }
+        queueUpcoming()
+    }
+
+    private func queueUpcoming() {
+        let next = upcoming?()
+        queued = next.map { id($0.url) }
+        queuedVolume = next?.volume ?? 1
     }
 
     func play() {
@@ -425,6 +451,7 @@ final class FakeEngine: PlaybackEngine {
     func finishTrack() {
         elapsed = 0
         playing = queued
+        volume = queuedVolume
         if queued != nil {
             onEvent?(.advanced)
             refreshUpcoming()
@@ -438,6 +465,7 @@ final class FakeEngine: PlaybackEngine {
     func finishTrackUnheard() {
         elapsed = 0
         playing = queued
+        volume = queuedVolume
         queued = nil
         unheard = true
     }

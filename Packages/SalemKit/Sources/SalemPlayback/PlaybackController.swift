@@ -52,7 +52,7 @@ public final class PlaybackController {
         self.database = database
         self.trackURL = trackURL
         self.rng = rng
-        engine.upcoming = { [unowned self] in upcoming?.current.flatMap(trackURL).map { ($0, 1) } }
+        engine.upcoming = { [unowned self] in upcoming?.current.flatMap(playable) }
         engine.onEvent = { [unowned self] in handle($0) }
         Task { [weak self] in
             while !Task.isCancelled {
@@ -246,14 +246,14 @@ public final class PlaybackController {
     /// Plays `state`, of `playlist` when it's another one. Changes nothing if its track can't be loaded, so the
     /// queue of one playlist is never saved under another.
     private func load(_ state: QueueState, in playlist: Playlist? = nil, playing: Bool) {
-        guard let track = state.current, let url = trackURL(track) else { return }
+        guard let track = state.current, let item = playable(track) else { return }
         countPlay()  // the track being left, if it played past half since the last 5-second check
         if let playlist { self.playlist = playlist }
         queue = state
         trackChanged()
         upcoming = state.next(rules: rules, using: &rng)
         positionIsLive = false
-        engine.load(url, volume: 1, at: state.elapsed)
+        engine.load(item.url, volume: item.volume, at: state.elapsed)
         playing ? engine.play() : engine.pause()
         // The property, not the parameter: that one is nil for a skip, a jump or a rescan within the playlist.
         if let id = self.playlist?.id { persist(state, of: id) }
@@ -325,6 +325,15 @@ public final class PlaybackController {
     }
 
     /// A new track is current, or the same one again (repeat one): a new listen.
+    /// A track's file and the volume to play it at, nil if it's gone. The volume is its ReplayGain (D12): the album's
+    /// when the playlist plays in order, so an album keeps its quiet and loud songs; the track's own when shuffled.
+    /// Shuffle switched on or off applies from the next track, as a jump in the middle of one would be heard.
+    private func playable(_ id: TrackID) -> (url: URL, volume: Float)? {
+        guard let url = trackURL(id) else { return nil }
+        let tags = (attempt { try database.track(id) } ?? nil)?.tags ?? [:]
+        return (url, ReplayGain(tags: tags).volume(rules.shuffle ? .track : .album))
+    }
+
     private func trackChanged() {
         playCounted = false
         currentDuration = queue?.current.flatMap { id in attempt { try database.track(id) } ?? nil }?.duration ?? 0
