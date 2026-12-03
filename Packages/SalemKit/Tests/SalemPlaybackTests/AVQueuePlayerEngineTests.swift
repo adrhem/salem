@@ -85,9 +85,8 @@ struct AVQueuePlayerEngineTests {
             CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: chunk.count * 4, destination: &chunk)
             samples += chunk
         }
-        // A ramp may start the mix: the level is checked past it.
-        #expect(samples.count > 4_000)
-        #expect(samples.dropFirst(4_000).allSatisfy { abs($0 - 0.25) < 0.001 })
+        #expect(samples.count == 8_820)
+        #expect(samples.allSatisfy { abs($0 - 0.25) < 0.001 })
     }
 
     /// 0.2 s of ALAC at a constant `level` (silence by default) in a temporary .m4a.

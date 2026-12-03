@@ -97,7 +97,7 @@ struct RulesSheet: View {
     }
 }
 
-/// App-wide settings: the rules every playlist starts with, sync, and the accent color.
+/// App-wide settings: the rules every playlist starts with, ReplayGain, sync, and the accent color.
 struct SettingsView: View {
     @AppStorage(PlaybackRules.DefaultsKey.shuffle) private var shuffle = PlaybackRules().shuffle
     @AppStorage(PlaybackRules.DefaultsKey.repeatMode) private var repeatMode = PlaybackRules().repeatMode
@@ -132,7 +132,7 @@ struct SettingsView: View {
                 Toggle("ReplayGain", isOn: $replayGain)
                     .onChange(of: replayGain) { app.player?.replayGainChanged() }
             } footer: {
-                Text("Lowers louder tracks, by album when played in order.")
+                Text("Lowers loud tracks; whole albums in order.")
             }
             Section {
                 Toggle("Download on Wi-Fi Only", isOn: $wifiOnly)

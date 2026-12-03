@@ -4,13 +4,13 @@ import Testing
 
 @Test(arguments: [
     ("-7.20 dB", -7.2), ("+3.10 dB", 3.1), ("7.68 dB", 7.68), ("-7.2", -7.2), ("-7,20 dB", -7.2),
-    (" -1.11 DB ", -1.11), ("\u{2212}2.5 dB", -2.5),
+    (" -1.11 DB ", -1.11), ("-3.00 dB\r\n", -3), ("\u{2212}2.5 dB", -2.5),
 ])
 func readsDecibels(text: String, expected: Double) {
     #expect(ReplayGain.decibels(text) == expected)
 }
 
-@Test(arguments: ["", "dB", "loud", "nan", "inf dB"])
+@Test(arguments: ["", "dB", "loud", "nan", "inf dB", "-200 dB", "-1e3"])
 func ignoresUnreadableGains(text: String) {
     #expect(ReplayGain.decibels(text) == nil)
 }

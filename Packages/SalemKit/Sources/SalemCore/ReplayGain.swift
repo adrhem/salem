@@ -45,12 +45,13 @@ public struct ReplayGain: Equatable, Sendable {
     }
 
     /// "-7.20 dB", "+3.1 dB", "7.68 dB" (rsgain writes no plus sign), "-7.2", "-7,20 dB" (a comma from some locales).
+    /// Beyond ±51 dB, the range ReplayGain defines, a value is garbled: it would play a track silent.
     static func decibels(_ text: String?) -> Double? {
         guard let text else { return nil }
         let number = text.replacingOccurrences(of: "db", with: "", options: .caseInsensitive)
             .replacingOccurrences(of: ",", with: ".")
             .replacingOccurrences(of: "\u{2212}", with: "-")  // the typographic minus sign
-            .trimmingCharacters(in: .whitespaces)
-        return Double(number).flatMap { $0.isFinite ? $0 : nil }
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return Double(number).flatMap { abs($0) <= 51 ? $0 : nil }
     }
 }

@@ -216,7 +216,7 @@ Rules are edited in a per-playlist settings screen (Phase 3). New playlists star
 - **Attenuation only, no preamp:** a negative gain lowers the track through a per-item `AVAudioMix`; a positive one plays at full volume. Raising a quiet track would need headroom (a preamp lowering everything) or a limiter, and Salem puts fidelity first. Modern masters ask for −7 to −10 dB, so positive gains are rare, mostly older or quieter masters. Peaks aren't read: attenuating can't clip.
 - The mix is set on audio track 1 without loading the asset: Salem's FLAC-in-MP4 has that one track, and M4A files from iTunes and ffmpeg keep the cover as an atom, not a track. Audio in another track plays at full volume (`ponytail:` in `AVQueuePlayerEngine`; upgrade: store the audio track's ID at import).
 - **One app-wide setting** (Settings › Playback, on by default), applied at once to the playing track to compare. Not a per-playlist rule: rules are copied when a playlist is created (D15), so turning it off later would mean editing every album and folder. The format details in Now Playing show the gain applied.
-- Tagging a library changes each file's SHA-256: Salem downloads it again, its play count restarts (D17), and custom playlists lose the entry. Best done before the first sync.
+- Tagging a library changes each file's SHA-256: Salem downloads it again, its play count restarts (D17), and custom playlists keep the old entry, unavailable, without the retagged file. Best done before the first sync.
 
 ### D13. Tooling and tests ✅
 
@@ -353,6 +353,7 @@ Ordered by dependency. Every step ends with something verifiable and a proposed 
 - [x] The controller picks album gain in order and track gain shuffled.
 - [x] A ReplayGain toggle in Settings › Playback, applied at once; a ReplayGain row in the format details.
 - [x] Each track's format is logged next to the audio route, to see in a car whether iOS resamples (wireless CarPlay ran at 48 kHz with 96 and 192 kHz files).
+- [ ] A gapless album with ReplayGain on, listened through on a device: every item now carries an `AVAudioMix`, and one may follow a track without (untagged).
 - **Verify:** on an iPhone, albums tagged by rsgain: the format details show the album's gain (−10.06 dB on a modern master) and turning the setting off makes it louder at once. Done.
 
 

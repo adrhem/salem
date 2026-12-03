@@ -150,6 +150,18 @@ struct PlaybackControllerTests {
         #expect(engine.volume == 1 && engine.queuedVolume == 1 && engine.playing == "a")
     }
 
+    /// The first track of another playlist, or of a relaunch, follows that playlist's shuffle, not the one left.
+    @Test func theFirstTrackOfAPlaylistUsesItsOwnMode() throws {
+        try insertTracks(tags: ["REPLAYGAIN_TRACK_GAIN": ["-20 dB"], "REPLAYGAIN_ALBUM_GAIN": ["-6.0206 dB"]])
+        controller.defaultRules = { PlaybackRules(shuffle: true) }
+        controller.play(tracks, in: album)
+        #expect(abs(engine.volume - 0.1) < 0.0001 && abs(engine.queuedVolume - 0.1) < 0.0001)
+        controller.pause()
+        let engine = FakeEngine()
+        Self.controller(engine, database).restore()
+        #expect(abs(engine.volume - 0.1) < 0.0001)
+    }
+
     @Test func aTrackWithoutReplayGainPlaysAtFullVolume() throws {
         try insertTracks()
         controller.play(tracks, in: album)

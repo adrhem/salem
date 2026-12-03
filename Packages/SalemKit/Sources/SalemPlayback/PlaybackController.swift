@@ -54,7 +54,7 @@ public final class PlaybackController {
         self.database = database
         self.trackURL = trackURL
         self.rng = rng
-        engine.upcoming = { [unowned self] in upcoming?.current.flatMap(playable) }
+        engine.upcoming = { [unowned self] in upcoming?.current.flatMap { playable($0, rules: rules) } }
         engine.onEvent = { [unowned self] in handle($0) }
         Task { [weak self] in
             while !Task.isCancelled {
@@ -233,6 +233,17 @@ public final class PlaybackController {
         update(playlist)
     }
 
+    /// The ReplayGain mode of the playlist playing (D12). Shuffle switched on or off applies from the next track, as a
+    /// jump in the middle of one would be heard.
+    public var replayGainMode: ReplayGain.Mode { rules.replayGainMode }
+
+    /// The setting turned on or off: applied at once to the track playing, to hear the difference, and the queued one.
+    public func replayGainChanged() {
+        engine.settle()
+        if let id = queue?.current, let item = playable(id, rules: rules) { engine.setVolume(item.volume) }
+        engine.refreshUpcoming()
+    }
+
     // MARK: Internals
 
     /// The queue as it is now. First an advance the engine hasn't reported yet (a command right as a track ends), so
@@ -248,7 +259,8 @@ public final class PlaybackController {
     /// Plays `state`, of `playlist` when it's another one. Changes nothing if its track can't be loaded, so the
     /// queue of one playlist is never saved under another.
     private func load(_ state: QueueState, in playlist: Playlist? = nil, playing: Bool) {
-        guard let track = state.current, let item = playable(track) else { return }
+        // The rules of the playlist it plays in: `self.playlist` is still the one being left (or none, on a restore).
+        guard let track = state.current, let item = playable(track, rules: playlist?.rules ?? rules) else { return }
         countPlay()  // the track being left, if it played past half since the last 5-second check
         if let playlist { self.playlist = playlist }
         queue = state
@@ -326,26 +338,14 @@ public final class PlaybackController {
         attempt { try database.recordPlay(of: track, at: .now) }
     }
 
-    /// A new track is current, or the same one again (repeat one): a new listen.
-    /// The ReplayGain to use (D12): the album's when the playlist plays in order, so an album keeps its quiet and loud
-    /// songs; the track's own when shuffled. Shuffle switched on or off applies from the next track, as a jump in the
-    /// middle of one would be heard.
-    public var replayGainMode: ReplayGain.Mode { rules.shuffle ? .track : .album }
-
-    /// The setting turned on or off: applied at once to the track playing, to hear the difference, and the queued one.
-    public func replayGainChanged() {
-        engine.settle()
-        if let id = queue?.current, let item = playable(id) { engine.setVolume(item.volume) }
-        engine.refreshUpcoming()
-    }
-
-    /// A track's file and the volume to play it at, nil if it's gone.
-    private func playable(_ id: TrackID) -> (url: URL, volume: Float)? {
+    /// A track's file and the volume to play it at under `rules`, nil if it's gone.
+    private func playable(_ id: TrackID, rules: PlaybackRules) -> (url: URL, volume: Float)? {
         guard let url = trackURL(id) else { return nil }
         guard usesReplayGain(), let track = attempt({ try database.track(id) }) ?? nil else { return (url, 1) }
-        return (url, ReplayGain(tags: track.tags).volume(replayGainMode))
+        return (url, ReplayGain(tags: track.tags).volume(rules.replayGainMode))
     }
 
+    /// A new track is current, or the same one again (repeat one): a new listen.
     private func trackChanged() {
         playCounted = false
         currentDuration = queue?.current.flatMap { id in attempt { try database.track(id) } ?? nil }?.duration ?? 0
@@ -384,4 +384,10 @@ extension PlaybackRules {
         rules.repeatMode = mode
         return rules
     }
+}
+
+extension PlaybackRules {
+    /// ReplayGain (D12): the album's gain when the playlist plays in order, so an album keeps its quiet and loud songs;
+    /// the track's own when shuffled.
+    var replayGainMode: ReplayGain.Mode { shuffle ? .track : .album }
 }
