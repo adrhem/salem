@@ -27,13 +27,14 @@ struct FolderView: View {
         let entries = (queue != nil || searching ? allEntries : nil) ?? contents.tracks
         let found = entries.filter { $0.track.isFound(by: query, title: $0.title, extra: $0.subfolder(under: folder)) }
         List {
-            Section {
-                PlaylistHeader(
-                    source: .folder(folder), title: title, subtitle: summary?.subtitle,
-                    details: count == 1 ? "1 track" : "\(count) tracks", artworkIDs: summary?.artworkIDs ?? [],
-                    placeholder: "folder", canPlay: count > 0)
-            }
+            // Searching: only the tracks found.
             if !searching {
+                Section {
+                    PlaylistHeader(
+                        source: .folder(folder), title: title, subtitle: summary?.subtitle,
+                        details: count == 1 ? "1 track" : "\(count) tracks", artworkIDs: summary?.artworkIDs ?? [],
+                        placeholder: "folder", canPlay: count > 0)
+                }
                 Section {
                     ForEach(contents.folders, id: \.self) { name in
                         FolderTile(folder: folder.appending(name), layout: .list, inList: true)
@@ -89,9 +90,10 @@ struct AlbumView: View {
     var body: some View {
         let queue = app.shownQueue(of: .album(id: id), saved: savedQueue)
         let played = Set(queue?.played ?? [])
+        let searching = !query.allSatisfy(\.isWhitespace)
         let found = tracks.filter { $0.isFound(by: query) }
         List {
-            if let album {
+            if let album, !searching {  // searching: only the tracks found
                 Section {
                     PlaylistHeader(
                         source: .album(id: id), title: album.title, subtitle: album.artist,
@@ -180,11 +182,13 @@ struct CustomPlaylistView: View {
         let found = (entries ?? []).filter { !searching || $0.track?.isFound(by: query) == true }
         let shown = queue.map { $0.inPlayOrder(found, id: \.id) } ?? found
         List {
-            Section {
-                PlaylistHeader(
-                    source: source, title: title, subtitle: nil, details: count == 1 ? "1 track" : "\(count) tracks",
-                    artworkIDs: summary?.artworkIDs ?? [], placeholder: "music.note.list",
-                    canPlay: entries?.contains { $0.track != nil } ?? false)
+            if !searching {  // searching: only the tracks found
+                Section {
+                    PlaylistHeader(
+                        source: source, title: title, subtitle: nil,
+                        details: count == 1 ? "1 track" : "\(count) tracks", artworkIDs: summary?.artworkIDs ?? [],
+                        placeholder: "music.note.list", canPlay: entries?.contains { $0.track != nil } ?? false)
+                }
             }
             Section {
                 ForEach(shown) { entry in
@@ -456,13 +460,16 @@ struct MostPlayedView: View {
         let queue = app.shownQueue(of: source, saved: savedQueue)
         let played = Set(queue?.played ?? [])
         let rows = ranking ?? []
+        let searching = !query.allSatisfy(\.isWhitespace)
         let found = rows.filter { $0.track.isFound(by: query) }
         List {
             Section {
-                PlaylistHeader(
-                    source: source, title: "Most Played", subtitle: nil,
-                    details: rows.count == 1 ? "1 track" : "\(rows.count) tracks",
-                    artworkIDs: summary?.artworkIDs ?? [], placeholder: "chart.bar", canPlay: !rows.isEmpty)
+                if !searching {  // searching: only the tracks found, in the period picked
+                    PlaylistHeader(
+                        source: source, title: "Most Played", subtitle: nil,
+                        details: rows.count == 1 ? "1 track" : "\(rows.count) tracks",
+                        artworkIDs: summary?.artworkIDs ?? [], placeholder: "chart.bar", canPlay: !rows.isEmpty)
+                }
                 Picker("Period", selection: $period) {
                     Text("7 Days").tag(PlayPeriod.week)
                     Text("30 Days").tag(PlayPeriod.month)
