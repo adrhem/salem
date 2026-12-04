@@ -17,6 +17,17 @@ extension LibraryDatabase {
         }
     }
 
+    /// Every track's plays, those never played left out: what a shuffle weighs (Phase 10). One row per track played,
+    /// so it stays small next to the library.
+    public func allPlays() throws -> [TrackID: Int] {
+        try writer.read { db in
+            var plays: [TrackID: Int] = [:]
+            let rows = try Row.fetchCursor(db, sql: "SELECT blobID, count FROM trackPlay")
+            while let row = try rows.next() { plays[row[0]] = row[1] }
+            return plays
+        }
+    }
+
     /// How many times `track` was played.
     public func plays(of track: TrackID) throws -> Int {
         try writer.read {

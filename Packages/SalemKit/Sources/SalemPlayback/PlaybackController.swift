@@ -91,12 +91,13 @@ public final class PlaybackController {
         if id == self.playlist?.id, let queue = liveQueue() {
             guard track != nil || newCycle else { return play() }  // already the current playlist
             state = queue.reconcile(with: trackIDs, rules: rules, using: &rng)
-            if newCycle { state = state.reenter(rules: rules, using: &rng) }
+            if newCycle { state = state.reenter(rules: rules, plays: plays(for: rules), using: &rng) }
         } else if let saved = attempt({ try database.savedQueue(of: id) }) ?? nil {
             // The folder may have changed since: reconcile first (D10).
-            state = saved.reconcile(with: trackIDs, rules: rules, using: &rng).reenter(rules: rules, using: &rng)
+            state = saved.reconcile(with: trackIDs, rules: rules, using: &rng)
+                .reenter(rules: rules, plays: plays(for: rules), using: &rng)
         } else {
-            state = QueueState(trackIDs: trackIDs, rules: rules, using: &rng)
+            state = QueueState(trackIDs: trackIDs, rules: rules, plays: plays(for: rules), using: &rng)
         }
         if let track, let jumped = state.jump(to: track, rules: rules) {
             state = jumped
@@ -182,7 +183,7 @@ public final class PlaybackController {
     /// the queue with repeat off it stops, as when the last track ends.
     public func next() {
         guard let queue = liveQueue() else { return }
-        let state = rules.repeatMode == .one ? queue.next(rules: rules.repeat(.all), using: &rng) : upcoming
+        let state = rules.repeatMode == .one ? after(queue, rules: rules.repeat(.all)) : upcoming
         guard let state else { return stop() }
         load(state, playing: engine.isPlaying)
     }
@@ -226,8 +227,11 @@ public final class PlaybackController {
             attempt { try database.update(other) }
             return
         }
-        if rules.shuffle != playlist.rules.shuffle {
-            queue = liveQueue()?.setShuffle(rules.shuffle, using: &rng)
+        // A new order at once, as `setShuffle` draws, also for least played first turned on or off while shuffled.
+        if rules.shuffle != playlist.rules.shuffle
+            || (rules.shuffle && rules.leastPlayedFirst != playlist.rules.leastPlayedFirst)
+        {
+            queue = liveQueue()?.setShuffle(rules.shuffle, plays: plays(for: rules), using: &rng)
         }
         playlist.rules = rules
         update(playlist)
@@ -265,13 +269,26 @@ public final class PlaybackController {
         if let playlist { self.playlist = playlist }
         queue = state
         trackChanged()
-        upcoming = state.next(rules: rules, using: &rng)
+        upcoming = after(state, rules: rules)
         positionIsLive = false
         engine.load(item.url, volume: item.volume, at: state.elapsed)
         playing ? engine.play() : engine.pause()
         // The property, not the parameter: that one is nil for a skip, a jump or a rescan within the playlist.
         if let id = self.playlist?.id { persist(state, of: id) }
         onChange?()
+    }
+
+    /// The queue after `state`'s current track. Play counts are read only when it ends a cycle, the one time a new
+    /// order is drawn.
+    private func after(_ state: QueueState, rules: PlaybackRules) -> QueueState? {
+        let endsCycle = state.position + 1 >= state.order.count && rules.repeatMode != .one
+        return state.next(rules: rules, plays: endsCycle ? plays(for: rules) : [:], using: &rng)
+    }
+
+    /// Each track's plays when `rules` shuffle the least played first (Phase 10); empty otherwise: an even shuffle.
+    private func plays(for rules: PlaybackRules) -> [TrackID: Int] {
+        guard rules.shuffle, rules.leastPlayedFirst else { return [:] }
+        return attempt { try database.allPlays() } ?? [:]
     }
 
     private func editUpNext(_ change: (QueueState) -> QueueState?) {
@@ -283,7 +300,7 @@ public final class PlaybackController {
     private func requeue(_ state: QueueState, of playlistID: Int64) {
         queue = state
         persist(state, of: playlistID)
-        upcoming = state.next(rules: rules, using: &rng)
+        upcoming = after(state, rules: rules)
         engine.refreshUpcoming()
     }
 
@@ -294,7 +311,7 @@ public final class PlaybackController {
         if let queue = liveQueue(), let id = playlist.id {  // shuffle may have changed the order
             persist(queue, of: id)
         }
-        upcoming = queue?.next(rules: rules, using: &rng)
+        upcoming = queue.flatMap { after($0, rules: rules) }
         engine.refreshUpcoming()
         onChange?()
     }
@@ -320,7 +337,7 @@ public final class PlaybackController {
 
     /// End of the queue: back to the start of a new cycle (reshuffled, not starting with the track just played), paused.
     private func stop() {
-        guard let state = queue?.next(rules: rules.repeat(.all), using: &rng) else { return }
+        guard let state = queue.flatMap({ after($0, rules: rules.repeat(.all)) }) else { return }
         engine.pause()
         load(state, playing: false)
     }
@@ -357,7 +374,7 @@ public final class PlaybackController {
             countPlay(ended: true)
             queue = upcoming
             trackChanged()
-            upcoming = queue?.next(rules: rules, using: &rng)
+            upcoming = queue.flatMap { after($0, rules: rules) }
             positionIsLive = true
             if let queue, let id = playlist?.id { persist(queue, of: id) }
         case .ended:

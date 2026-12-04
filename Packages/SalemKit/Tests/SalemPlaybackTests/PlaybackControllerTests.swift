@@ -62,6 +62,21 @@ struct PlaybackControllerTests {
         }
     }
 
+    /// Least played first (Phase 10): each new cycle is drawn with the play counts, so the one track played far less
+    /// starts almost every cycle (~94%; 25% evenly).
+    @Test func leastPlayedFirstDrawsEachCycleWithThePlays() throws {
+        try insertTracks()
+        for id in ["b", "c", "d"] { for _ in 0..<50 { try database.recordPlay(of: id, at: .now) } }
+        controller.defaultRules = { PlaybackRules(shuffle: true, repeatMode: .all, leastPlayedFirst: true) }
+        controller.play(tracks, in: album)
+        var firsts: [String] = []
+        for _ in 0..<20 {
+            firsts.append(controller.queue?.current ?? "")
+            for _ in tracks { engine.finishTrack() }
+        }
+        #expect(firsts.count { $0 == "a" } >= 15)
+    }
+
     @Test func repeatOneRepeatsAtTheEndButNotOnASkip() {
         controller.play(tracks, in: album)
         controller.setRepeat(.one)

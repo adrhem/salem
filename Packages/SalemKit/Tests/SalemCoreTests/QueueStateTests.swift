@@ -333,6 +333,51 @@ struct UpNextTests {
         #expect(jumped.next(rules: natural, using: &rng)?.current == "t4")
     }
 
+    // MARK: Least played first (Phase 10)
+
+    @Test(arguments: [1, 2, 10, 50])
+    func weightedCyclesAreStillFreshPermutations(count: Int) throws {
+        var rng = SplitMix64(seed: UInt64(count))
+        let tracks = ids(count)
+        let plays = Dictionary(uniqueKeysWithValues: tracks.enumerated().map { ($1, $0 % 7) })
+        let rules = PlaybackRules(shuffle: true, repeatMode: .all, leastPlayedFirst: true)
+        var state = QueueState(trackIDs: tracks, rules: rules, plays: plays, using: &rng)
+        var previous: [TrackID] = []
+        for _ in 0..<200 {
+            var cycle: [TrackID] = []
+            for _ in 0..<count {
+                cycle.append(try #require(state.current))
+                state = try #require(state.next(rules: rules, plays: plays, using: &rng))
+            }
+            #expect(cycle.sorted() == tracks.sorted())
+            if count > 1, let last = previous.last { #expect(cycle.first != last) }
+            previous = cycle
+        }
+    }
+
+    /// One track never played among nine played 9 times: first in ~1/1.9 of the orders (10% evenly), and earlier
+    /// on average. Counts relative to the least played: all played alike is an even shuffle.
+    @Test func theLeastPlayedTendToComeFirst() {
+        var rng = SplitMix64(seed: 42)
+        let tracks = ids(10)
+        var plays = Dictionary(uniqueKeysWithValues: tracks.map { ($0, 9) })
+        plays["t3"] = 0
+        var first = 0
+        var position = 0
+        for _ in 0..<2_000 {
+            let order = QueueState.shuffled(tracks, plays: plays, using: &rng)
+            if order[0] == 3 { first += 1 }
+            position += order.firstIndex(of: 3) ?? 0
+        }
+        #expect((900...1_200).contains(first))  // ~1,053
+        #expect(Double(position) / 2_000 < 1.5)  // 4.5 evenly
+
+        let even = Dictionary(uniqueKeysWithValues: tracks.map { ($0, 20) })
+        first = 0
+        for _ in 0..<2_000 where QueueState.shuffled(tracks, plays: even, using: &rng)[0] == 3 { first += 1 }
+        #expect((140...260).contains(first))  // ~200
+    }
+
     @Test func listsItemsInPlayOrderWithNewOnesLast() throws {
         let edited = try playingT1().movingUpNext([3], to: 0)  // t0 played, t1 playing, then t5 t2 t3 t4
         let items = ["new", "t5", "t4", "t3", "t2", "t1", "t0"]

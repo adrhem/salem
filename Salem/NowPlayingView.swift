@@ -260,10 +260,10 @@ struct UpNextView: View {
         TrackRow(title: track.title ?? "Untitled", artist: track.artist, duration: track.duration, isCurrent: isCurrent)
     }
 
-    /// "Shuffled · Repeat All"
+    /// "Shuffled · Repeat All", "Least Played First · Repeat All"
     private var header: String {
         let rules = player.rules
-        let order = rules.shuffle ? "Shuffled" : "In Order"
+        let order = !rules.shuffle ? "In Order" : rules.leastPlayedFirst ? "Least Played First" : "Shuffled"
         return switch rules.repeatMode {
         case .off: order
         case .all: "\(order) · Repeat All"

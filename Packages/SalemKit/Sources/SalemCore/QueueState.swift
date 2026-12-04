@@ -4,7 +4,9 @@ import Foundation
 ///
 /// `order` is a permutation of `trackIDs.indices`: the identity without shuffle, a random cycle with it.
 /// Played tracks are `order[..<position]`; the rest of the cycle is `order[position...]`.
-/// Randomness always comes from the caller's generator, so tests can replay any sequence.
+/// Randomness always comes from the caller's generator, so tests can replay any sequence. Functions that draw a new
+/// random order take `plays` (each track's play count): empty draws every order alike; given, the least played tend to
+/// come first (`PlaybackRules.leastPlayedFirst`). Every track still plays once per cycle either way.
 public struct QueueState: Codable, Equatable, Sendable {
     /// Natural order: folder order, or disc and track number. No duplicates.
     public var trackIDs: [TrackID]
@@ -18,9 +20,12 @@ public struct QueueState: Codable, Equatable, Sendable {
     public var elapsed: TimeInterval
 
     /// A queue at the start of its first cycle: natural order, or a random one when shuffle is on.
-    public init(trackIDs: [TrackID], rules: PlaybackRules, using rng: inout some RandomNumberGenerator) {
+    public init(
+        trackIDs: [TrackID], rules: PlaybackRules, plays: [TrackID: Int] = [:],
+        using rng: inout some RandomNumberGenerator
+    ) {
         self.trackIDs = trackIDs
-        order = rules.shuffle ? trackIDs.indices.shuffled(using: &rng) : Array(trackIDs.indices)
+        order = rules.shuffle ? Self.shuffled(trackIDs, plays: plays, using: &rng) : Array(trackIDs.indices)
         position = 0
         elapsed = 0
         lastPlayed = nil
@@ -37,7 +42,9 @@ public struct QueueState: Codable, Equatable, Sendable {
     ///
     /// With shuffle + repeat all, each cycle is a new random order whose first track is never the one that just
     /// played (unavoidable with a single track).
-    public func next(rules: PlaybackRules, using rng: inout some RandomNumberGenerator) -> QueueState? {
+    public func next(
+        rules: PlaybackRules, plays: [TrackID: Int] = [:], using rng: inout some RandomNumberGenerator
+    ) -> QueueState? {
         guard current != nil else { return nil }
         var state = self
         if rules.repeatMode == .one {
@@ -49,7 +56,7 @@ public struct QueueState: Codable, Equatable, Sendable {
         } else {
             state.position = 0
             if rules.shuffle {
-                state.order = Self.shuffledCycle(count: order.count, avoiding: order[position], using: &rng)
+                state.order = Self.shuffledCycle(trackIDs, plays: plays, avoiding: order[position], using: &rng)
             } else {
                 state.order = Array(trackIDs.indices)  // an order edited in Up Next lasts one cycle (D21)
             }
@@ -81,11 +88,13 @@ public struct QueueState: Codable, Equatable, Sendable {
 
     /// Turns shuffle on (a new random order with the current track first, so the music doesn't jump) or off
     /// (natural order, still on the current track). The current track keeps playing: `elapsed` is unchanged.
-    public func setShuffle(_ on: Bool, using rng: inout some RandomNumberGenerator) -> QueueState {
+    public func setShuffle(
+        _ on: Bool, plays: [TrackID: Int] = [:], using rng: inout some RandomNumberGenerator
+    ) -> QueueState {
         var state = self
         let currentIndex = order.indices.contains(position) ? order[position] : nil
         if on {
-            state.order = trackIDs.indices.shuffled(using: &rng)
+            state.order = Self.shuffled(trackIDs, plays: plays, using: &rng)
             if let currentIndex, let i = state.order.firstIndex(of: currentIndex) {
                 state.order.swapAt(0, i)
             }
@@ -191,12 +200,14 @@ public struct QueueState: Codable, Equatable, Sendable {
 
     /// The queue when you come back to its playlist: unchanged with `.resume`; with `.newCycle`, from the top
     /// (natural order), or a new random order that never starts with `lastPlayed`.
-    public func reenter(rules: PlaybackRules, using rng: inout some RandomNumberGenerator) -> QueueState {
+    public func reenter(
+        rules: PlaybackRules, plays: [TrackID: Int] = [:], using rng: inout some RandomNumberGenerator
+    ) -> QueueState {
         guard rules.onReturn == .newCycle else { return self }
         var state = self
         if rules.shuffle {
             let avoided = lastPlayed.flatMap { trackIDs.firstIndex(of: $0) }
-            state.order = Self.shuffledCycle(count: trackIDs.count, avoiding: avoided, using: &rng)
+            state.order = Self.shuffledCycle(trackIDs, plays: plays, avoiding: avoided, using: &rng)
         } else {
             state.order = Array(trackIDs.indices)
         }
@@ -247,18 +258,37 @@ public struct QueueState: Codable, Equatable, Sendable {
         return state
     }
 
-    /// A random order of `count` indices whose first one isn't `avoided`, unless `count == 1`.
-    /// Fisher–Yates (the standard library's `shuffle`), then a swap with a random later slot when needed; the first
-    /// track stays uniform over the others.
+    /// A random order of the indices of `trackIDs` whose first one isn't `avoided`, unless there's only one.
+    /// `shuffled`, then a swap with a random later slot when needed; the first track stays random over the others.
     static func shuffledCycle(
-        count: Int,
+        _ trackIDs: [TrackID],
+        plays: [TrackID: Int],
         avoiding avoided: Int?,
         using rng: inout some RandomNumberGenerator
     ) -> [Int] {
-        var order = (0..<count).shuffled(using: &rng)
-        if count > 1, order[0] == avoided {
-            order.swapAt(0, Int.random(in: 1..<count, using: &rng))
+        var order = shuffled(trackIDs, plays: plays, using: &rng)
+        if order.count > 1, order[0] == avoided {
+            order.swapAt(0, Int.random(in: 1..<order.count, using: &rng))
         }
         return order
+    }
+
+    /// A random order of the indices of `trackIDs`. Without `plays`, every order is as likely (Fisher–Yates, the
+    /// standard library's `shuffled`). With them, a weighted random order (Efraimidis–Spirakis): each track draws
+    /// `u^(1/w)` for a uniform `u` and goes by it, highest first, with weight `w = 1 / (1 + its plays above the least
+    /// played's)`. A track never played comes before one played 9 times more in ~91% of orders (`1 / (1 + 1/10)`).
+    /// Compared as `log(u) / w`, the same order without `u^(1+plays)` rounding to 0.
+    static func shuffled(
+        _ trackIDs: [TrackID],
+        plays: [TrackID: Int],
+        using rng: inout some RandomNumberGenerator
+    ) -> [Int] {
+        guard !plays.isEmpty else { return trackIDs.indices.shuffled(using: &rng) }
+        let fewest = trackIDs.map { plays[$0, default: 0] }.min() ?? 0
+        let keys = trackIDs.map { id in
+            let u = 1 - Double.random(in: 0..<1, using: &rng)  // in (0, 1]: log(u) is finite
+            return Double(1 + plays[id, default: 0] - fewest) * log(u)
+        }
+        return trackIDs.indices.sorted { keys[$0] > keys[$1] }
     }
 }

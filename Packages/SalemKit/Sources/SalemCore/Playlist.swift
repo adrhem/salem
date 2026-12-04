@@ -86,16 +86,32 @@ public struct PlaybackRules: Codable, Equatable, Sendable {
     public var onReturn: ReturnBehavior
     /// Folder playlists only: also play the tracks in subfolders, so a playlist on an artist folder plays every album.
     public var includeSubfolders: Bool
+    /// With shuffle: each new order favors the tracks played least (Phase 10), still every track once per cycle.
+    public var leastPlayedFirst: Bool
 
     public init(
         shuffle: Bool = false,
         repeatMode: RepeatMode = .off,
         onReturn: ReturnBehavior = .resume,
-        includeSubfolders: Bool = true
+        includeSubfolders: Bool = true,
+        leastPlayedFirst: Bool = false
     ) {
         self.shuffle = shuffle
         self.repeatMode = repeatMode
         self.onReturn = onReturn
         self.includeSubfolders = includeSubfolders
+        self.leastPlayedFirst = leastPlayedFirst
+    }
+
+    /// Rules saved before a rule existed read it as its default.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let defaults = PlaybackRules()
+        shuffle = try container.decode(Bool.self, forKey: .shuffle)
+        repeatMode = try container.decode(RepeatMode.self, forKey: .repeatMode)
+        onReturn = try container.decode(ReturnBehavior.self, forKey: .onReturn)
+        includeSubfolders = try container.decode(Bool.self, forKey: .includeSubfolders)
+        leastPlayedFirst =
+            try container.decodeIfPresent(Bool.self, forKey: .leastPlayedFirst) ?? defaults.leastPlayedFirst
     }
 }
