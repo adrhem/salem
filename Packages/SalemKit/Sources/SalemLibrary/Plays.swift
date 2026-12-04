@@ -3,7 +3,7 @@ import GRDB
 import SalemCore
 
 extension LibraryDatabase {
-    /// Counts one play of `track`. The player calls it once per listen (`PlaybackController`).
+    /// Counts one play of `track` and keeps its date. The player calls it once per listen (`PlaybackController`).
     public func recordPlay(of track: TrackID, at date: Date) throws {
         try writer.write { db in
             try db.execute(
@@ -11,6 +11,9 @@ extension LibraryDatabase {
                     INSERT INTO trackPlay (blobID, count, lastPlayedAt) VALUES (?, 1, ?)
                     ON CONFLICT (blobID) DO UPDATE SET count = count + 1, lastPlayedAt = excluded.lastPlayedAt
                     """, arguments: [track, date.timeIntervalSince1970])
+            try db.execute(
+                sql: "INSERT INTO play (blobID, playedAt) VALUES (?, ?)",
+                arguments: [track, date.timeIntervalSince1970])
         }
     }
 

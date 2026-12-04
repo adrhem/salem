@@ -30,6 +30,21 @@ struct PlaysTests {
         try database.recordPlay(of: "a1", at: .now)
         try database.recordPlay(of: "a1", at: .now)
         #expect(try database.plays(of: "a1") == 2)
+        let dates = try database.writer.read { try Double.fetchAll($0, sql: "SELECT playedAt FROM play") }
+        #expect(dates.count == 2)  // each with its date
+    }
+
+    /// v6 keeps each track's last play from before it, with its date.
+    @Test func playsFromBeforeKeepTheirLastDate() throws {
+        let queue = try DatabaseQueue()
+        try LibraryDatabase.migrator.migrate(queue, upTo: "v5")
+        try queue.write { db in
+            try Blob(id: "a", size: 1, fileExtension: "m4a").insert(db)
+            try db.execute(sql: "INSERT INTO trackPlay (blobID, count, lastPlayedAt) VALUES ('a', 5, 100)")
+        }
+        try LibraryDatabase.migrator.migrate(queue)
+        let rows = try queue.read { try Row.fetchAll($0, sql: "SELECT blobID, playedAt FROM play") }
+        #expect(rows.map { [$0[0] as String, String($0[1] as Double)] } == [["a", "100.0"]])
     }
 
     @Test func albumsSortByTheirTracksPlaysUnplayedLast() async throws {
