@@ -2,61 +2,101 @@ import SalemCore
 import SalemLibrary
 import SwiftUI
 
-/// A folder as a playlist (plan D10): its subfolders, then its own tracks. Tapping a track plays the folder from it.
+/// A folder as a playlist (plan D10): its subfolders, then its own tracks. Shuffled, the tracks are every one it plays
+/// (subfolders included), in the order they play; found by a search, every one it plays that matches. Tapping a track
+/// plays the folder from it.
 struct FolderView: View {
     let folder: Folder
     @Environment(AppDelegate.self) private var app
     @State private var contents = FolderContents()
     @State private var summary: PlaylistSummary?
     @State private var rules = PlaybackRules.appDefaults
+    /// Every track under the folder, loaded only when it's listed shuffled or searched, with subfolders.
+    @State private var allEntries: [FolderContents.Entry]?
+    @State private var savedQueue: QueueState?
+    @State private var query = ""
+
+    private var playingHere: Bool { app.player?.playlist?.source == .folder(folder) }
 
     var body: some View {
+        let queue = app.shownQueue(of: .folder(folder), saved: savedQueue)
         let title = summary?.title ?? folder.name  // the source's name for its top
         let count = contents.trackIDs(includeSubfolders: rules.includeSubfolders).count
+        let searching = !query.allSatisfy(\.isWhitespace)
+        // Shuffled or searched: every track it plays; else its own, under its subfolders.
+        let entries = (queue != nil || searching ? allEntries : nil) ?? contents.tracks
+        let found = entries.filter { $0.track.isFound(by: query, title: $0.title, extra: $0.subfolder(under: folder)) }
         List {
-            Section {
-                PlaylistHeader(
-                    source: .folder(folder), title: title, subtitle: summary?.subtitle,
-                    details: count == 1 ? "1 track" : "\(count) tracks", artworkIDs: summary?.artworkIDs ?? [],
-                    placeholder: "folder", canPlay: count > 0)
-            }
-            Section {
-                ForEach(contents.folders, id: \.self) { name in
-                    FolderTile(folder: folder.appending(name), layout: .list, inList: true)
+            // Searching: only the tracks found.
+            if !searching {
+                Section {
+                    PlaylistHeader(
+                        source: .folder(folder), title: title, subtitle: summary?.subtitle,
+                        details: count == 1 ? "1 track" : "\(count) tracks", artworkIDs: summary?.artworkIDs ?? [],
+                        placeholder: "folder", canPlay: count > 0)
+                }
+                Section {
+                    ForEach(contents.folders, id: \.self) { name in
+                        FolderTile(folder: folder.appending(name), layout: .list, inList: true)
+                    }
                 }
             }
-            TrackList(folder: folder, entries: contents.tracks)
+            TrackList(folder: folder, entries: found, queue: queue)
         }
+        .findInPlaylist(
+            $query, noResults: searching && found.isEmpty && (allEntries != nil || !rules.includeSubfolders)
+        )
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarVisibility(.hidden, for: .tabBar)  // a playlist gets the whole screen; the mini player stays
         .toolbar {
-            RulesButton(source: .folder(folder), title: title)
-            Menu("More", systemImage: "ellipsis") { AddToPlaylistMenu(addition: .playlist(.folder(folder))) }
+            DefaultToolbarItem(kind: .search, placement: .topBarTrailing)  // Find first, then Rules, then ···
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                RulesButton(source: .folder(folder), title: title)
+                Menu("More", systemImage: "ellipsis") { AddToPlaylistMenu(addition: .playlist(.folder(folder))) }
+            }
         }
         .refreshable { await app.refresh() }
-        .task(id: [app.libraryRevision, app.rulesRevision]) {
+        // Again when it starts or stops playing: its saved queue is what's shown then.
+        .task(id: [app.libraryRevision, app.rulesRevision, playingHere ? 1 : 0]) {
             guard let database = app.scanner?.database else { return }
             let loaded = (try? await database.contents(of: folder)) ?? FolderContents()
             let found = try? await database.summary(of: .folder(folder))
+            let rules = (try? database.savedPlaylist(for: .folder(folder)))?.rules ?? .appDefaults
+            let saved = await app.savedShuffledQueue(of: .folder(folder))
             guard !Task.isCancelled else { return }  // a newer load replaces this one: keep what's shown
-            (contents, summary) = (loaded, found)
-            rules = (try? database.savedPlaylist(for: .folder(folder)))?.rules ?? .appDefaults
+            (contents, summary, self.rules, savedQueue) = (loaded, found, rules, saved)
+        }
+        // Shuffled (also from Now Playing) or searched, with subfolders: every track it plays. Kept once loaded, so
+        // ending a search or shuffle doesn't load them again; a library change while unused reloads them when needed.
+        .task(id: [app.libraryRevision, (queue != nil || searching) && rules.includeSubfolders ? 1 : 0]) {
+            guard (queue != nil || searching) && rules.includeSubfolders, let database = app.scanner?.database
+            else { return }
+            let all = try? await database.entries(under: folder)
+            guard !Task.isCancelled else { return }
+            allEntries = all
         }
     }
 }
 
-/// An album as a playlist (plan D10, D14): its tracks in disc and track order.
+/// An album as a playlist (plan D10, D14): its tracks in disc and track order, or in the order they play when
+/// shuffled.
 struct AlbumView: View {
     let id: AlbumID
     @Environment(AppDelegate.self) private var app
     @State private var album: Album?
     @State private var artist: Artist?
     @State private var tracks: [Track] = []
+    @State private var savedQueue: QueueState?
+    @State private var query = ""
 
     var body: some View {
+        let queue = app.shownQueue(of: .album(id: id), saved: savedQueue)
+        let played = Set(queue?.played ?? [])
+        let searching = !query.allSatisfy(\.isWhitespace)
+        let found = tracks.filter { $0.isFound(by: query) }
         List {
-            if let album {
+            if let album, !searching {  // searching: only the tracks found
                 Section {
                     PlaylistHeader(
                         source: .album(id: id), title: album.title, subtitle: album.artist,
@@ -66,14 +106,15 @@ struct AlbumView: View {
                 }
             }
             Section {
-                ForEach(tracks, id: \.blobID) { track in
+                ForEach(queue?.inPlayOrder(found, id: \.blobID) ?? found, id: \.blobID) { track in
                     Button {
                         Task { await app.play(.album(id: id), startingAt: track.blobID) }
                     } label: {
                         TrackRow(
                             number: track.trackNumber, title: track.title ?? "Untitled",
                             artist: track.artist == album?.artist ? nil : track.artist, duration: track.duration,
-                            isCurrent: app.player?.queue?.current == track.blobID)
+                            isCurrent: app.player?.queue?.current == track.blobID, played: played.contains(track.blobID)
+                        )
                     }
                     .tint(.primary)
                     .contextMenu {
@@ -83,19 +124,25 @@ struct AlbumView: View {
                 }
             }
         }
+        .findInPlaylist($query, noResults: found.isEmpty && !tracks.isEmpty)
         .navigationTitle(album?.title ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarVisibility(.hidden, for: .tabBar)  // a playlist gets the whole screen; the mini player stays
         .toolbar {
-            RulesButton(source: .album(id: id), title: album?.title ?? "")
-            Menu("More", systemImage: "ellipsis") { AddToPlaylistMenu(addition: .playlist(.album(id: id))) }
+            DefaultToolbarItem(kind: .search, placement: .topBarTrailing)  // Find first, then Rules, then ···
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                RulesButton(source: .album(id: id), title: album?.title ?? "")
+                Menu("More", systemImage: "ellipsis") { AddToPlaylistMenu(addition: .playlist(.album(id: id))) }
+            }
         }
-        .task(id: app.libraryRevision) {
+        // Again when it starts or stops playing: its saved queue is what's shown then.
+        .task(id: [app.libraryRevision, app.rulesRevision, app.player?.playlist?.source == .album(id: id) ? 1 : 0]) {
             let found = try? await app.scanner?.database.album(id)
             let foundArtist = try? await app.scanner?.database.artist(of: id)
             let loaded = (try? await app.scanner?.database.tracks(of: id)) ?? []
             guard !Task.isCancelled else { return }
             (album, artist, tracks) = (found, foundArtist, loaded)
+            savedQueue = await app.savedShuffledQueue(of: .album(id: id))
         }
     }
 
@@ -108,8 +155,9 @@ struct AlbumView: View {
     }
 }
 
-/// A custom playlist (Phase 5): its tracks in its order. Tapping one plays the playlist from it; a track whose file
-/// is no longer on this iPhone stays listed, and comes back with it.
+/// A custom playlist (Phase 5): its tracks in its order, or in the order they play when shuffled (then Edit only
+/// removes: its own order isn't what's shown). Tapping one plays the playlist from it; a track whose file is no longer
+/// on this iPhone stays listed, and comes back with it.
 struct CustomPlaylistView: View {
     let source: PlaylistSource
     @Environment(AppDelegate.self) private var app
@@ -118,6 +166,8 @@ struct CustomPlaylistView: View {
     @State private var entries: [Entry]?
     @State private var renaming = false
     @State private var deleting = false
+    @State private var savedQueue: QueueState?
+    @State private var query = ""
 
     struct Entry: Identifiable {
         let id: TrackID
@@ -128,22 +178,31 @@ struct CustomPlaylistView: View {
     var body: some View {
         let title = summary?.title ?? ""
         let count = entries?.count ?? 0
+        let queue = app.shownQueue(of: source, saved: savedQueue)
+        let played = Set(queue?.played ?? [])
+        let searching = !query.allSatisfy(\.isWhitespace)
+        // A track not on this iPhone has nothing to match: hidden while searching.
+        let found = (entries ?? []).filter { !searching || $0.track?.isFound(by: query) == true }
+        let shown = queue.map { $0.inPlayOrder(found, id: \.id) } ?? found
         List {
-            Section {
-                PlaylistHeader(
-                    source: source, title: title, subtitle: nil, details: count == 1 ? "1 track" : "\(count) tracks",
-                    artworkIDs: summary?.artworkIDs ?? [], placeholder: "music.note.list",
-                    canPlay: entries?.contains { $0.track != nil } ?? false)
+            if !searching {  // searching: only the tracks found
+                Section {
+                    PlaylistHeader(
+                        source: source, title: title, subtitle: nil,
+                        details: count == 1 ? "1 track" : "\(count) tracks", artworkIDs: summary?.artworkIDs ?? [],
+                        placeholder: "music.note.list", canPlay: entries?.contains { $0.track != nil } ?? false)
+                }
             }
             Section {
-                ForEach(entries ?? []) { entry in
+                ForEach(shown) { entry in
                     if let track = entry.track {
                         Button {
                             Task { await app.play(source, startingAt: track.blobID) }
                         } label: {
                             TrackRow(
                                 title: track.title ?? "Untitled", artist: track.artist, duration: track.duration,
-                                isCurrent: app.player?.queue?.current == track.blobID)
+                                isCurrent: app.player?.queue?.current == track.blobID,
+                                played: played.contains(track.blobID))
                         }
                         .tint(.primary)
                         .contextMenu {
@@ -154,28 +213,40 @@ struct CustomPlaylistView: View {
                         Text("Not on This iPhone").foregroundStyle(.secondary)
                     }
                 }
-                // In a List, so a row swipes to delete; Edit drags them to reorder.
-                .onMove { from, to in edit { $0.move(fromOffsets: from, toOffset: to) } }
-                .onDelete { offsets in edit { $0.remove(atOffsets: offsets) } }
+                // In a List, so a row swipes to delete; Edit drags them to reorder, in their own order only.
+                .onMove(
+                    perform: queue != nil || searching
+                        ? nil : { from, to in edit { $0.move(fromOffsets: from, toOffset: to) } }
+                )
+                .onDelete { offsets in
+                    let removed = Set(offsets.map { shown[$0].id })
+                    edit { $0.removeAll { removed.contains($0.id) } }
+                }
             } footer: {
                 if entries?.isEmpty == true {
                     Text("Add songs from Albums, Folders or search.")
                 }
             }
         }
+        .findInPlaylist($query, noResults: searching && shown.isEmpty && entries?.isEmpty == false)
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarVisibility(.hidden, for: .tabBar)  // a playlist gets the whole screen; the mini player stays
         .toolbar {
-            if entries?.isEmpty == false { EditButton() }
-            RulesButton(source: source, title: title)
-            Menu("More", systemImage: "ellipsis") {
-                Button("Rename…", systemImage: "pencil") { renaming = true }
-                Button("Delete Playlist…", systemImage: "trash", role: .destructive) { deleting = true }
+            if entries?.isEmpty == false { ToolbarItem(placement: .topBarTrailing) { EditButton() } }
+            DefaultToolbarItem(kind: .search, placement: .topBarTrailing)  // after Edit: Find, Rules, ···
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                RulesButton(source: source, title: title)
+                Menu("More", systemImage: "ellipsis") {
+                    Button("Rename…", systemImage: "pencil") { renaming = true }
+                    Button("Delete Playlist…", systemImage: "trash", role: .destructive) { deleting = true }
+                }
             }
         }
         .customPlaylistActions(source, name: title, renaming: $renaming, deleting: $deleting) { dismiss() }
-        .task(id: app.libraryRevision) {
+        // Again when it starts or stops playing: its saved queue is what's shown then.
+        .task(id: [app.libraryRevision, app.rulesRevision, app.player?.playlist?.source == source ? 1 : 0]) {
+            savedQueue = await app.savedShuffledQueue(of: source)
             guard let database = app.scanner?.database else { return }
             let ids = (try? await database.customTrackIDs(of: source)) ?? []
             let tracks = (try? await database.tracks(ids)) ?? [:]
@@ -267,6 +338,7 @@ struct PlaylistHeader: View {
             }
             .buttonStyle(.borderless)
             .disabled(shownCover == nil)
+            .coverActions(app.coverURL(shownCover))
             .accessibilityLabel("Show Cover")
             .coverViewer(app.coverURL(shownCover), isPresented: $showsCover)
             .padding(.bottom, 10)
@@ -313,8 +385,9 @@ struct PlaylistHeader: View {
         .frame(maxWidth: .infinity)
         .listRowBackground(Color.clear)
         .listRowInsets(.init(top: 8, leading: 0, bottom: 8, trailing: 0))
-        // Again after the rules change (onReturn) and when another playlist starts playing.
-        .task(id: [app.rulesRevision, app.player?.playlist?.source == source ? 1 : 0]) {
+        // Again for another source (Most Played's periods), after the rules change (onReturn) and when another
+        // playlist starts playing.
+        .task(id: [AnyHashable(source), app.rulesRevision, app.player?.playlist?.source == source]) {
             resumes = app.resumes(source)
         }
     }
@@ -342,6 +415,8 @@ struct TrackRow: View {
     let artist: String?
     let duration: TimeInterval
     let isCurrent: Bool
+    /// Played earlier in this cycle, in a list shown in play order: dimmed.
+    var played = false
     @AppStorage(Accent.key) private var accent = Accent.red
 
     var body: some View {
@@ -352,7 +427,7 @@ struct TrackRow: View {
                 Text("\(number)").monospacedDigit().foregroundStyle(.secondary).frame(minWidth: 24)
             }
             VStack(alignment: .leading) {
-                Text(title).foregroundStyle(isCurrent ? accent.color : .primary)
+                Text(title).foregroundStyle(isCurrent ? accent.color : played ? .secondary : .primary)
                 if let artist, !artist.isEmpty {
                     Text(artist).font(.subheadline).foregroundStyle(.secondary)
                 }
@@ -363,5 +438,140 @@ struct TrackRow: View {
                 .foregroundStyle(.secondary)
         }
         .lineLimit(1)
+        .accessibilityValue(isCurrent ? "Playing" : played ? "Played" : "")
+    }
+}
+
+/// Most Played (plan D23): the 100 tracks played most over the period picked, each period its own playlist with its
+/// own rules and queue. Each row shows its rank and plays; shuffled, the list is in the order it plays. The ranking is
+/// read when the screen opens: plays counted while it's open show the next time.
+struct MostPlayedView: View {
+    @Environment(AppDelegate.self) private var app
+    @AppStorage(AppDelegate.mostPlayedPeriodKey) private var period = PlayPeriod.month
+    @State private var ranking: [Ranked]?
+    @State private var summary: PlaylistSummary?
+    @State private var savedQueue: QueueState?
+    @State private var query = ""
+
+    struct Ranked: Identifiable {
+        let rank: Int
+        let track: Track
+        let plays: Int
+        var id: TrackID { track.blobID }
+    }
+
+    var body: some View {
+        let source = PlaylistSource.mostPlayed(period: period)
+        let queue = app.shownQueue(of: source, saved: savedQueue)
+        let played = Set(queue?.played ?? [])
+        let rows = ranking ?? []
+        let searching = !query.allSatisfy(\.isWhitespace)
+        let found = rows.filter { $0.track.isFound(by: query) }
+        List {
+            Section {
+                if !searching {  // searching: only the tracks found, in the period picked
+                    PlaylistHeader(
+                        source: source, title: "Most Played", subtitle: nil,
+                        details: rows.count == 1 ? "1 track" : "\(rows.count) tracks",
+                        artworkIDs: summary?.artworkIDs ?? [], placeholder: "chart.bar", canPlay: !rows.isEmpty)
+                }
+                Picker("Period", selection: $period) {
+                    Text("7 Days").tag(PlayPeriod.week)
+                    Text("30 Days").tag(PlayPeriod.month)
+                    Text("All Time").tag(PlayPeriod.allTime)
+                }
+                .pickerStyle(.segmented)
+                .listRowBackground(Color.clear)
+                .listRowInsets(.init(top: 0, leading: 0, bottom: 8, trailing: 0))
+            }
+            Section {
+                ForEach(queue?.inPlayOrder(found, id: \.id) ?? found) { row in
+                    Button {
+                        Task { await app.play(source, startingAt: row.id) }
+                    } label: {
+                        TrackRow(
+                            number: row.rank, title: row.track.title ?? "Untitled",
+                            artist: [row.track.artist, row.plays == 1 ? "1 play" : "\(row.plays) plays"]
+                                .compactMap(\.self).joined(separator: " · "),
+                            duration: row.track.duration, isCurrent: app.player?.queue?.current == row.id,
+                            played: played.contains(row.id))
+                    }
+                    .tint(.primary)
+                    .contextMenu {
+                        PlayNextButton(source: source, track: row.id)
+                        AddToPlaylistMenu(addition: .tracks([row.id]))
+                    }
+                }
+            } footer: {
+                if ranking?.isEmpty == true { Text("Nothing played in this period.") }
+            }
+        }
+        .findInPlaylist($query, noResults: found.isEmpty && !rows.isEmpty)
+        .navigationTitle("Most Played")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarVisibility(.hidden, for: .tabBar)  // a playlist gets the whole screen; the mini player stays
+        .toolbar {
+            DefaultToolbarItem(kind: .search, placement: .topBarTrailing)  // Find first, then Rules, then ···
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                RulesButton(source: source, title: "Most Played · \(period.title)")
+                Menu("More", systemImage: "ellipsis") { AddToPlaylistMenu(addition: .playlist(source)) }
+            }
+        }
+        .onChange(of: period) { savedQueue = nil }  // not the last period's order over this one's tracks
+        // Again for another period, and when it starts or stops playing: its saved queue is what's shown then.
+        .task(id: [AnyHashable(app.libraryRevision), app.rulesRevision, period, app.player?.playlist?.source == source])
+        {
+            guard let database = app.scanner?.database else { return }
+            let ranked = (try? await database.mostPlayed(period, now: .now)) ?? []
+            let tracks = (try? await database.tracks(ranked.map(\.track))) ?? [:]
+            let found = try? await database.summary(of: source)
+            guard !Task.isCancelled else { return }
+            ranking = ranked.enumerated().compactMap { index, entry in
+                tracks[entry.track].map { Ranked(rank: index + 1, track: $0, plays: entry.plays) }
+            }
+            summary = found
+            savedQueue = await app.savedShuffledQueue(of: source)
+        }
+    }
+}
+
+extension View {
+    /// Find in a playlist's screen: a search button in the top bar (with Rules and ···) that opens its field there,
+    /// and the system's "No Results" over the list when nothing matches.
+    func findInPlaylist(_ query: Binding<String>, noResults: Bool) -> some View {
+        modifier(FindInPlaylist(query: query, noResults: noResults))
+    }
+}
+
+/// `.searchable` minimized to a button, closed by hand. On a screen without a bottom bar (the tab bar is hidden),
+/// iOS 27's close button only takes the focus away: the search stays presented and iOS focuses it again a second
+/// later, so it can't be closed. Losing the focus without the keyboard's Search key is taken as Close: the text is
+/// cleared and the search ends. Checked after a moment, as the Search key's submit and the focus change may come in
+/// either order; scrolling keeps the keyboard, so it doesn't close a search either.
+private struct FindInPlaylist: ViewModifier {
+    @Binding var query: String
+    let noResults: Bool
+    @State private var isPresented = false
+    @FocusState private var focused: Bool
+    @State private var submitted = false
+
+    func body(content: Content) -> some View {
+        content
+            .scrollDismissesKeyboard(.never)
+            .searchable(text: $query, isPresented: $isPresented, placement: .toolbar, prompt: "Find in Playlist")
+            .searchFocused($focused)
+            .searchToolbarBehavior(.minimize)
+            .onSubmit(of: .search) { submitted = true }
+            .onChange(of: focused) {
+                if focused {
+                    submitted = false
+                    return
+                }
+                Task {
+                    try? await Task.sleep(for: .milliseconds(300))
+                    if !focused, !submitted { (query, isPresented) = ("", false) }
+                }
+            }
+            .overlay { if noResults { ContentUnavailableView.search(text: query) } }
     }
 }

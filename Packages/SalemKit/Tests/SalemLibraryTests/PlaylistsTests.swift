@@ -39,6 +39,20 @@ struct PlaylistsTests {
         #expect(try database.savedQueue(of: second) == queue)
     }
 
+    /// What a playlist's screen lists before it plays: its saved order, only when shuffled and resumed as it was.
+    @Test func aSavedShuffledQueueIsListedOnlyWhenItResumes() async throws {
+        var rng = SplitMix64(seed: 1)
+        let source = PlaylistSource.folder(sourceID: 1, path: "A")
+        var playlist = try database.playlist(for: source, rules: PlaybackRules(shuffle: true))
+        let queue = QueueState(trackIDs: ["x", "y"], rules: playlist.rules, using: &rng)
+        try database.save(queue, of: try #require(playlist.id), at: .now)
+        #expect(try await database.savedShuffledQueue(of: source) == queue)
+        playlist.rules.onReturn = .newCycle
+        try database.update(playlist)
+        #expect(try await database.savedShuffledQueue(of: source) == nil)
+        #expect(try await database.savedShuffledQueue(of: .folder(sourceID: 1, path: "B")) == nil)
+    }
+
     @Test func savingTheSecondLeavesTheRestOfTheQueue() throws {
         var rng = SplitMix64(seed: 1)
         let id = try #require(try database.playlist(for: .folder(sourceID: 1, path: "A")).id)
@@ -200,5 +214,14 @@ struct PlaylistsTests {
         let custom = try database.createPlaylist(named: "Few").source
         try database.add(["t6", "t2", "t0", "t1"], to: custom)
         #expect(try await database.summary(of: custom)?.artworkIDs == ["c5", "c1"])  // fewer than four: the first alone
+
+        // Shuffled and played: the covers of its cycle, in the order it plays.
+        let mix = PlaylistSource.folder(sourceID: 1, path: "Mix")
+        let playlist = try database.playlist(for: mix, rules: PlaybackRules(shuffle: true))
+        var rng = SplitMix64(seed: 1)
+        var queue = QueueState(trackIDs: (0..<7).map { "t\($0)" }, rules: PlaybackRules(), using: &rng)
+        queue.order = [6, 5, 2, 0, 4, 1, 3]
+        try database.save(queue, of: try #require(playlist.id), at: .now)
+        #expect(try await database.summary(of: mix)?.artworkIDs == ["c5", "c4", "c1", "c3"])
     }
 }

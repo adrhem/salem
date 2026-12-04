@@ -3,7 +3,7 @@ import GRDB
 import SalemCore
 
 extension LibraryDatabase {
-    /// Counts one play of `track`. The player calls it once per listen (`PlaybackController`).
+    /// Counts one play of `track` and keeps its date. The player calls it once per listen (`PlaybackController`).
     public func recordPlay(of track: TrackID, at date: Date) throws {
         try writer.write { db in
             try db.execute(
@@ -11,7 +11,48 @@ extension LibraryDatabase {
                     INSERT INTO trackPlay (blobID, count, lastPlayedAt) VALUES (?, 1, ?)
                     ON CONFLICT (blobID) DO UPDATE SET count = count + 1, lastPlayedAt = excluded.lastPlayedAt
                     """, arguments: [track, date.timeIntervalSince1970])
+            try db.execute(
+                sql: "INSERT INTO play (blobID, playedAt) VALUES (?, ?)",
+                arguments: [track, date.timeIntervalSince1970])
         }
+    }
+
+    /// Every track's plays, those never played left out: what a shuffle weighs (Phase 10). One row per track played,
+    /// so it stays small next to the library.
+    public func allPlays() throws -> [TrackID: Int] {
+        try writer.read { db in
+            var plays: [TrackID: Int] = [:]
+            let rows = try Row.fetchCursor(db, sql: "SELECT blobID, count FROM trackPlay")
+            while let row = try rows.next() { plays[row[0]] = row[1] }
+            return plays
+        }
+    }
+
+    /// The `limit` tracks played most over `period` up to `now`, with their plays: most played first, then the latest
+    /// played (plan D23). All time counts every play, those from before dates were kept (`trackPlay`); a period counts
+    /// the dated ones (`play`). Only tracks in the library: a file gone takes its plays with it.
+    public func mostPlayed(_ period: PlayPeriod, now: Date, limit: Int = 100) async throws -> [(
+        track: TrackID, plays: Int
+    )] {
+        try await writer.read { try Self.mostPlayed(period, now: now, limit: limit, $0) }
+    }
+
+    static func mostPlayed(_ period: PlayPeriod, now: Date, limit: Int, _ db: Database) throws -> [(
+        track: TrackID, plays: Int
+    )] {
+        let start = period.start(now: now)?.timeIntervalSince1970
+        let sql =
+            start == nil
+            ? """
+            SELECT trackPlay.blobID, count FROM trackPlay JOIN track ON track.blobID = trackPlay.blobID
+            ORDER BY count DESC, lastPlayedAt DESC LIMIT ?
+            """
+            : """
+            SELECT play.blobID, COUNT(*) FROM play JOIN track ON track.blobID = play.blobID WHERE playedAt >= ?
+            GROUP BY play.blobID ORDER BY COUNT(*) DESC, MAX(playedAt) DESC LIMIT ?
+            """
+        let arguments: StatementArguments = start.map { [$0, limit] } ?? [limit]
+        return try Row.fetchAll(db, sql: sql, arguments: arguments).map { (track: $0[0], plays: $0[1]) }
     }
 
     /// How many times `track` was played.

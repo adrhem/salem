@@ -160,57 +160,102 @@ struct AirPlayButton: UIViewRepresentable {
     }
 }
 
-/// What plays after the current track in this cycle (plan D21), in order. A tap plays a track now; Edit reorders and
+/// What played before the current track in this cycle (History, above) and what plays after it (plan D21), in order.
+/// It opens on the current track. A tap plays a track now; Play Next brings a played one back; Edit reorders and
 /// removes. Changes last until the playlist starts over.
 struct UpNextView: View {
     let player: PlaybackController
     @Environment(AppDelegate.self) private var app
     @State private var tracks: [TrackID: Track] = [:]
+    @State private var scrolledToCurrent = false
+    @AppStorage(Accent.key) private var accent = Accent.red
 
-    // ponytail: shows the next 200 only; all of a 20,000-track queue would be fetched and diffed on every change.
-    // Loading more on scroll would show the rest.
+    // ponytail: shows the 200 tracks on each side of the current one only; all of a 20,000-track queue would be
+    // fetched and diffed on every change. Loading more on scroll would show the rest.
     private static let shown = 200
 
     var body: some View {
         let upNext = player.queue?.upNext ?? []
         let rows = Array(upNext.prefix(Self.shown))
+        // The last ones only, not `played` whole: late in a 20,000-track cycle that's thousands of IDs per update.
+        let history =
+            player.queue.map { queue in queue.order[..<queue.position].suffix(Self.shown).map { queue.trackIDs[$0] } }
+            ?? []
         NavigationStack {
-            List {
-                if let current = player.queue?.current, let track = app.track(current) {
-                    Section("Now Playing") { row(track, isCurrent: true) }
-                }
-                Section {
-                    ForEach(rows, id: \.self) { id in
-                        Button {
-                            player.jump(to: id)
-                        } label: {
-                            if let track = tracks[id] { row(track, isCurrent: false) } else { Text(" ") }
-                        }
-                        .tint(.primary)
-                        .contextMenu {
-                            if id != rows.first {
-                                Button("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") {
-                                    player.playNext(id)
+            ScrollViewReader { proxy in
+                List {
+                    if !history.isEmpty {
+                        Section("History") {
+                            ForEach(history, id: \.self) { id in
+                                Button {
+                                    player.jump(to: id)
+                                } label: {
+                                    if let track = tracks[id] { row(track, isCurrent: false) } else { Text(" ") }
+                                }
+                                .tint(.primary)
+                                .swipeActions(edge: .leading) {
+                                    Button("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") {
+                                        player.playNext(id)
+                                    }
+                                    .tint(accent.color)
+                                }
+                                .contextMenu {
+                                    Button("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") {
+                                        player.playNext(id)
+                                    }
                                 }
                             }
                         }
                     }
-                    .onMove { player.moveUpNext($0, to: $1) }
-                    .onDelete { player.removeUpNext($0) }
-                } header: {
-                    Text(header)
-                } footer: {
-                    // Not visible from the list itself: edits are undone when the playlist starts over.
-                    VStack(alignment: .leading) {
-                        if upNext.count > rows.count { Text("And \(upNext.count - rows.count) more.") }
-                        Text("Changes last until the playlist starts over.")
+                    if let current = player.queue?.current, let track = app.track(current) {
+                        Section("Now Playing") { row(track, isCurrent: true).id(Self.currentID) }
+                    }
+                    upNextSection(rows: rows, total: upNext.count)
+                }
+                .navigationTitle("Up Next")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { if !rows.isEmpty { EditButton() } }
+                .task(id: history + rows) {
+                    tracks = (try? await app.scanner?.database.tracks(history + rows)) ?? [:]
+                    // Once the rows above have their real height, so the current track stays at the top.
+                    if !scrolledToCurrent {
+                        scrolledToCurrent = true
+                        proxy.scrollTo(Self.currentID, anchor: .top)
                     }
                 }
             }
-            .navigationTitle("Up Next")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { if !rows.isEmpty { EditButton() } }
-            .task(id: rows) { tracks = (try? await app.scanner?.database.tracks(rows)) ?? [:] }
+        }
+    }
+
+    private static let currentID = "current"
+
+    private func upNextSection(rows: [TrackID], total: Int) -> some View {
+        Section {
+            ForEach(rows, id: \.self) { id in
+                Button {
+                    player.jump(to: id)
+                } label: {
+                    if let track = tracks[id] { row(track, isCurrent: false) } else { Text(" ") }
+                }
+                .tint(.primary)
+                .contextMenu {
+                    if id != rows.first {
+                        Button("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") {
+                            player.playNext(id)
+                        }
+                    }
+                }
+            }
+            .onMove { player.moveUpNext($0, to: $1) }
+            .onDelete { player.removeUpNext($0) }
+        } header: {
+            Text(header)
+        } footer: {
+            // Not visible from the list itself: edits are undone when the playlist starts over.
+            VStack(alignment: .leading) {
+                if total > rows.count { Text("And \(total - rows.count) more.") }
+                Text("Changes last until the playlist starts over.")
+            }
         }
     }
 
@@ -218,10 +263,10 @@ struct UpNextView: View {
         TrackRow(title: track.title ?? "Untitled", artist: track.artist, duration: track.duration, isCurrent: isCurrent)
     }
 
-    /// "Shuffled · Repeat All"
+    /// "Shuffled · Repeat All", "Least Played First · Repeat All"
     private var header: String {
         let rules = player.rules
-        let order = rules.shuffle ? "Shuffled" : "In Order"
+        let order = !rules.shuffle ? "In Order" : rules.leastPlayedFirst ? "Least Played First" : "Shuffled"
         return switch rules.repeatMode {
         case .off: order
         case .all: "\(order) · Repeat All"

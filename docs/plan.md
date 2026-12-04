@@ -1,6 +1,6 @@
 # Salem: plan and decisions
 
-Status: **Phases 0 (scaffolding), 1 (engine spike + queue logic), 2 (local playback), 3 (library and playlists) and 4 (WebDAV sync) done: the MVP is complete. Phase 5 (custom playlists) done. Phase 6 (CarPlay) built: the system's Now Playing is verified, and Salem's CarPlay screens wait for Apple's entitlement (D11). Phase 7 (ReplayGain) done.** The short version of each decision lives in the Decision log in [AGENTS.md](../AGENTS.md); this file keeps the reasoning.
+Status: **Phases 0 (scaffolding), 1 (engine spike + queue logic), 2 (local playback), 3 (library and playlists) and 4 (WebDAV sync) done: the MVP is complete. Phase 5 (custom playlists) done. Phase 6 (CarPlay) built: the system's Now Playing is verified, and Salem's CarPlay screens wait for Apple's entitlement (D11). Phase 7 (ReplayGain) done. Phase 10 (shuffle by plays) built.** The short version of each decision lives in the Decision log in [AGENTS.md](../AGENTS.md); this file keeps the reasoning.
 
 Reference toolchain: Xcode 27.2, Swift 6.4, iOS 27.2.
 
@@ -80,6 +80,7 @@ Draft schema:
 - `playlist`: one per source (folder or album), created the first time it's played or its rules are edited, with its rules as JSON (D10).
 - `playlist_state`: one per playlist, its queue as JSON (order, position, second) and when it was last played; the latest is what launch restores.
 - `track_play`: plays per track (a blob): a count and when it was last played (D17).
+- `play`: each play with its date (migration v6), to count plays over a period; plays from before it are known only by each track's last one.
 - `track_fts` (FTS5).
 
 Albums are derived with `GROUP BY` or a view. Because tracks are per blob, a song present in several synced folders shows up once in albums and search.
@@ -267,6 +268,26 @@ Rules are edited in a per-playlist settings screen (Phase 3). New playlists star
 - Up Next (from Now Playing) lists what plays after the current track in this cycle, in order, with the playlist's shuffle and repeat. A tap plays a track now (D10 jump). Tracks can be reordered and removed there, and "Play Next" on a track of the playing playlist moves it to right after the current one.
 - Edits stay inside the playlist's own queue and keep each cycle a full permutation (D10): a removed track counts as played this cycle, and a track played already that is played next leaves its earlier slot. They're saved with the queue and last until the cycle ends: the next cycle is the natural order again, or a new shuffle. A change to the playlist's tracks (a sync, a reorder) reconciles the queue and, without shuffle, drops them too.
 - Not a separate queue: playing tracks from outside the playlist next, as Apple Music's queue does, would need state of its own across the engine, "previous", play counts and restoring at launch. That's Phase 11.
+- Up Next also lists the History: what played earlier in this cycle, above the current track, where the sheet opens. A tap plays one again; Play Next brings it back after the current one, leaving its earlier slot. Tracks removed from Up Next show there first, so Play Next undoes a removal.
+- A shuffled playlist's screen lists its tracks in the order they play, when that order is known: the playlist is playing, or it resumes its saved queue (a new cycle on return would draw another). Played tracks are dimmed. A folder then lists every track it plays, subfolders included, each with its subfolder under the title; a custom playlist only removes in Edit, since its own order isn't what's shown (reordering the cycle is Up Next's). Its 2×2 cover is the first four covers of its cycle, so it changes with each shuffle.
+
+### D22. Least played first ✅ (Phase 10)
+
+- A per-playlist rule under Shuffle (and its default in Settings), off unless turned on: each new random order favors the tracks played least. Every cycle is still a full permutation (D10), so over time every track plays as often; the rule only decides what comes first, which matters in a long playlist that's rarely finished and with a new cycle on return.
+- The weighting is Efraimidis–Spirakis: each track draws `u^(1/w)` and the order goes by it, highest first, with `w = 1 / (1 + its plays above the least played's)`. A track never played comes before one played 9 more times in ~91% of orders. Counted relative to the least played, a playlist played evenly shuffles evenly. Without the rule, Fisher–Yates as before.
+- Plays are the app-wide counts of D17, not per playlist: they already hold the listening history, a song heard often was heard wherever it played, and playlists overlap (an artist folder, its albums as folders, the album, a custom playlist), so per-playlist counts would split the same listening thin.
+- Only one direction: "most played first" feeds itself (what comes first is played more, so it comes first even more). A Most Played playlist covers favorites instead.
+- When the track that ended a cycle comes first in the next, it moves to a random later slot and the rest keep their drawn order, so the next least played takes its place (a swap would put any track first).
+- Applies to each new order: turning the rule on or off while shuffled draws one at once, as turning Shuffle on does (from the current track; Up Next's edits go). Tracks added by a sync join the cycle at random (D10) and are weighted from the next order.
+- Pure and testable: `QueueState` takes the counts; the controller reads them only when a new order is drawn. Tests check full permutations with the counts, and the effect over 2,000 seeded orders.
+
+### D23. Most Played ✅ (Phase 10)
+
+- An automatic playlist, first on the Playlists shelf as soon as anything was played; the one exception to D20, since it can't be added by hand. Its screen picks the period: Last 7 Days, Last 30 Days or All Time, remembered (D15). The shelf and CarPlay show the period playing, else the one picked last.
+- Rolling windows, so a week doesn't start empty each Monday. The periods count the dated plays (`play`, migration v6); All Time counts every play (`trackPlay`), those from before dates were kept included.
+- The 100 tracks played most, then the latest played on a tie: that ranking is its natural order. Each row shows its rank and its plays. A fixed number, no setting.
+- One playlist per period (`PlaylistSource.mostPlayed(period:)`), each with its own rules and queue, so switching periods doesn't touch what plays. The ranking is read when the screen opens and when the playlist is played again; its queue follows it as a folder's follows a sync (D10 reconcile), not on every play, which would move it all the time.
+- It feeds itself: listening to it adds plays to its tracks. They're real listens, so that's expected.
 
 ## 3. Phases
 
@@ -364,7 +385,12 @@ Ordered by dependency. Every step ends with something verifiable and a proposed 
 - SMB first (AMSMB2, D7 LGPL plan).
 
 ### Phase 10: Shuffle by plays
-- Weight the shuffle by how often each track was played in that playlist (D17 counts plays per track, not per playlist yet), keeping every cycle a full permutation (D10) and the order visible in Up Next. Proposal first: the weighting, and how it stays testable with an injected generator.
+- [x] History in Up Next, and a shuffled playlist's screen in the order it plays (D21).
+- [x] Each play kept with its date (migration v6).
+- [x] Least Played First (D22): a rule under Shuffle and its default in Settings.
+- [x] Most Played (D23): the top 100 of the last 7 days, 30 days or all time, first on the Playlists shelf.
+- [x] A shuffled playlist's 2×2 cover follows its cycle.
+- [x] Find in a playlist: a search button in the top bar (before Rules and ···) of a folder, album, custom playlist or Most Played. It matches title, artist, album and, in a folder, the subfolder, across every track the folder plays; the list keeps its order, and a custom playlist doesn't reorder while searched.
 
 ### Phase 11: A queue from anywhere
 - Up Next beyond the playing playlist (D21 keeps it to one cycle): Play Next and Play Later for tracks, albums and playlists from anywhere, as a second queue played before the playlist goes on. Proposal first: how it's saved and restored, how it shows in Up Next and CarPlay, and what happens when it runs out.
@@ -390,6 +416,7 @@ Ideas worth keeping, not commitments. Each one starts with a proposal (options, 
 - **Rules at a glance.** A playlist's rules (shuffle, repeat, resume, subfolders) shown where the playlist is, so they're seen without opening Rules. Proposal first: where they go (the playlist's header, Now Playing), how they read in a glance, and whether a tap opens Rules.
 - **Search: Show All.** Search lists at most 10 of each kind (artists, albums, playlists, folders, songs); a "Show All" per section would open the full list of that kind.
 - **Duplicate as Playlist.** A folder on the Playlists shelf can't take tracks: its songs are the server's, and Salem never writes there. "Duplicate as Playlist" would copy its tracks, in its order, into a new custom playlist that can be edited; the folder stays as it is.
+- **Clear listening history.** In Settings, as a browser does: the last hour, today, or all time. It deletes the dated plays (`play`, migration v6); all time also zeroes the counts (`trackPlay`), so "Ever" matches. It's for privacy, not space: a play takes ~170 bytes, ~6 MB a year at 100 plays a day.
 - **Sort names.** Read the sort tags (`ALBUMARTISTSORT`, `ARTISTSORT`, `ALBUMSORT`; M4A `soaa`, `soar`, `soal`) and sort and index by them when present, so "The Beatles" goes under B. Without them, a rule that ignores a leading "The" is the fallback to consider. Non-Latin names could be indexed by a transliteration instead of one shared group.
 - **Listen without downloading.** Stream from WebDAV first, then SMB once its backend exists (Phase 9). Spike first. The D2 remux needs the whole file, so a remote native FLAC would take the inaccurate seek path that D2 measured. Options to compare: progressive download into a cache with the remux at the end, accepting approximate seeks while streaming; serving MP4 from the server; an `AVAssetResourceLoaderDelegate` serving byte ranges (also the way to stream over SMB, which AVFoundation can't open). The cache shares its size limit with playlist eviction.
 

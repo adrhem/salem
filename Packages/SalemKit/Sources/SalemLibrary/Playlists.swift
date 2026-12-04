@@ -83,6 +83,7 @@ extension LibraryDatabase {
                 includeSubfolders: includeSubfolders)
         case .album(let id): try await tracks(of: id).map(\.blobID)
         case .custom: try await customTrackIDs(of: source, availableOnly: true)
+        case .mostPlayed(let period): try await mostPlayed(period, now: .now).map(\.track)
         }
     }
 
@@ -172,12 +173,14 @@ extension LibraryDatabase {
                     db, sql: "SELECT EXISTS (SELECT 1 FROM syncEntry WHERE \(range))",
                     arguments: [sourceID, low, high]) == true
             else { return nil }
-            let artworkIDs = try firstCovers(
-                db,
-                sql: """
-                    SELECT track.artworkID FROM syncEntry JOIN track ON track.blobID = syncEntry.blobID
-                    WHERE \(range) AND track.artworkID IS NOT NULL ORDER BY path
-                    """, arguments: [sourceID, low, high])
+            let artworkIDs =
+                try shuffledCovers(of: source, db)
+                ?? firstCovers(
+                    db,
+                    sql: """
+                        SELECT track.artworkID FROM syncEntry JOIN track ON track.blobID = syncEntry.blobID
+                        WHERE \(range) AND track.artworkID IS NOT NULL ORDER BY path
+                        """, arguments: [sourceID, low, high])
             let components = path.split(separator: "/")
             // A source's top folder is called by the source's name.
             let title =
@@ -196,15 +199,55 @@ extension LibraryDatabase {
                 let name = try String.fetchOne(
                     db, sql: "SELECT name FROM playlist WHERE source = ?", arguments: [key(of: source)])
             else { return nil }
-            let artworkIDs = try firstCovers(
-                db,
-                sql: """
-                    SELECT track.artworkID FROM playlistTrack JOIN track ON track.blobID = playlistTrack.blobID
-                    WHERE playlistID = (SELECT id FROM playlist WHERE source = ?) AND track.artworkID IS NOT NULL
-                    ORDER BY position
-                    """, arguments: [key(of: source)])
+            let artworkIDs =
+                try shuffledCovers(of: source, db)
+                ?? firstCovers(
+                    db,
+                    sql: """
+                        SELECT track.artworkID FROM playlistTrack JOIN track ON track.blobID = playlistTrack.blobID
+                        WHERE playlistID = (SELECT id FROM playlist WHERE source = ?) AND track.artworkID IS NOT NULL
+                        ORDER BY position
+                        """, arguments: [key(of: source)])
             return PlaylistSummary(source: source, title: name, artworkIDs: artworkIDs)
+        case .mostPlayed(let period):
+            // There as soon as anything was played, even with nothing in this period yet.
+            guard try Bool.fetchOne(db, sql: "SELECT EXISTS (SELECT 1 FROM trackPlay)") == true else { return nil }
+            let artworkIDs =
+                try shuffledCovers(of: source, db)
+                ?? covers(of: mostPlayed(period, now: .now, limit: 100, db).map(\.track), db)
+            return PlaylistSummary(source: source, title: "Most Played", subtitle: period.title, artworkIDs: artworkIDs)
         }
+    }
+
+    /// The first four different covers in the order a shuffled playlist's cycle plays, so its 2×2 cover changes with
+    /// each shuffle; nil when it isn't shuffled or has no saved queue (then its covers go by its own order).
+    // ponytail: decodes the whole saved queue, ~1.4 MB of JSON for 20,000 tracks, for each shuffled tile shown. Fine
+    // for playlists of a few thousand; storing the cycle's covers with the queue would bound it.
+    private static func shuffledCovers(of source: PlaylistSource, _ db: Database) throws -> [String]? {
+        guard let playlist = try Playlist.filter(Column("source") == key(of: source)).fetchOne(db),
+            playlist.rules.shuffle, let id = playlist.id, let queue = try PlaylistState.fetchOne(db, key: id)?.queue
+        else { return nil }
+        let cycle = queue.order.prefix(200).compactMap {
+            queue.trackIDs.indices.contains($0) ? queue.trackIDs[$0] : nil
+        }
+        let found = try covers(of: cycle, db)
+        return found.isEmpty ? nil : found
+    }
+
+    /// The first four different covers of `tracks`, in their order. One read for all of them.
+    private static func covers(of tracks: [TrackID], _ db: Database) throws -> [String] {
+        let rows = try Row.fetchAll(
+            db,
+            sql:
+                "SELECT blobID, artworkID FROM track WHERE artworkID IS NOT NULL AND blobID IN (SELECT value FROM json_each(?))",
+            arguments: [String(decoding: try JSONEncoder().encode(tracks), as: UTF8.self)])
+        let cover = Dictionary(
+            rows.map { ($0[0] as TrackID, $0[1] as String) }, uniquingKeysWith: { first, _ in first })
+        var covers: [String] = []
+        for id in tracks where covers.count < 4 {
+            if let artwork = cover[id], !covers.contains(artwork) { covers.append(artwork) }
+        }
+        return covers
     }
 
     /// The first four different covers that `sql` lists, in its order. It stops reading at the fourth, so the top of
@@ -263,6 +306,19 @@ extension LibraryDatabase {
 
     public func savedQueue(of playlistID: Int64) throws -> QueueState? {
         try writer.read { try PlaylistState.fetchOne($0, key: playlistID)?.queue }
+    }
+
+    /// The saved queue of `source` if it's shuffled and comes back as it was (`onReturn` resume): the order its screen
+    /// lists. With a new cycle on return, the order shown wouldn't be the one played. Read off the main thread: a
+    /// 20,000-track queue is ~1.4 MB of JSON.
+    public func savedShuffledQueue(of source: PlaylistSource) async throws -> QueueState? {
+        let key = try Self.key(of: source)
+        return try await writer.read { db in
+            guard let playlist = try Playlist.filter(Column("source") == key).fetchOne(db), playlist.rules.shuffle,
+                playlist.rules.onReturn == .resume, let id = playlist.id
+            else { return nil }
+            return try PlaylistState.fetchOne(db, key: id)?.queue
+        }
     }
 
     /// Whether the playlist has a saved queue, without decoding it (a 20,000-track queue is ~1.4 MB of JSON).

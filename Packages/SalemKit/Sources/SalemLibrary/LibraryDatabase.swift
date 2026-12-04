@@ -151,6 +151,15 @@ public struct LibraryDatabase: Sendable {
                 t.uniqueKey(["playlistID", "blobID"])
             }
         }
+        // Each play with its date, so plays can be counted over a period ("this week"); `trackPlay` keeps the count
+        // ever (D17). Plays from before are known only by each track's last one, which is copied in.
+        migrator.registerMigration("v6") { db in
+            try db.create(table: "play") { t in
+                t.column("blobID", .text).notNull().indexed().references("blob", onDelete: .cascade)
+                t.column("playedAt", .double).notNull().indexed()
+            }
+            try db.execute(sql: "INSERT INTO play (blobID, playedAt) SELECT blobID, lastPlayedAt FROM trackPlay")
+        }
         return migrator
     }
 }

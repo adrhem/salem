@@ -43,12 +43,43 @@ public enum PlaylistSource: Codable, Hashable, Sendable {
     /// Hand-picked tracks, in the order given (Phase 5). The ID is made when it's created, so two playlists with the
     /// same name are two playlists.
     case custom(id: UUID)
+    /// The 100 tracks played most over a period, most played first (plan D23): one playlist per period, each with its
+    /// own rules and queue.
+    case mostPlayed(period: PlayPeriod)
+}
+
+/// How far back Most Played counts plays (plan D23): rolling windows, so a week doesn't start empty each Monday.
+public enum PlayPeriod: String, Codable, CaseIterable, Sendable {
+    case week, month, allTime
+
+    /// "Last 7 Days"
+    public var title: String {
+        switch self {
+        case .week: "Last 7 Days"
+        case .month: "Last 30 Days"
+        case .allTime: "All Time"
+        }
+    }
+
+    /// The first moment counted, `now` minus 7 or 30 days; nil for all time.
+    public func start(now: Date) -> Date? {
+        switch self {
+        case .week: now.addingTimeInterval(-7 * 86_400)
+        case .month: now.addingTimeInterval(-30 * 86_400)
+        case .allTime: nil
+        }
+    }
 }
 
 extension PlaylistSource {
     /// The playlist of `folder`.
     public static func folder(_ folder: Folder) -> PlaylistSource {
         .folder(sourceID: folder.sourceID, path: folder.path)
+    }
+
+    /// Whether it's an album's playlist.
+    public var isAlbum: Bool {
+        if case .album = self { true } else { false }
     }
 
     /// The folder, for a folder playlist.
@@ -86,16 +117,32 @@ public struct PlaybackRules: Codable, Equatable, Sendable {
     public var onReturn: ReturnBehavior
     /// Folder playlists only: also play the tracks in subfolders, so a playlist on an artist folder plays every album.
     public var includeSubfolders: Bool
+    /// With shuffle: each new order favors the tracks played least (Phase 10), still every track once per cycle.
+    public var leastPlayedFirst: Bool
 
     public init(
         shuffle: Bool = false,
         repeatMode: RepeatMode = .off,
         onReturn: ReturnBehavior = .resume,
-        includeSubfolders: Bool = true
+        includeSubfolders: Bool = true,
+        leastPlayedFirst: Bool = false
     ) {
         self.shuffle = shuffle
         self.repeatMode = repeatMode
         self.onReturn = onReturn
         self.includeSubfolders = includeSubfolders
+        self.leastPlayedFirst = leastPlayedFirst
+    }
+
+    /// Rules saved before a rule existed read it as its default.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let defaults = PlaybackRules()
+        shuffle = try container.decode(Bool.self, forKey: .shuffle)
+        repeatMode = try container.decode(RepeatMode.self, forKey: .repeatMode)
+        onReturn = try container.decode(ReturnBehavior.self, forKey: .onReturn)
+        includeSubfolders = try container.decode(Bool.self, forKey: .includeSubfolders)
+        leastPlayedFirst =
+            try container.decodeIfPresent(Bool.self, forKey: .leastPlayedFirst) ?? defaults.leastPlayedFirst
     }
 }

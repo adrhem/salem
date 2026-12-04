@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 
 @testable import SalemCore
@@ -301,6 +302,7 @@ struct UpNextTests {
         var rng = SplitMix64(seed: 1)
         var state = try playingT1().removingUpNext([1])  // t3
         #expect(state.upNext == ["t2", "t4", "t5"] && state.current == "t1" && isPermutation(state))
+        #expect(state.played == ["t3", "t0"])  // removed counts as played, before what was played
         var played: [TrackID] = []
         while let next = state.next(rules: natural, using: &rng) {
             state = next
@@ -330,6 +332,79 @@ struct UpNextTests {
         let jumped = try #require(removed.jump(to: "t3", rules: natural))
         #expect(jumped.current == "t3" && jumped.upNext == ["t4", "t5"] && isPermutation(jumped))
         #expect(jumped.next(rules: natural, using: &rng)?.current == "t4")
+    }
+
+    // MARK: Least played first (Phase 10)
+
+    @Test(arguments: [1, 2, 10, 50])
+    func weightedCyclesAreStillFreshPermutations(count: Int) throws {
+        var rng = SplitMix64(seed: UInt64(count))
+        let tracks = ids(count)
+        let plays = Dictionary(uniqueKeysWithValues: tracks.enumerated().map { ($1, $0 % 7) })
+        let rules = PlaybackRules(shuffle: true, repeatMode: .all, leastPlayedFirst: true)
+        var state = QueueState(trackIDs: tracks, rules: rules, plays: plays, using: &rng)
+        var previous: [TrackID] = []
+        for _ in 0..<200 {
+            var cycle: [TrackID] = []
+            for _ in 0..<count {
+                cycle.append(try #require(state.current))
+                state = try #require(state.next(rules: rules, plays: plays, using: &rng))
+            }
+            #expect(cycle.sorted() == tracks.sorted())
+            if count > 1, let last = previous.last { #expect(cycle.first != last) }
+            previous = cycle
+        }
+    }
+
+    /// One track never played among nine played 9 times: first in ~1/1.9 of the orders (10% evenly), and earlier
+    /// on average. Counts relative to the least played: all played alike is an even shuffle.
+    @Test func theLeastPlayedTendToComeFirst() {
+        var rng = SplitMix64(seed: 42)
+        let tracks = ids(10)
+        var plays = Dictionary(uniqueKeysWithValues: tracks.map { ($0, 9) })
+        plays["t3"] = 0
+        var first = 0
+        var position = 0
+        for _ in 0..<2_000 {
+            let order = QueueState.shuffled(tracks, plays: plays, using: &rng)
+            if order[0] == 3 { first += 1 }
+            position += order.firstIndex(of: 3) ?? 0
+        }
+        #expect((900...1_200).contains(first))  // ~1,053
+        #expect(Double(position) / 2_000 < 1.5)  // 4.5 evenly
+
+        let even = Dictionary(uniqueKeysWithValues: tracks.map { ($0, 20) })
+        first = 0
+        for _ in 0..<2_000 where QueueState.shuffled(tracks, plays: even, using: &rng)[0] == 3 { first += 1 }
+        #expect((140...260).contains(first))  // ~200
+    }
+
+    /// Rules saved before Phase 10 have no `leastPlayedFirst`: they read it as off.
+    @Test func rulesSavedBeforeLeastPlayedFirstStillDecode() throws {
+        let saved = #"{"shuffle":true,"repeatMode":"all","onReturn":"resume","includeSubfolders":false}"#
+        let rules = try JSONDecoder().decode(PlaybackRules.self, from: Data(saved.utf8))
+        #expect(rules == PlaybackRules(shuffle: true, repeatMode: .all, includeSubfolders: false))
+    }
+
+    /// The track that ended the cycle can't start the next one; the next least played takes its place. t0 (avoided)
+    /// and t1 never played, eight others 9 times: t1 first in ~56% of the cycles (~40% if any track could take it).
+    @Test func avoidingTheLastTrackKeepsTheWeight() {
+        var rng = SplitMix64(seed: 7)
+        let tracks = ids(10)
+        var plays = Dictionary(uniqueKeysWithValues: tracks.map { ($0, 9) })
+        (plays["t0"], plays["t1"]) = (0, 0)
+        var first = 0
+        for _ in 0..<2_000 {
+            let order = QueueState.shuffledCycle(tracks, plays: plays, avoiding: 0, using: &rng)
+            if order[0] == 1 { first += 1 }
+        }
+        #expect((1_000...1_220).contains(first))  // ~1,111
+    }
+
+    @Test func listsItemsInPlayOrderWithNewOnesLast() throws {
+        let edited = try playingT1().movingUpNext([3], to: 0)  // t0 played, t1 playing, then t5 t2 t3 t4
+        let items = ["new", "t5", "t4", "t3", "t2", "t1", "t0"]
+        #expect(edited.inPlayOrder(items, id: { $0 }) == ["t0", "t1", "t5", "t2", "t3", "t4", "new"])
     }
 
     @Test func editsLastOneCycle() throws {

@@ -335,6 +335,17 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         }
     }
 
+    /// The period Most Played shows, as last picked (plan D23, D15); the shelf and CarPlay show it too.
+    static let mostPlayedPeriodKey = "mostPlayed.period"
+    static var mostPlayedPeriod: PlayPeriod {
+        UserDefaults.standard.string(forKey: mostPlayedPeriodKey).flatMap(PlayPeriod.init) ?? .month
+    }
+
+    /// The Most Played the shelf and CarPlay show: the period playing, so its tile shows it playing, else `picked`.
+    func shelfPeriod(picked: PlayPeriod = AppDelegate.mostPlayedPeriod) -> PlayPeriod {
+        if case .mostPlayed(let period) = player?.playlist?.source { period } else { picked }
+    }
+
     /// The servers paused in Sources, kept between launches (plan D15).
     private static let pausedKey = "sync.paused"
 
@@ -399,6 +410,18 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             playlist.rules.onReturn == .resume, let id = playlist.id
         else { return false }
         return (try? database.hasSavedQueue(id)) ?? false
+    }
+
+    /// The queue a playlist screen lists its tracks by: the shuffled cycle that plays next, so the list shows the real
+    /// order. Live while `source` plays; else `saved` (from `savedShuffledQueue`). Nil: natural order.
+    func shownQueue(of source: PlaylistSource, saved: QueueState?) -> QueueState? {
+        guard let player, player.playlist?.source == source else { return saved }
+        return player.rules.shuffle ? player.queue : nil
+    }
+
+    /// The saved queue of `source` if it's shuffled and comes back as it was: `LibraryDatabase.savedShuffledQueue`.
+    func savedShuffledQueue(of source: PlaylistSource) async -> QueueState? {
+        try? await scanner?.database.savedShuffledQueue(of: source)
     }
 
     /// Opens an album or folder (a `PlaylistSource`) or an `Artist` in the Library tab, over what's open there.

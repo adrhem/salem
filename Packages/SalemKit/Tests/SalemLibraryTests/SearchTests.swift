@@ -80,6 +80,16 @@ struct SearchTests {
         #expect(!"Anything".matchesSearch(""))
     }
 
+    /// Find in a playlist: words across title, artist, album and subfolder; a blank query finds everything.
+    @Test func aTrackIsFoundByAnyOfItsFields() {
+        let track = Track(blobID: "t", title: "So What", artist: "Miles Davis", album: "Kind of Blue", duration: 1)
+        #expect(track.isFound(by: "miles so"))
+        #expect(track.isFound(by: "blue"))
+        #expect(track.isFound(by: "1959", extra: "1959 - Kind of Blue"))
+        #expect(track.isFound(by: " "))
+        #expect(!track.isFound(by: "coltrane"))
+    }
+
     @Test func everyFolderIsListedOnce() async throws {
         try await library.writer.write { db in
             var source = Source(kind: .documents, name: "Documents")

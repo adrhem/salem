@@ -16,6 +16,7 @@ struct LibraryView: View {
                     case .folder(let sourceID, let path): FolderView(folder: Folder(sourceID: sourceID, path: path))
                     case .album(let id): AlbumView(id: id)
                     case .custom: CustomPlaylistView(source: source)
+                    case .mostPlayed: MostPlayedView()
                     }
                 }
                 .navigationDestination(for: Artist.self) { ArtistView(artist: $0) }
@@ -485,6 +486,7 @@ struct PlaylistTile: View {
         switch (showsKind, summary.source) {
         case (true, .custom): Label("Playlist", systemImage: "music.note.list")
         case (true, .folder): Label(summary.subtitle ?? "Folder", systemImage: "folder")
+        case (true, .mostPlayed): Label(summary.subtitle ?? "", systemImage: "chart.bar")
         default: Text(summary.subtitle ?? " ")
         }
     }
@@ -517,7 +519,7 @@ struct PlaylistCover: View {
                 }
             }
             .accessibilityHidden(true)
-        } else if artworkIDs.isEmpty, case .custom = source {
+        } else if artworkIDs.isEmpty, source.asFolder == nil, !source.isAlbum {
             LinearGradient(
                 colors: [accent.color, accent.color.opacity(0.6)], startPoint: .topLeading, endPoint: .bottomTrailing
             )
@@ -589,12 +591,14 @@ struct PlayingIndicator: View {
     }
 }
 
-/// The playlists added to the shelf (plan D20), the latest played first.
+/// Most Played first, once anything was played (plan D23), then the playlists added to the shelf (plan D20), the
+/// latest played first.
 struct PlaylistShelf<Header: View>: View {
     let layout: Layout
     /// Given whether there's anything to show (true until loaded).
     @ViewBuilder let header: (Bool) -> Header
     @Environment(AppDelegate.self) private var app
+    @AppStorage(AppDelegate.mostPlayedPeriodKey) private var period = PlayPeriod.month
     @State private var playlists: [PlaylistSummary]?
 
     var body: some View {
@@ -613,10 +617,12 @@ struct PlaylistShelf<Header: View>: View {
         }
         .refreshable { await app.refresh() }
         // Again when a scan changed the library, the shelf changed or another playlist starts playing.
-        .task(id: [AnyHashable(app.libraryRevision), app.listed, app.player?.playlist?.id]) {
+        .task(id: [AnyHashable(app.libraryRevision), app.listed, app.player?.playlist?.id, period]) {
+            let mostPlayed = try? await app.scanner?.database.summary(
+                of: .mostPlayed(period: app.shelfPeriod(picked: period)))
             let loaded = (try? await app.scanner?.database.listedPlaylists()) ?? []
             guard !Task.isCancelled else { return }  // a newer load replaces this one: keep what's shown
-            playlists = loaded
+            playlists = (mostPlayed.map { [$0] } ?? []) + loaded
         }
     }
 }
@@ -784,17 +790,22 @@ struct FolderTile: View {
 struct TrackList: View {
     let folder: Folder
     let entries: [FolderContents.Entry]
+    /// When shuffled: the cycle to list `entries` by, those played dimmed (`AppDelegate.shownQueue`).
+    var queue: QueueState?
     @Environment(AppDelegate.self) private var app
 
     var body: some View {
+        let shown = queue.map { $0.inPlayOrder(entries, id: \.track.blobID) } ?? entries
+        let played = Set(queue?.played ?? [])
         Section {
-            ForEach(entries) { entry in
+            ForEach(shown) { entry in
                 Button {
                     Task { await app.play(.folder(folder), startingAt: entry.track.blobID) }
                 } label: {
                     TrackRow(
-                        title: entry.title, artist: entry.track.artist, duration: entry.track.duration,
-                        isCurrent: app.player?.queue?.current == entry.track.blobID)
+                        title: entry.title, artist: subtitle(entry), duration: entry.track.duration,
+                        isCurrent: app.player?.queue?.current == entry.track.blobID,
+                        played: played.contains(entry.track.blobID))
                 }
                 .tint(.primary)
                 .contextMenu {
@@ -803,6 +814,21 @@ struct TrackList: View {
                 }
             }
         }
+    }
+
+    /// The artist, then the subfolder of a track that's in one (a shuffled or searched list mixes them): "Miles
+    /// Davis · Kind of Blue".
+    private func subtitle(_ entry: FolderContents.Entry) -> String? {
+        [entry.track.artist, entry.subfolder(under: folder)].compactMap(\.self).filter { !$0.isEmpty }
+            .joined(separator: " · ")
+    }
+}
+
+extension FolderContents.Entry {
+    /// The subfolder of `folder` it's in, as a relative path ("Kind of Blue"); nil when it's directly in `folder`.
+    func subfolder(under folder: Folder) -> String? {
+        let rest = path.dropFirst(folder.path.isEmpty ? 0 : folder.path.count + 1)
+        return rest.lastIndex(of: "/").map { String(rest[..<$0]) }
     }
 }
 

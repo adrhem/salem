@@ -9,6 +9,7 @@ extension PlaybackRules {
         static let repeatMode = "defaultRepeatMode"
         static let onReturn = "defaultOnReturn"
         static let includeSubfolders = "defaultIncludeSubfolders"
+        static let leastPlayedFirst = "defaultLeastPlayedFirst"
     }
 
     static var appDefaults: PlaybackRules {
@@ -19,11 +20,13 @@ extension PlaybackRules {
             repeatMode: defaults.string(forKey: DefaultsKey.repeatMode).flatMap(RepeatMode.init) ?? fallback.repeatMode,
             onReturn: defaults.string(forKey: DefaultsKey.onReturn).flatMap(ReturnBehavior.init) ?? fallback.onReturn,
             includeSubfolders: defaults.object(forKey: DefaultsKey.includeSubfolders) as? Bool
-                ?? fallback.includeSubfolders)
+                ?? fallback.includeSubfolders,
+            leastPlayedFirst: defaults.object(forKey: DefaultsKey.leastPlayedFirst) as? Bool
+                ?? fallback.leastPlayedFirst)
     }
 }
 
-/// The four rules of plan D10, worded the same in a playlist's sheet and in Settings.
+/// The rules of plan D10 (and Phase 10's least played first), worded the same in a playlist's sheet and in Settings.
 struct RulesForm: View {
     @Binding var rules: PlaybackRules
     /// Play Subfolders only means something for a folder.
@@ -31,6 +34,9 @@ struct RulesForm: View {
 
     var body: some View {
         Toggle("Shuffle", isOn: $rules.shuffle)
+        if rules.shuffle {
+            Toggle("Least Played First", isOn: $rules.leastPlayedFirst)
+        }
         Picker("Repeat", selection: $rules.repeatMode) {
             Text("Off").tag(RepeatMode.off)
             Text("All").tag(RepeatMode.all)
@@ -104,6 +110,8 @@ struct SettingsView: View {
     @AppStorage(PlaybackRules.DefaultsKey.onReturn) private var onReturn = PlaybackRules().onReturn
     @AppStorage(PlaybackRules.DefaultsKey.includeSubfolders) private var includeSubfolders =
         PlaybackRules().includeSubfolders
+    @AppStorage(PlaybackRules.DefaultsKey.leastPlayedFirst) private var leastPlayedFirst =
+        PlaybackRules().leastPlayedFirst
     @AppStorage(Accent.key) private var accent = Accent.red
     @AppStorage(AppDelegate.wifiOnlyKey) private var wifiOnly = true
     @AppStorage(AppDelegate.replayGainKey) private var replayGain = true
@@ -116,16 +124,16 @@ struct SettingsView: View {
                     rules: Binding {
                         PlaybackRules(
                             shuffle: shuffle, repeatMode: repeatMode, onReturn: onReturn,
-                            includeSubfolders: includeSubfolders)
+                            includeSubfolders: includeSubfolders, leastPlayedFirst: leastPlayedFirst)
                     } set: {
-                        (shuffle, repeatMode, onReturn, includeSubfolders) = (
-                            $0.shuffle, $0.repeatMode, $0.onReturn, $0.includeSubfolders
+                        (shuffle, repeatMode, onReturn, includeSubfolders, leastPlayedFirst) = (
+                            $0.shuffle, $0.repeatMode, $0.onReturn, $0.includeSubfolders, $0.leastPlayedFirst
                         )
                     })
             } header: {
                 Text("Playback")
             } footer: {
-                Text("Default for every folder and album. Playlists can override this in Rules.")
+                Text("Default for every playlist. Each can change it in Rules.")
             }
             // Its own section: the footer above is about the rules, which playlists override; this one they don't.
             Section {
