@@ -1,6 +1,6 @@
 # Salem: plan and decisions
 
-Status: **Phases 0 (scaffolding), 1 (engine spike + queue logic), 2 (local playback), 3 (library and playlists) and 4 (WebDAV sync) done: the MVP is complete. Phase 5 (custom playlists) done. Phase 6 (CarPlay) built: the system's Now Playing is verified, and Salem's CarPlay screens wait for Apple's entitlement (D11).** The short version of each decision lives in the Decision log in [AGENTS.md](../AGENTS.md); this file keeps the reasoning.
+Status: **Phases 0 (scaffolding), 1 (engine spike + queue logic), 2 (local playback), 3 (library and playlists) and 4 (WebDAV sync) done: the MVP is complete. Phase 5 (custom playlists) done. Phase 6 (CarPlay) built: the system's Now Playing is verified, and Salem's CarPlay screens wait for Apple's entitlement (D11). Phase 7 (ReplayGain) done.** The short version of each decision lives in the Decision log in [AGENTS.md](../AGENTS.md); this file keeps the reasoning.
 
 Reference toolchain: Xcode 27.2, Swift 6.4, iOS 27.2.
 
@@ -211,9 +211,12 @@ Rules are edited in a per-playlist settings screen (Phase 3). New playlists star
 
 ### D12. ReplayGain ✅ (Phase 7)
 
-- No ffmpeg: Salem only reads tags computed upstream, e.g. by `rsgain`. FLAC: `REPLAYGAIN_TRACK_GAIN`, `REPLAYGAIN_ALBUM_GAIN`, `*_PEAK`. M4A: freeform `----:com.apple.iTunes:replaygain_*` atoms.
-- Mode: album gain when a playlist plays an album in order, track gain otherwise. It can become a per-playlist rule.
-- With AVQueuePlayer: a global negative preamp (e.g. −6 dB) keeps almost all gains ≤ 0 so `AVAudioMix` can apply them, limited by the peak to avoid clipping. If that's not enough, see D2.
+- No ffmpeg: Salem only reads tags computed upstream, e.g. by `rsgain`. FLAC: `REPLAYGAIN_TRACK_GAIN` and `REPLAYGAIN_ALBUM_GAIN` Vorbis comments. M4A: freeform `----:com.apple.iTunes:replaygain_*` atoms (or under `org.hydrogenaudio.replaygain`). Every tag is already stored at import, so turning it on needs no rescan.
+- Mode: album gain when the playlist plays in order, so an album keeps its quiet and loud songs; track gain when shuffled. Each falls back to the other when missing. Turning shuffle on or off applies from the next track: a jump in the middle of one would be heard.
+- **Attenuation only, no preamp:** a negative gain lowers the track through a per-item `AVAudioMix`; a positive one plays at full volume. Raising a quiet track would need headroom (a preamp lowering everything) or a limiter, and Salem puts fidelity first. Modern masters ask for −7 to −10 dB, so positive gains are rare, mostly older or quieter masters. Peaks aren't read: attenuating can't clip.
+- The mix is set on audio track 1 without loading the asset: Salem's FLAC-in-MP4 has that one track, and M4A files from iTunes and ffmpeg keep the cover as an atom, not a track. Audio in another track plays at full volume (`ponytail:` in `AVQueuePlayerEngine`; upgrade: store the audio track's ID at import).
+- **One app-wide setting** (Settings › Playback, on by default), applied at once to the playing track to compare. Not a per-playlist rule: rules are copied when a playlist is created (D15), so turning it off later would mean editing every album and folder. The format details in Now Playing show the gain applied.
+- Tagging a library changes each file's SHA-256: Salem downloads it again, its play count restarts (D17), and custom playlists keep the old entry, unavailable, without the retagged file. Best done before the first sync.
 
 ### D13. Tooling and tests ✅
 
@@ -345,6 +348,14 @@ Ordered by dependency. Every step ends with something verifiable and a proposed 
 - **Verify:** with DeviceHub's CarPlay Simulator and an iPhone over USB, Salem in the car's Now Playing: play, pause, previous, next, scrubbing, and shuffle and repeat changed from either side. Done. In a car, previous from the steering wheel goes back a track: a report from before this phase didn't reproduce in CarPlay Simulator, and the log shows which command arrives.
 
 ### Phase 7: ReplayGain (D12)
+- [x] `ReplayGain` in `SalemCore`: the track and album gains from the stored tags (rsgain's format, with or without a sign, a decimal comma), turned into a volume that only attenuates.
+- [x] The engine plays each item at its own volume (`AVAudioMix` on track 1) and can change the playing one's.
+- [x] The controller picks album gain in order and track gain shuffled.
+- [x] A ReplayGain toggle in Settings › Playback, applied at once; a ReplayGain row in the format details.
+- [x] Each track's format is logged next to the audio route, to see in a car whether iOS resamples (wireless CarPlay ran at 48 kHz with 96 and 192 kHz files).
+- [ ] A gapless album with ReplayGain on, listened through on a device: every item now carries an `AVAudioMix`, and one may follow a track without (untagged).
+- **Verify:** on an iPhone, albums tagged by rsgain: the format details show the album's gain (−10.06 dB on a modern master) and turning the setting off makes it louder at once. Done.
+
 
 ### Phase 8: High-resolution covers
 - Cover Art Archive via the `MUSICBRAINZ_ALBUMID` tag when present, or a MusicBrainz search otherwise. 1 request/s limit and a descriptive `User-Agent` (app name + repo URL).
@@ -359,7 +370,13 @@ Ordered by dependency. Every step ends with something verifiable and a proposed 
 - Up Next beyond the playing playlist (D21 keeps it to one cycle): Play Next and Play Later for tracks, albums and playlists from anywhere, as a second queue played before the playlist goes on. Proposal first: how it's saved and restored, how it shows in Up Next and CarPlay, and what happens when it runs out.
 
 ### Phase 12: Release
-- Privacy manifest (`PrivacyInfo.xcprivacy`), licenses screen, `THIRD_PARTY_NOTICES.md`, TestFlight, App Review notes, optional CI on GitHub Actions.
+- Privacy manifest (`PrivacyInfo.xcprivacy`) listing the required-reason APIs in use when the phase starts (so far: `UserDefaults`, file dates in the scanner and the downloads, free disk space before a sync; GRDB ships its own), licenses screen, `THIRD_PARTY_NOTICES.md`, optional CI on GitHub Actions.
+- `make archive` and `make upload`, with `Config/ExportOptions.plist` (`app-store-connect`, automatic signing, build number managed by App Store Connect). The export runs with a system-only `PATH`: Homebrew's rsync breaks it with "Copy failed".
+- `MARKETING_VERSION` 1.0.0, the same string as the App Store Connect version (a new record starts at "1.0").
+- `docs/privacy.md` (English and Spanish; every claim checked against the code: backup exclusion, Keychain, no network but the user's server) served by GitHub Pages from `/docs`, and `docs/app-store.md` with the listing and the App Review notes. Once Pages is on, `privacy.md` never moves (App Store Connect keeps its URL); AGENTS.md says so.
+- App Review needs music to test with: a demo WebDAV server with public-domain recordings, or notes on copying files in through Files or Finder. Proposal first; it also shapes the Content Rights answer and guideline 5.2.3 (apps that download media).
+- Screenshots on the `iPhone 18 Pro` simulator (1206 × 2622, the size App Store Connect asks for), from a Release build, with public-domain recordings and generated covers, the status bar at 9:41, one set per language.
+- TestFlight, then submission.
 
 ### Optional, after the MVP (unscheduled)
 Ideas worth keeping, not commitments. Each one starts with a proposal (options, tradeoffs) before any code. Lightness is the constraint behind all three: Salem must stay usable on the smallest iOS 27 iPhones (iPhone 11, iPhone SE 2nd gen, 64 GB).
@@ -370,6 +387,7 @@ Ideas worth keeping, not commitments. Each one starts with a proposal (options, 
   - Out of scope: Ogg Vorbis, which iOS doesn't play natively.
 - **Import and remove originals ("inbox" mode).** Files copied into Documents are imported, verified and then deleted, so a local FLAC isn't stored twice; tracks stay in the library until removed in the app. Needs a way to delete tracks in the app and a setting to choose between mirror and inbox. Synced files already keep only the stored copy (D8).
 - **Free space by evicting playlists.** When a new playlist (folder, album, artist, custom) doesn't fit, offer to remove the local copies of the playlists played least recently. The user confirms, and a playlist can be pinned so it's never offered. A blob is freed only when no kept playlist references it (D8 reference counting). An evicted playlist stays in the library as "not downloaded" and downloads again on demand. The server copy is never touched. Needs a per-playlist last-played date from an injected clock.
+- **Rules at a glance.** A playlist's rules (shuffle, repeat, resume, subfolders) shown where the playlist is, so they're seen without opening Rules. Proposal first: where they go (the playlist's header, Now Playing), how they read in a glance, and whether a tap opens Rules.
 - **Search: Show All.** Search lists at most 10 of each kind (artists, albums, playlists, folders, songs); a "Show All" per section would open the full list of that kind.
 - **Duplicate as Playlist.** A folder on the Playlists shelf can't take tracks: its songs are the server's, and Salem never writes there. "Duplicate as Playlist" would copy its tracks, in its order, into a new custom playlist that can be edited; the folder stays as it is.
 - **Sort names.** Read the sort tags (`ALBUMARTISTSORT`, `ARTISTSORT`, `ALBUMSORT`; M4A `soaa`, `soar`, `soal`) and sort and index by them when present, so "The Beatles" goes under B. Without them, a rule that ignores a leading "The" is the fallback to consider. Non-Latin names could be indexed by a transliteration instead of one shared group.

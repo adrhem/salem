@@ -97,7 +97,7 @@ struct RulesSheet: View {
     }
 }
 
-/// App-wide settings: the rules every playlist starts with, sync, and the accent color.
+/// App-wide settings: the rules every playlist starts with, ReplayGain, sync, and the accent color.
 struct SettingsView: View {
     @AppStorage(PlaybackRules.DefaultsKey.shuffle) private var shuffle = PlaybackRules().shuffle
     @AppStorage(PlaybackRules.DefaultsKey.repeatMode) private var repeatMode = PlaybackRules().repeatMode
@@ -106,6 +106,8 @@ struct SettingsView: View {
         PlaybackRules().includeSubfolders
     @AppStorage(Accent.key) private var accent = Accent.red
     @AppStorage(AppDelegate.wifiOnlyKey) private var wifiOnly = true
+    @AppStorage(AppDelegate.replayGainKey) private var replayGain = true
+    @Environment(AppDelegate.self) private var app
 
     var body: some View {
         Form {
@@ -124,6 +126,13 @@ struct SettingsView: View {
                 Text("Playback")
             } footer: {
                 Text("Default for every folder and album. Playlists can override this in Rules.")
+            }
+            // Its own section: the footer above is about the rules, which playlists override; this one they don't.
+            Section {
+                Toggle("ReplayGain", isOn: $replayGain)
+                    .onChange(of: replayGain) { app.player?.replayGainChanged() }
+            } footer: {
+                Text("Lowers loud tracks; whole albums in order.")
             }
             Section {
                 Toggle("Download on Wi-Fi Only", isOn: $wifiOnly)

@@ -23,19 +23,22 @@ public enum PlaybackEvent: Equatable, Sendable {
 @MainActor
 public protocol PlaybackEngine: AnyObject {
     var onEvent: ((PlaybackEvent) -> Void)? { get set }
-    /// The track to queue after the current one, or nil for none.
-    var upcoming: (() -> URL?)? { get set }
+    /// The track to queue after the current one, with its volume, or nil for none.
+    var upcoming: (() -> (url: URL, volume: Float)?)? { get set }
     /// True while playing or trying to (buffering); false when paused.
     var isPlaying: Bool { get }
     /// Seconds into the current track.
     var elapsed: TimeInterval { get }
     /// Replaces everything with `url`, positioned at `time`, then queues `upcoming`. Playing or paused stays as it was.
-    func load(_ url: URL, at time: TimeInterval)
+    /// `volume` (0…1) is the track's own, e.g. its ReplayGain (D12), below the system volume.
+    func load(_ url: URL, volume: Float, at time: TimeInterval)
     /// Asks `upcoming` again and replaces the queued track, e.g. after shuffle or repeat changed.
     func refreshUpcoming()
     /// Reports now an advance that already happened but wasn't reported yet (its callback still waits for the main
     /// actor), so a command that follows works on the track playing.
     func settle()
+    /// Changes the current track's volume while it plays.
+    func setVolume(_ volume: Float)
     func play()
     func pause()
     func seek(to time: TimeInterval)
@@ -45,7 +48,7 @@ public protocol PlaybackEngine: AnyObject {
 @MainActor
 public final class AVQueuePlayerEngine: PlaybackEngine {
     public var onEvent: ((PlaybackEvent) -> Void)?
-    public var upcoming: (() -> URL?)?
+    public var upcoming: (() -> (url: URL, volume: Float)?)?
 
     let player = AVQueuePlayer()
     private var current: AVPlayerItem?
@@ -86,9 +89,9 @@ public final class AVQueuePlayerEngine: PlaybackEngine {
         return seconds.isFinite ? seconds : 0
     }
 
-    public func load(_ url: URL, at time: TimeInterval) {
+    public func load(_ url: URL, volume: Float, at time: TimeInterval) {
         player.removeAllItems()
-        let item = AVPlayerItem(url: url)
+        let item = Self.item(url, volume: volume)
         player.insert(item, after: nil)
         current = item
         next = nil
@@ -106,6 +109,8 @@ public final class AVQueuePlayerEngine: PlaybackEngine {
 
     public func settle() { syncCurrentItem() }
 
+    public func setVolume(_ volume: Float) { current?.audioMix = Self.mix(volume) }
+
     public func play() { player.play() }
 
     public func pause() { player.pause() }
@@ -116,10 +121,30 @@ public final class AVQueuePlayerEngine: PlaybackEngine {
     }
 
     private func queueUpcoming() {
-        guard let current, let url = upcoming?() else { return }
-        let item = AVPlayerItem(url: url)
+        guard let current, let upcoming = upcoming?() else { return }
+        let item = Self.item(upcoming.url, volume: upcoming.volume)
         player.insert(item, after: current)
         next = item
+    }
+
+    static func item(_ url: URL, volume: Float) -> AVPlayerItem {
+        let item = AVPlayerItem(url: url)
+        item.audioMix = mix(volume)
+        return item
+    }
+
+    /// An audio mix that plays at `volume`, nil for full volume. It only attenuates (AVFoundation clamps it to 0…1).
+    static func mix(_ volume: Float) -> AVAudioMix? {
+        guard volume < 1 else { return nil }
+        // ponytail: the audio is assumed to be track 1, as the track's ID isn't known without loading the asset. True
+        // of Salem's FLAC-in-MP4 (one track) and of M4A files from iTunes and ffmpeg (a cover is an atom, not a
+        // track); audio in another track plays at full volume. Upgrade: store the audio track's ID at import.
+        let parameters = AVMutableAudioMixInputParameters()
+        parameters.trackID = 1
+        parameters.setVolume(volume, at: .zero)
+        let mix = AVMutableAudioMix()
+        mix.inputParameters = [parameters]
+        return mix
     }
 
     /// The current track comes from `currentItem` (D2: counting end-of-item notifications drifted in the spike).

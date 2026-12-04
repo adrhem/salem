@@ -329,7 +329,7 @@ public struct Track: Codable, Equatable, Sendable, FetchableRecord, PersistableR
     /// Seconds.
     public var duration: Double
     /// Every tag as read, uppercase keys (Vorbis comment names; M4A atoms mapped to them), in file order.
-    /// Keeps ReplayGain and MusicBrainz IDs for later phases without rescanning.
+    /// ReplayGain (D12) is read from here, and MusicBrainz IDs will be, without rescanning.
     public var tags: [String: [String]]
     /// The cover's id in the `ArtworkStore`; many tracks share one.
     public var artworkID: String?

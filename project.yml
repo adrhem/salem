@@ -37,6 +37,10 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
+        # Portrait only, like Apple Music on iPhone. App Store validation rejects a bundle that declares none.
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        # Only the system's HTTPS (URLSession), which is exempt from export documentation.
+        ITSAppUsesNonExemptEncryption: false
         UIBackgroundModes: [audio]
         # Documents shows up in Finder (device > Files) and in the Files app, so music can also be copied in by hand.
         # A server on the home network needs the local network permission (plan D7).

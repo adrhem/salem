@@ -2,11 +2,11 @@
 
 A native, simple and stable music player for iOS, built for large local libraries and organized around playlists.
 
-> **Status:** the MVP is done (Phases 0–4): local playback, the library and WebDAV sync. Phase 5 added custom playlists and Up Next. Phase 6 builds CarPlay: the system's Now Playing works in any car, and Salem's own CarPlay screens wait for Apple's CarPlay entitlement. See [docs/plan.md](docs/plan.md).
+> **Status:** the MVP is done (Phases 0–4): local playback, the library and WebDAV sync. Phase 5 added custom playlists and Up Next. Phase 6 builds CarPlay: the system's Now Playing works in any car, and Salem's own CarPlay screens wait for Apple's CarPlay entitlement. Phase 7 added ReplayGain. See [docs/plan.md](docs/plan.md).
 
 ## What works today
 
-- **Playback:** FLAC, ALAC and AAC in the background, with the lock screen, Control Center and headphone controls. FLAC is stored remuxed into MP4 (lossless, verified bit for bit), so seeks are sample-exact and albums play gapless.
+- **Playback:** FLAC, ALAC and AAC in the background, with the lock screen, Control Center and headphone controls. FLAC is stored remuxed into MP4 (lossless, verified bit for bit), so seeks are sample-exact and albums play gapless. ReplayGain from tags computed upstream (e.g. by rsgain): album gain in order, track gain shuffled, and it only ever lowers the volume.
 - **Library:** playlists (custom ones and folders added to them, the latest played first), albums and folders, each as a list or a grid of covers; search as you type across artists, albums, folders and songs, ignoring case and accents. Smooth with 20,000 tracks.
 - **Playlists:** every folder (subfolders included, so an artist's folder plays every album) and every album is a playlist with its own rules: shuffle, repeat, and whether coming back resumes or starts a new cycle. New playlists start from defaults set in Settings. A folder that holds playlists can be hidden from Albums. Custom playlists are made in the app: add albums, folders or songs, reorder and remove them.
 - **Sync:** add a WebDAV server, choose its folders, and Salem downloads them in the background and keeps them up to date: new and changed files are downloaded, deleted ones removed. A file in two folders is stored once. Pause a server, download on Wi-Fi only, and see progress and skipped files in Sources.
@@ -22,7 +22,7 @@ A native, simple and stable music player for iOS, built for large local librarie
 - A correct shuffle: every shuffle + repeat cycle gets a fresh order, and a new cycle never starts with the track that just played.
 - Queue and position survive app restarts, including launches from CarPlay.
 - CarPlay: browse playlists, recently played and albums; Now Playing with shuffle, repeat and Up Next.
-- Later: ReplayGain volume normalization, high-resolution covers from the Cover Art Archive, more sync backends (SMB, ...).
+- Later: high-resolution covers from the Cover Art Archive, more sync backends (SMB, ...).
 
 ## Principles
 
