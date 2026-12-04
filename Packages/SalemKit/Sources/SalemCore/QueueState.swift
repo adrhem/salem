@@ -143,6 +143,15 @@ public struct QueueState: Codable, Equatable, Sendable {
         order.prefix(position).map { trackIDs[$0] }
     }
 
+    /// `items` (a playlist's tracks as a screen lists them) in the order this cycle plays them; any not in this queue
+    /// (added since it was saved) last, in their order.
+    public func inPlayOrder<Item>(_ items: [Item], id: (Item) -> TrackID) -> [Item] {
+        let rank = Dictionary(order.enumerated().map { (trackIDs[$1], $0) }, uniquingKeysWith: { first, _ in first })
+        return items.enumerated()
+            .sorted { (rank[id($0.element)] ?? .max, $0.offset) < (rank[id($1.element)] ?? .max, $1.offset) }
+            .map(\.element)
+    }
+
     /// Moves the tracks at `offsets` of `upNext` to `destination`, as a `List` reorder gives them (`destination` counts
     /// the moved tracks still in place).
     public func movingUpNext(_ offsets: IndexSet, to destination: Int) -> QueueState {

@@ -401,6 +401,22 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         return (try? database.hasSavedQueue(id)) ?? false
     }
 
+    /// The queue a playlist screen lists its tracks by: the shuffled cycle that plays next, so the list shows the real
+    /// order. Live while `source` plays; else `saved` (from `savedShuffledQueue`). Nil: natural order.
+    func shownQueue(of source: PlaylistSource, saved: QueueState?) -> QueueState? {
+        guard let player, player.playlist?.source == source else { return saved }
+        return player.rules.shuffle ? player.queue : nil
+    }
+
+    /// The saved queue of `source` if it's shuffled and comes back as it was (`onReturn` resume); with a new cycle on
+    /// return, the order shown wouldn't be the one played. Read off the main path: a screen keeps it.
+    func savedShuffledQueue(of source: PlaylistSource) -> QueueState? {
+        guard let database = scanner?.database, let playlist = try? database.savedPlaylist(for: source),
+            playlist.rules.shuffle, playlist.rules.onReturn == .resume, let id = playlist.id
+        else { return nil }
+        return try? database.savedQueue(of: id)
+    }
+
     /// Opens an album or folder (a `PlaylistSource`) or an `Artist` in the Library tab, over what's open there.
     func show(_ destination: some Hashable) {
         tab = .library

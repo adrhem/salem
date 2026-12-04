@@ -74,6 +74,28 @@ extension LibraryDatabase {
         }
     }
 
+    /// Every track under `folder`, subfolders included, each once (at its first path), in path order: the folder's
+    /// playlist as a list, as a shuffled one shows it.
+    // ponytail: decodes every track; ~0.5 s for 20,000 (see `contents(of:)`). Fine off the main thread for a folder
+    // opened; loading rows as they scroll in would bound it.
+    public func entries(under folder: Folder) async throws -> [FolderContents.Entry] {
+        let (low, high) = Self.pathRange(under: folder.path)
+        let sourceID = folder.sourceID
+        return try await writer.read { db in
+            var seen = Set<TrackID>()
+            return try Row.fetchAll(
+                db,
+                sql: """
+                    SELECT syncEntry.path, track.* FROM syncEntry JOIN track ON track.blobID = syncEntry.blobID
+                    WHERE sourceID = ? AND path >= ? AND path < ? ORDER BY path
+                    """, arguments: [sourceID, low, high]
+            ).compactMap { row in
+                let entry = FolderContents.Entry(path: row["path"], track: try Track(row: row))
+                return seen.insert(entry.track.blobID).inserted ? entry : nil
+            }
+        }
+    }
+
     /// The `syncEntry.path` bounds of everything under `folder`. Paths under "A/B" sort between "A/B/" and "A/B0":
     /// "0" is the character right after "/". A range on the (sourceID, path) key uses its index; a prefix test with
     /// substr or LIKE would scan every row.

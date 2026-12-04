@@ -784,17 +784,22 @@ struct FolderTile: View {
 struct TrackList: View {
     let folder: Folder
     let entries: [FolderContents.Entry]
+    /// When shuffled: the cycle to list `entries` by, those played dimmed (`AppDelegate.shownQueue`).
+    var queue: QueueState?
     @Environment(AppDelegate.self) private var app
 
     var body: some View {
+        let shown = queue.map { $0.inPlayOrder(entries, id: \.track.blobID) } ?? entries
+        let played = Set(queue?.played ?? [])
         Section {
-            ForEach(entries) { entry in
+            ForEach(shown) { entry in
                 Button {
                     Task { await app.play(.folder(folder), startingAt: entry.track.blobID) }
                 } label: {
                     TrackRow(
-                        title: entry.title, artist: entry.track.artist, duration: entry.track.duration,
-                        isCurrent: app.player?.queue?.current == entry.track.blobID)
+                        title: entry.title, artist: subtitle(entry), duration: entry.track.duration,
+                        isCurrent: app.player?.queue?.current == entry.track.blobID,
+                        played: played.contains(entry.track.blobID))
                 }
                 .tint(.primary)
                 .contextMenu {
@@ -803,6 +808,15 @@ struct TrackList: View {
                 }
             }
         }
+    }
+
+    /// The artist, then the subfolder of a track that's in one (a shuffled list mixes them): "Miles Davis · Kind of
+    /// Blue".
+    private func subtitle(_ entry: FolderContents.Entry) -> String? {
+        let rest = entry.path.dropFirst(folder.path.isEmpty ? 0 : folder.path.count + 1)
+        guard let slash = rest.lastIndex(of: "/") else { return entry.track.artist }
+        return [entry.track.artist, String(rest[..<slash])].compactMap(\.self).filter { !$0.isEmpty }
+            .joined(separator: " · ")
     }
 }
 

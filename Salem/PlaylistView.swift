@@ -2,15 +2,22 @@ import SalemCore
 import SalemLibrary
 import SwiftUI
 
-/// A folder as a playlist (plan D10): its subfolders, then its own tracks. Tapping a track plays the folder from it.
+/// A folder as a playlist (plan D10): its subfolders, then its own tracks. Shuffled, the tracks are every one it plays
+/// (subfolders included), in the order they play. Tapping a track plays the folder from it.
 struct FolderView: View {
     let folder: Folder
     @Environment(AppDelegate.self) private var app
     @State private var contents = FolderContents()
     @State private var summary: PlaylistSummary?
     @State private var rules = PlaybackRules.appDefaults
+    /// Every track under the folder, loaded only when its list can be shuffled with subfolders.
+    @State private var allEntries: [FolderContents.Entry]?
+    @State private var savedQueue: QueueState?
+
+    private var playingHere: Bool { app.player?.playlist?.source == .folder(folder) }
 
     var body: some View {
+        let queue = app.shownQueue(of: .folder(folder), saved: savedQueue)
         let title = summary?.title ?? folder.name  // the source's name for its top
         let count = contents.trackIDs(includeSubfolders: rules.includeSubfolders).count
         List {
@@ -25,7 +32,11 @@ struct FolderView: View {
                     FolderTile(folder: folder.appending(name), layout: .list, inList: true)
                 }
             }
-            TrackList(folder: folder, entries: contents.tracks)
+            if let queue {
+                TrackList(folder: folder, entries: allEntries ?? contents.tracks, queue: queue)
+            } else {
+                TrackList(folder: folder, entries: contents.tracks)
+            }
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
@@ -35,26 +46,34 @@ struct FolderView: View {
             Menu("More", systemImage: "ellipsis") { AddToPlaylistMenu(addition: .playlist(.folder(folder))) }
         }
         .refreshable { await app.refresh() }
-        .task(id: [app.libraryRevision, app.rulesRevision]) {
+        // Again when it starts or stops playing, or shuffle is turned on or off (also from Now Playing).
+        .task(id: [app.libraryRevision, app.rulesRevision, playingHere ? 1 : 0, queue == nil ? 0 : 1]) {
             guard let database = app.scanner?.database else { return }
             let loaded = (try? await database.contents(of: folder)) ?? FolderContents()
             let found = try? await database.summary(of: .folder(folder))
+            let rules = (try? database.savedPlaylist(for: .folder(folder)))?.rules ?? .appDefaults
+            let saved = app.savedShuffledQueue(of: .folder(folder))
+            let shuffled = app.shownQueue(of: .folder(folder), saved: saved) != nil
+            let all = shuffled && rules.includeSubfolders ? try? await database.entries(under: folder) : nil
             guard !Task.isCancelled else { return }  // a newer load replaces this one: keep what's shown
-            (contents, summary) = (loaded, found)
-            rules = (try? database.savedPlaylist(for: .folder(folder)))?.rules ?? .appDefaults
+            (contents, summary, self.rules, allEntries, savedQueue) = (loaded, found, rules, all, saved)
         }
     }
 }
 
-/// An album as a playlist (plan D10, D14): its tracks in disc and track order.
+/// An album as a playlist (plan D10, D14): its tracks in disc and track order, or in the order they play when
+/// shuffled.
 struct AlbumView: View {
     let id: AlbumID
     @Environment(AppDelegate.self) private var app
     @State private var album: Album?
     @State private var artist: Artist?
     @State private var tracks: [Track] = []
+    @State private var savedQueue: QueueState?
 
     var body: some View {
+        let queue = app.shownQueue(of: .album(id: id), saved: savedQueue)
+        let played = Set(queue?.played ?? [])
         List {
             if let album {
                 Section {
@@ -66,14 +85,15 @@ struct AlbumView: View {
                 }
             }
             Section {
-                ForEach(tracks, id: \.blobID) { track in
+                ForEach(queue?.inPlayOrder(tracks, id: \.blobID) ?? tracks, id: \.blobID) { track in
                     Button {
                         Task { await app.play(.album(id: id), startingAt: track.blobID) }
                     } label: {
                         TrackRow(
                             number: track.trackNumber, title: track.title ?? "Untitled",
                             artist: track.artist == album?.artist ? nil : track.artist, duration: track.duration,
-                            isCurrent: app.player?.queue?.current == track.blobID)
+                            isCurrent: app.player?.queue?.current == track.blobID, played: played.contains(track.blobID)
+                        )
                     }
                     .tint(.primary)
                     .contextMenu {
@@ -90,12 +110,14 @@ struct AlbumView: View {
             RulesButton(source: .album(id: id), title: album?.title ?? "")
             Menu("More", systemImage: "ellipsis") { AddToPlaylistMenu(addition: .playlist(.album(id: id))) }
         }
-        .task(id: app.libraryRevision) {
+        // Again when it starts or stops playing: its saved queue is what's shown then.
+        .task(id: [app.libraryRevision, app.rulesRevision, app.player?.playlist?.source == .album(id: id) ? 1 : 0]) {
             let found = try? await app.scanner?.database.album(id)
             let foundArtist = try? await app.scanner?.database.artist(of: id)
             let loaded = (try? await app.scanner?.database.tracks(of: id)) ?? []
             guard !Task.isCancelled else { return }
             (album, artist, tracks) = (found, foundArtist, loaded)
+            savedQueue = app.savedShuffledQueue(of: .album(id: id))
         }
     }
 
@@ -108,8 +130,9 @@ struct AlbumView: View {
     }
 }
 
-/// A custom playlist (Phase 5): its tracks in its order. Tapping one plays the playlist from it; a track whose file
-/// is no longer on this iPhone stays listed, and comes back with it.
+/// A custom playlist (Phase 5): its tracks in its order, or in the order they play when shuffled (then Edit only
+/// removes: its own order isn't what's shown). Tapping one plays the playlist from it; a track whose file is no longer
+/// on this iPhone stays listed, and comes back with it.
 struct CustomPlaylistView: View {
     let source: PlaylistSource
     @Environment(AppDelegate.self) private var app
@@ -118,6 +141,7 @@ struct CustomPlaylistView: View {
     @State private var entries: [Entry]?
     @State private var renaming = false
     @State private var deleting = false
+    @State private var savedQueue: QueueState?
 
     struct Entry: Identifiable {
         let id: TrackID
@@ -128,6 +152,9 @@ struct CustomPlaylistView: View {
     var body: some View {
         let title = summary?.title ?? ""
         let count = entries?.count ?? 0
+        let queue = app.shownQueue(of: source, saved: savedQueue)
+        let played = Set(queue?.played ?? [])
+        let shown = queue.map { $0.inPlayOrder(entries ?? [], id: \.id) } ?? entries ?? []
         List {
             Section {
                 PlaylistHeader(
@@ -136,14 +163,15 @@ struct CustomPlaylistView: View {
                     canPlay: entries?.contains { $0.track != nil } ?? false)
             }
             Section {
-                ForEach(entries ?? []) { entry in
+                ForEach(shown) { entry in
                     if let track = entry.track {
                         Button {
                             Task { await app.play(source, startingAt: track.blobID) }
                         } label: {
                             TrackRow(
                                 title: track.title ?? "Untitled", artist: track.artist, duration: track.duration,
-                                isCurrent: app.player?.queue?.current == track.blobID)
+                                isCurrent: app.player?.queue?.current == track.blobID,
+                                played: played.contains(track.blobID))
                         }
                         .tint(.primary)
                         .contextMenu {
@@ -154,9 +182,12 @@ struct CustomPlaylistView: View {
                         Text("Not on This iPhone").foregroundStyle(.secondary)
                     }
                 }
-                // In a List, so a row swipes to delete; Edit drags them to reorder.
-                .onMove { from, to in edit { $0.move(fromOffsets: from, toOffset: to) } }
-                .onDelete { offsets in edit { $0.remove(atOffsets: offsets) } }
+                // In a List, so a row swipes to delete; Edit drags them to reorder, in their own order only.
+                .onMove(perform: queue != nil ? nil : { from, to in edit { $0.move(fromOffsets: from, toOffset: to) } })
+                .onDelete { offsets in
+                    let removed = Set(offsets.map { shown[$0].id })
+                    edit { $0.removeAll { removed.contains($0.id) } }
+                }
             } footer: {
                 if entries?.isEmpty == true {
                     Text("Add songs from Albums, Folders or search.")
@@ -175,7 +206,9 @@ struct CustomPlaylistView: View {
             }
         }
         .customPlaylistActions(source, name: title, renaming: $renaming, deleting: $deleting) { dismiss() }
-        .task(id: app.libraryRevision) {
+        // Again when it starts or stops playing: its saved queue is what's shown then.
+        .task(id: [app.libraryRevision, app.rulesRevision, app.player?.playlist?.source == source ? 1 : 0]) {
+            savedQueue = app.savedShuffledQueue(of: source)
             guard let database = app.scanner?.database else { return }
             let ids = (try? await database.customTrackIDs(of: source)) ?? []
             let tracks = (try? await database.tracks(ids)) ?? [:]
@@ -342,6 +375,8 @@ struct TrackRow: View {
     let artist: String?
     let duration: TimeInterval
     let isCurrent: Bool
+    /// Played earlier in this cycle, in a list shown in play order: dimmed.
+    var played = false
     @AppStorage(Accent.key) private var accent = Accent.red
 
     var body: some View {
@@ -352,7 +387,7 @@ struct TrackRow: View {
                 Text("\(number)").monospacedDigit().foregroundStyle(.secondary).frame(minWidth: 24)
             }
             VStack(alignment: .leading) {
-                Text(title).foregroundStyle(isCurrent ? accent.color : .primary)
+                Text(title).foregroundStyle(isCurrent ? accent.color : played ? .secondary : .primary)
                 if let artist, !artist.isEmpty {
                     Text(artist).font(.subheadline).foregroundStyle(.secondary)
                 }

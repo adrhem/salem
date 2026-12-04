@@ -38,6 +38,10 @@ struct FolderContentsTests {
         let artist = try await database.contents(of: .documents("Artist"))
         #expect(artist.folders == ["Album 1", "Album 2"] && artist.tracks.isEmpty)
         #expect(artist.playlist == ["a", "b", "c"])
+        // As a list: the same tracks, each at its first path.
+        let entries = try await database.entries(under: .documents("Artist"))
+        #expect(
+            entries.map(\.track.blobID) == artist.playlist && entries.first?.path.hasPrefix("Artist/Album 1/") == true)
         let album = try await database.contents(of: .documents("Artist/Album 2"))
         #expect(album.tracks.map(\.title) == ["C", "A"] && album.playlist == ["c", "a"])
     }

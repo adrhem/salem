@@ -333,6 +333,12 @@ struct UpNextTests {
         #expect(jumped.next(rules: natural, using: &rng)?.current == "t4")
     }
 
+    @Test func listsItemsInPlayOrderWithNewOnesLast() throws {
+        let edited = try playingT1().movingUpNext([3], to: 0)  // t0 played, t1 playing, then t5 t2 t3 t4
+        let items = ["new", "t5", "t4", "t3", "t2", "t1", "t0"]
+        #expect(edited.inPlayOrder(items, id: { $0 }) == ["t0", "t1", "t5", "t2", "t3", "t4", "new"])
+    }
+
     @Test func editsLastOneCycle() throws {
         var rng = SplitMix64(seed: 1)
         var state = try playingT1().movingUpNext([3], to: 0)
