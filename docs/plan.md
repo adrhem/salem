@@ -277,11 +277,13 @@ Rules are edited in a per-playlist settings screen (Phase 3). New playlists star
 - The weighting is Efraimidis–Spirakis: each track draws `u^(1/w)` and the order goes by it, highest first, with `w = 1 / (1 + its plays above the least played's)`. A track never played comes before one played 9 more times in ~91% of orders. Counted relative to the least played, a playlist played evenly shuffles evenly. Without the rule, Fisher–Yates as before.
 - Plays are the app-wide counts of D17, not per playlist: they already hold the listening history, a song heard often was heard wherever it played, and playlists overlap (an artist folder, its albums as folders, the album, a custom playlist), so per-playlist counts would split the same listening thin.
 - Only one direction: "most played first" feeds itself (what comes first is played more, so it comes first even more). A Most Played playlist covers favorites instead.
+- When the track that ended a cycle comes first in the next, it moves to a random later slot and the rest keep their drawn order, so the next least played takes its place (a swap would put any track first).
+- Applies to each new order: turning the rule on or off while shuffled draws one at once, as turning Shuffle on does (from the current track; Up Next's edits go). Tracks added by a sync join the cycle at random (D10) and are weighted from the next order.
 - Pure and testable: `QueueState` takes the counts; the controller reads them only when a new order is drawn. Tests check full permutations with the counts, and the effect over 2,000 seeded orders.
 
 ### D23. Most Played ✅ (Phase 10)
 
-- An automatic playlist, first on the Playlists shelf as soon as anything was played; the one exception to D20, since it can't be added by hand. Its screen picks the period: Last 7 Days, Last 30 Days or All Time, remembered (D15). The shelf and CarPlay show the period picked last.
+- An automatic playlist, first on the Playlists shelf as soon as anything was played; the one exception to D20, since it can't be added by hand. Its screen picks the period: Last 7 Days, Last 30 Days or All Time, remembered (D15). The shelf and CarPlay show the period playing, else the one picked last.
 - Rolling windows, so a week doesn't start empty each Monday. The periods count the dated plays (`play`, migration v6); All Time counts every play (`trackPlay`), those from before dates were kept included.
 - The 100 tracks played most, then the latest played on a tie: that ranking is its natural order. Each row shows its rank and its plays. A fixed number, no setting.
 - One playlist per period (`PlaylistSource.mostPlayed(period:)`), each with its own rules and queue, so switching periods doesn't touch what plays. The ranking is read when the screen opens and when the playlist is played again; its queue follows it as a folder's follows a sync (D10 reconcile), not on every play, which would move it all the time.
@@ -388,7 +390,7 @@ Ordered by dependency. Every step ends with something verifiable and a proposed 
 - [x] Least Played First (D22): a rule under Shuffle and its default in Settings.
 - [x] Most Played (D23): the top 100 of the last 7 days, 30 days or all time, first on the Playlists shelf.
 - [x] A shuffled playlist's 2×2 cover follows its cycle.
-- [x] Find in a playlist: a search button in the bottom toolbar of a folder, album, custom playlist or Most Played. It matches title, artist, album and, in a folder, the subfolder, across every track the folder plays; the list keeps its order, and a custom playlist doesn't reorder while searched.
+- [x] Find in a playlist: a search button in the top bar (before Rules and ···) of a folder, album, custom playlist or Most Played. It matches title, artist, album and, in a folder, the subfolder, across every track the folder plays; the list keeps its order, and a custom playlist doesn't reorder while searched.
 
 ### Phase 11: A queue from anywhere
 - Up Next beyond the playing playlist (D21 keeps it to one cycle): Play Next and Play Later for tracks, albums and playlists from anywhere, as a second queue played before the playlist goes on. Proposal first: how it's saved and restored, how it shows in Up Next and CarPlay, and what happens when it runs out.

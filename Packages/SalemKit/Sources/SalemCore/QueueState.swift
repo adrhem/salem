@@ -259,7 +259,8 @@ public struct QueueState: Codable, Equatable, Sendable {
     }
 
     /// A random order of the indices of `trackIDs` whose first one isn't `avoided`, unless there's only one.
-    /// `shuffled`, then a swap with a random later slot when needed; the first track stays random over the others.
+    /// `shuffled`, then, when needed, the avoided track moved to a random later slot: the others keep their drawn
+    /// order, so the first is still drawn by weight (a swap would put any track first, the most played as likely).
     static func shuffledCycle(
         _ trackIDs: [TrackID],
         plays: [TrackID: Int],
@@ -268,7 +269,8 @@ public struct QueueState: Codable, Equatable, Sendable {
     ) -> [Int] {
         var order = shuffled(trackIDs, plays: plays, using: &rng)
         if order.count > 1, order[0] == avoided {
-            order.swapAt(0, Int.random(in: 1..<order.count, using: &rng))
+            let first = order.removeFirst()
+            order.insert(first, at: Int.random(in: 1...order.count, using: &rng))
         }
         return order
     }

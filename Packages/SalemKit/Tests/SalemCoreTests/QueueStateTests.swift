@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 
 @testable import SalemCore
@@ -376,6 +377,28 @@ struct UpNextTests {
         first = 0
         for _ in 0..<2_000 where QueueState.shuffled(tracks, plays: even, using: &rng)[0] == 3 { first += 1 }
         #expect((140...260).contains(first))  // ~200
+    }
+
+    /// Rules saved before Phase 10 have no `leastPlayedFirst`: they read it as off.
+    @Test func rulesSavedBeforeLeastPlayedFirstStillDecode() throws {
+        let saved = #"{"shuffle":true,"repeatMode":"all","onReturn":"resume","includeSubfolders":false}"#
+        let rules = try JSONDecoder().decode(PlaybackRules.self, from: Data(saved.utf8))
+        #expect(rules == PlaybackRules(shuffle: true, repeatMode: .all, includeSubfolders: false))
+    }
+
+    /// The track that ended the cycle can't start the next one; the next least played takes its place. t0 (avoided)
+    /// and t1 never played, eight others 9 times: t1 first in ~56% of the cycles (~40% if any track could take it).
+    @Test func avoidingTheLastTrackKeepsTheWeight() {
+        var rng = SplitMix64(seed: 7)
+        let tracks = ids(10)
+        var plays = Dictionary(uniqueKeysWithValues: tracks.map { ($0, 9) })
+        (plays["t0"], plays["t1"]) = (0, 0)
+        var first = 0
+        for _ in 0..<2_000 {
+            let order = QueueState.shuffledCycle(tracks, plays: plays, avoiding: 0, using: &rng)
+            if order[0] == 1 { first += 1 }
+        }
+        #expect((1_000...1_220).contains(first))  // ~1,111
     }
 
     @Test func listsItemsInPlayOrderWithNewOnesLast() throws {

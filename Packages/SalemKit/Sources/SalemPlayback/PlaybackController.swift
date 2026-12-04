@@ -94,8 +94,9 @@ public final class PlaybackController {
             if newCycle { state = state.reenter(rules: rules, plays: plays(for: rules), using: &rng) }
         } else if let saved = attempt({ try database.savedQueue(of: id) }) ?? nil {
             // The folder may have changed since: reconcile first (D10).
+            // Resumed, the plays aren't needed: not read.
             state = saved.reconcile(with: trackIDs, rules: rules, using: &rng)
-                .reenter(rules: rules, plays: plays(for: rules), using: &rng)
+                .reenter(rules: rules, plays: rules.onReturn == .newCycle ? plays(for: rules) : [:], using: &rng)
         } else {
             state = QueueState(trackIDs: trackIDs, rules: rules, plays: plays(for: rules), using: &rng)
         }
