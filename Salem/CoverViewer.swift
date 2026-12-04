@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// A cover full screen at its stored size (at most 1,500 px, plan D16): pinch to zoom (up to 5×), drag to move it
-/// while zoomed, double tap to zoom in or out, swipe down (not zoomed) or Close to leave.
+/// while zoomed, double tap to zoom in or out, swipe down (not zoomed) or Close to leave, long press to copy or share.
 struct CoverViewer: View {
     let url: URL?
     @Environment(\.dismiss) private var dismiss
@@ -17,6 +17,7 @@ struct CoverViewer: View {
             let side = min(geometry.size.width, geometry.size.height)
             Cover(url: url)
                 .frame(width: side, height: side)
+                .coverActions(url)
                 .scaleEffect(zoom)
                 .offset(offset)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -85,6 +86,19 @@ struct CoverViewer: View {
 }
 
 extension View {
+    /// Copy and Share on a long press, in the system's context menu, as Photos offers them: the stored cover (at most
+    /// 1,500 px). The image is read only when copied; Share hands over the file.
+    func coverActions(_ url: URL?) -> some View {
+        contextMenu {
+            if let url {
+                Button("Copy", systemImage: "doc.on.doc") {
+                    if let image = UIImage(contentsOfFile: url.path) { UIPasteboard.general.image = image }
+                }
+                ShareLink(item: url) { Label("Share…", systemImage: "square.and.arrow.up") }
+            }
+        }
+    }
+
     /// Shows `url`'s cover full screen while `isPresented`.
     func coverViewer(_ url: URL?, isPresented: Binding<Bool>) -> some View {
         fullScreenCover(isPresented: isPresented) { CoverViewer(url: url) }

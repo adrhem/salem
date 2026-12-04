@@ -49,8 +49,11 @@ struct FolderView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarVisibility(.hidden, for: .tabBar)  // a playlist gets the whole screen; the mini player stays
         .toolbar {
-            RulesButton(source: .folder(folder), title: title)
-            Menu("More", systemImage: "ellipsis") { AddToPlaylistMenu(addition: .playlist(.folder(folder))) }
+            DefaultToolbarItem(kind: .search, placement: .topBarTrailing)  // Find first, then Rules, then ···
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                RulesButton(source: .folder(folder), title: title)
+                Menu("More", systemImage: "ellipsis") { AddToPlaylistMenu(addition: .playlist(.folder(folder))) }
+            }
         }
         .refreshable { await app.refresh() }
         // Again when it starts or stops playing, shuffle is turned on or off (also from Now Playing), or a search
@@ -121,8 +124,11 @@ struct AlbumView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarVisibility(.hidden, for: .tabBar)  // a playlist gets the whole screen; the mini player stays
         .toolbar {
-            RulesButton(source: .album(id: id), title: album?.title ?? "")
-            Menu("More", systemImage: "ellipsis") { AddToPlaylistMenu(addition: .playlist(.album(id: id))) }
+            DefaultToolbarItem(kind: .search, placement: .topBarTrailing)  // Find first, then Rules, then ···
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                RulesButton(source: .album(id: id), title: album?.title ?? "")
+                Menu("More", systemImage: "ellipsis") { AddToPlaylistMenu(addition: .playlist(.album(id: id))) }
+            }
         }
         // Again when it starts or stops playing: its saved queue is what's shown then.
         .task(id: [app.libraryRevision, app.rulesRevision, app.player?.playlist?.source == .album(id: id) ? 1 : 0]) {
@@ -220,11 +226,14 @@ struct CustomPlaylistView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarVisibility(.hidden, for: .tabBar)  // a playlist gets the whole screen; the mini player stays
         .toolbar {
-            if entries?.isEmpty == false { EditButton() }
-            RulesButton(source: source, title: title)
-            Menu("More", systemImage: "ellipsis") {
-                Button("Rename…", systemImage: "pencil") { renaming = true }
-                Button("Delete Playlist…", systemImage: "trash", role: .destructive) { deleting = true }
+            if entries?.isEmpty == false { ToolbarItem(placement: .topBarTrailing) { EditButton() } }
+            DefaultToolbarItem(kind: .search, placement: .topBarTrailing)  // Find first, then Rules, then ···
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                RulesButton(source: source, title: title)
+                Menu("More", systemImage: "ellipsis") {
+                    Button("Rename…", systemImage: "pencil") { renaming = true }
+                    Button("Delete Playlist…", systemImage: "trash", role: .destructive) { deleting = true }
+                }
             }
         }
         .customPlaylistActions(source, name: title, renaming: $renaming, deleting: $deleting) { dismiss() }
@@ -322,6 +331,7 @@ struct PlaylistHeader: View {
             }
             .buttonStyle(.borderless)
             .disabled(shownCover == nil)
+            .coverActions(app.coverURL(shownCover))
             .accessibilityLabel("Show Cover")
             .coverViewer(app.coverURL(shownCover), isPresented: $showsCover)
             .padding(.bottom, 10)
@@ -489,8 +499,11 @@ struct MostPlayedView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarVisibility(.hidden, for: .tabBar)  // a playlist gets the whole screen; the mini player stays
         .toolbar {
-            RulesButton(source: source, title: "Most Played · \(period.title)")
-            Menu("More", systemImage: "ellipsis") { AddToPlaylistMenu(addition: .playlist(source)) }
+            DefaultToolbarItem(kind: .search, placement: .topBarTrailing)  // Find first, then Rules, then ···
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                RulesButton(source: source, title: "Most Played · \(period.title)")
+                Menu("More", systemImage: "ellipsis") { AddToPlaylistMenu(addition: .playlist(source)) }
+            }
         }
         // Again for another period, and when it starts or stops playing: its saved queue is what's shown then.
         .task(id: [AnyHashable(app.libraryRevision), app.rulesRevision, period, app.player?.playlist?.source == source])
