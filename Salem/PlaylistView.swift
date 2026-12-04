@@ -400,3 +400,86 @@ struct TrackRow: View {
         .lineLimit(1)
     }
 }
+
+/// Most Played (plan D23): the 100 tracks played most over the period picked, each period its own playlist with its
+/// own rules and queue. Each row shows its rank and plays; shuffled, the list is in the order it plays. The ranking is
+/// read when the screen opens: plays counted while it's open show the next time.
+struct MostPlayedView: View {
+    @Environment(AppDelegate.self) private var app
+    @AppStorage(AppDelegate.mostPlayedPeriodKey) private var period = PlayPeriod.month
+    @State private var ranking: [Ranked]?
+    @State private var summary: PlaylistSummary?
+    @State private var savedQueue: QueueState?
+
+    struct Ranked: Identifiable {
+        let rank: Int
+        let track: Track
+        let plays: Int
+        var id: TrackID { track.blobID }
+    }
+
+    var body: some View {
+        let source = PlaylistSource.mostPlayed(period: period)
+        let queue = app.shownQueue(of: source, saved: savedQueue)
+        let played = Set(queue?.played ?? [])
+        let rows = ranking ?? []
+        List {
+            Section {
+                PlaylistHeader(
+                    source: source, title: "Most Played", subtitle: nil,
+                    details: rows.count == 1 ? "1 track" : "\(rows.count) tracks",
+                    artworkIDs: summary?.artworkIDs ?? [], placeholder: "chart.bar", canPlay: !rows.isEmpty)
+                Picker("Period", selection: $period) {
+                    Text("7 Days").tag(PlayPeriod.week)
+                    Text("30 Days").tag(PlayPeriod.month)
+                    Text("All Time").tag(PlayPeriod.allTime)
+                }
+                .pickerStyle(.segmented)
+                .listRowBackground(Color.clear)
+                .listRowInsets(.init(top: 0, leading: 0, bottom: 8, trailing: 0))
+            }
+            Section {
+                ForEach(queue?.inPlayOrder(rows, id: \.id) ?? rows) { row in
+                    Button {
+                        Task { await app.play(source, startingAt: row.id) }
+                    } label: {
+                        TrackRow(
+                            number: row.rank, title: row.track.title ?? "Untitled",
+                            artist: [row.track.artist, row.plays == 1 ? "1 play" : "\(row.plays) plays"]
+                                .compactMap(\.self).joined(separator: " · "),
+                            duration: row.track.duration, isCurrent: app.player?.queue?.current == row.id,
+                            played: played.contains(row.id))
+                    }
+                    .tint(.primary)
+                    .contextMenu {
+                        PlayNextButton(source: source, track: row.id)
+                        AddToPlaylistMenu(addition: .tracks([row.id]))
+                    }
+                }
+            } footer: {
+                if ranking?.isEmpty == true { Text("Nothing played in this period.") }
+            }
+        }
+        .navigationTitle("Most Played")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarVisibility(.hidden, for: .tabBar)  // a playlist gets the whole screen; the mini player stays
+        .toolbar {
+            RulesButton(source: source, title: "Most Played · \(period.title)")
+            Menu("More", systemImage: "ellipsis") { AddToPlaylistMenu(addition: .playlist(source)) }
+        }
+        // Again for another period, and when it starts or stops playing: its saved queue is what's shown then.
+        .task(id: [AnyHashable(app.libraryRevision), app.rulesRevision, period, app.player?.playlist?.source == source])
+        {
+            guard let database = app.scanner?.database else { return }
+            let ranked = (try? await database.mostPlayed(period, now: .now)) ?? []
+            let tracks = (try? await database.tracks(ranked.map(\.track))) ?? [:]
+            let found = try? await database.summary(of: source)
+            guard !Task.isCancelled else { return }
+            ranking = ranked.enumerated().compactMap { index, entry in
+                tracks[entry.track].map { Ranked(rank: index + 1, track: $0, plays: entry.plays) }
+            }
+            summary = found
+            savedQueue = app.savedShuffledQueue(of: source)
+        }
+    }
+}

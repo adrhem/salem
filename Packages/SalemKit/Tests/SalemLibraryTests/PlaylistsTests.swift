@@ -200,5 +200,14 @@ struct PlaylistsTests {
         let custom = try database.createPlaylist(named: "Few").source
         try database.add(["t6", "t2", "t0", "t1"], to: custom)
         #expect(try await database.summary(of: custom)?.artworkIDs == ["c5", "c1"])  // fewer than four: the first alone
+
+        // Shuffled and played: the covers of its cycle, in the order it plays.
+        let mix = PlaylistSource.folder(sourceID: 1, path: "Mix")
+        let playlist = try database.playlist(for: mix, rules: PlaybackRules(shuffle: true))
+        var rng = SplitMix64(seed: 1)
+        var queue = QueueState(trackIDs: (0..<7).map { "t\($0)" }, rules: PlaybackRules(), using: &rng)
+        queue.order = [6, 5, 2, 0, 4, 1, 3]
+        try database.save(queue, of: try #require(playlist.id), at: .now)
+        #expect(try await database.summary(of: mix)?.artworkIDs == ["c5", "c4", "c1", "c3"])
     }
 }

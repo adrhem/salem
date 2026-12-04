@@ -123,8 +123,9 @@ final class CarPlayScene: UIResponder, CPTemplateApplicationSceneDelegate,
 
     /// The Playlists shelf (plan D20), as the iPhone shows it.
     private func showPlaylists() async {
+        let mostPlayed = try? await database?.summary(of: .mostPlayed(period: AppDelegate.mostPlayedPeriod))
         let listed = (try? await database?.listedPlaylists()) ?? []
-        fill(playlists, [(listed, nil, nil)])
+        fill(playlists, [((mostPlayed.map { [$0] } ?? []) + listed, nil, nil)])
     }
 
     /// What was played last, albums and folders off the shelf included.
@@ -200,6 +201,7 @@ final class CarPlayScene: UIResponder, CPTemplateApplicationSceneDelegate,
             case .custom: "Playlist"
             case .folder: summary.subtitle ?? "Folder"
             case .album: summary.subtitle
+            case .mostPlayed: summary.subtitle
             }
         let item = CPListItem(text: summary.title, detailText: detail)
         item.playingIndicatorLocation = .trailing

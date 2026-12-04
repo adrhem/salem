@@ -16,6 +16,7 @@ struct LibraryView: View {
                     case .folder(let sourceID, let path): FolderView(folder: Folder(sourceID: sourceID, path: path))
                     case .album(let id): AlbumView(id: id)
                     case .custom: CustomPlaylistView(source: source)
+                    case .mostPlayed: MostPlayedView()
                     }
                 }
                 .navigationDestination(for: Artist.self) { ArtistView(artist: $0) }
@@ -485,6 +486,7 @@ struct PlaylistTile: View {
         switch (showsKind, summary.source) {
         case (true, .custom): Label("Playlist", systemImage: "music.note.list")
         case (true, .folder): Label(summary.subtitle ?? "Folder", systemImage: "folder")
+        case (true, .mostPlayed): Label(summary.subtitle ?? "", systemImage: "chart.bar")
         default: Text(summary.subtitle ?? " ")
         }
     }
@@ -517,7 +519,7 @@ struct PlaylistCover: View {
                 }
             }
             .accessibilityHidden(true)
-        } else if artworkIDs.isEmpty, case .custom = source {
+        } else if artworkIDs.isEmpty, source.asFolder == nil, !source.isAlbum {
             LinearGradient(
                 colors: [accent.color, accent.color.opacity(0.6)], startPoint: .topLeading, endPoint: .bottomTrailing
             )
@@ -589,12 +591,14 @@ struct PlayingIndicator: View {
     }
 }
 
-/// The playlists added to the shelf (plan D20), the latest played first.
+/// Most Played first, once anything was played (plan D23), then the playlists added to the shelf (plan D20), the
+/// latest played first.
 struct PlaylistShelf<Header: View>: View {
     let layout: Layout
     /// Given whether there's anything to show (true until loaded).
     @ViewBuilder let header: (Bool) -> Header
     @Environment(AppDelegate.self) private var app
+    @AppStorage(AppDelegate.mostPlayedPeriodKey) private var period = PlayPeriod.month
     @State private var playlists: [PlaylistSummary]?
 
     var body: some View {
@@ -613,10 +617,11 @@ struct PlaylistShelf<Header: View>: View {
         }
         .refreshable { await app.refresh() }
         // Again when a scan changed the library, the shelf changed or another playlist starts playing.
-        .task(id: [AnyHashable(app.libraryRevision), app.listed, app.player?.playlist?.id]) {
+        .task(id: [AnyHashable(app.libraryRevision), app.listed, app.player?.playlist?.id, period]) {
+            let mostPlayed = try? await app.scanner?.database.summary(of: .mostPlayed(period: period))
             let loaded = (try? await app.scanner?.database.listedPlaylists()) ?? []
             guard !Task.isCancelled else { return }  // a newer load replaces this one: keep what's shown
-            playlists = loaded
+            playlists = (mostPlayed.map { [$0] } ?? []) + loaded
         }
     }
 }

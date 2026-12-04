@@ -1,6 +1,6 @@
 # Salem: plan and decisions
 
-Status: **Phases 0 (scaffolding), 1 (engine spike + queue logic), 2 (local playback), 3 (library and playlists) and 4 (WebDAV sync) done: the MVP is complete. Phase 5 (custom playlists) done. Phase 6 (CarPlay) built: the system's Now Playing is verified, and Salem's CarPlay screens wait for Apple's entitlement (D11). Phase 7 (ReplayGain) done. Phase 10 (shuffle by plays) built; its Most Played view is next.** The short version of each decision lives in the Decision log in [AGENTS.md](../AGENTS.md); this file keeps the reasoning.
+Status: **Phases 0 (scaffolding), 1 (engine spike + queue logic), 2 (local playback), 3 (library and playlists) and 4 (WebDAV sync) done: the MVP is complete. Phase 5 (custom playlists) done. Phase 6 (CarPlay) built: the system's Now Playing is verified, and Salem's CarPlay screens wait for Apple's entitlement (D11). Phase 7 (ReplayGain) done. Phase 10 (shuffle by plays) built.** The short version of each decision lives in the Decision log in [AGENTS.md](../AGENTS.md); this file keeps the reasoning.
 
 Reference toolchain: Xcode 27.2, Swift 6.4, iOS 27.2.
 
@@ -269,7 +269,7 @@ Rules are edited in a per-playlist settings screen (Phase 3). New playlists star
 - Edits stay inside the playlist's own queue and keep each cycle a full permutation (D10): a removed track counts as played this cycle, and a track played already that is played next leaves its earlier slot. They're saved with the queue and last until the cycle ends: the next cycle is the natural order again, or a new shuffle. A change to the playlist's tracks (a sync, a reorder) reconciles the queue and, without shuffle, drops them too.
 - Not a separate queue: playing tracks from outside the playlist next, as Apple Music's queue does, would need state of its own across the engine, "previous", play counts and restoring at launch. That's Phase 11.
 - Up Next also lists the History: what played earlier in this cycle, above the current track, where the sheet opens. A tap plays one again; Play Next brings it back after the current one, leaving its earlier slot. Tracks removed from Up Next show there first, so Play Next undoes a removal.
-- A shuffled playlist's screen lists its tracks in the order they play, when that order is known: the playlist is playing, or it resumes its saved queue (a new cycle on return would draw another). Played tracks are dimmed. A folder then lists every track it plays, subfolders included, each with its subfolder under the title; a custom playlist only removes in Edit, since its own order isn't what's shown (reordering the cycle is Up Next's).
+- A shuffled playlist's screen lists its tracks in the order they play, when that order is known: the playlist is playing, or it resumes its saved queue (a new cycle on return would draw another). Played tracks are dimmed. A folder then lists every track it plays, subfolders included, each with its subfolder under the title; a custom playlist only removes in Edit, since its own order isn't what's shown (reordering the cycle is Up Next's). Its 2×2 cover is the first four covers of its cycle, so it changes with each shuffle.
 
 ### D22. Least played first ✅ (Phase 10)
 
@@ -278,6 +278,14 @@ Rules are edited in a per-playlist settings screen (Phase 3). New playlists star
 - Plays are the app-wide counts of D17, not per playlist: they already hold the listening history, a song heard often was heard wherever it played, and playlists overlap (an artist folder, its albums as folders, the album, a custom playlist), so per-playlist counts would split the same listening thin.
 - Only one direction: "most played first" feeds itself (what comes first is played more, so it comes first even more). A Most Played playlist covers favorites instead.
 - Pure and testable: `QueueState` takes the counts; the controller reads them only when a new order is drawn. Tests check full permutations with the counts, and the effect over 2,000 seeded orders.
+
+### D23. Most Played ✅ (Phase 10)
+
+- An automatic playlist, first on the Playlists shelf as soon as anything was played; the one exception to D20, since it can't be added by hand. Its screen picks the period: Last 7 Days, Last 30 Days or All Time, remembered (D15). The shelf and CarPlay show the period picked last.
+- Rolling windows, so a week doesn't start empty each Monday. The periods count the dated plays (`play`, migration v6); All Time counts every play (`trackPlay`), those from before dates were kept included.
+- The 100 tracks played most, then the latest played on a tie: that ranking is its natural order. Each row shows its rank and its plays. A fixed number, no setting.
+- One playlist per period (`PlaylistSource.mostPlayed(period:)`), each with its own rules and queue, so switching periods doesn't touch what plays. The ranking is read when the screen opens and when the playlist is played again; its queue follows it as a folder's follows a sync (D10 reconcile), not on every play, which would move it all the time.
+- It feeds itself: listening to it adds plays to its tracks. They're real listens, so that's expected.
 
 ## 3. Phases
 
@@ -378,7 +386,8 @@ Ordered by dependency. Every step ends with something verifiable and a proposed 
 - [x] History in Up Next, and a shuffled playlist's screen in the order it plays (D21).
 - [x] Each play kept with its date (migration v6).
 - [x] Least Played First (D22): a rule under Shuffle and its default in Settings.
-- [ ] A Most Played playlist, with This Week, This Month and Ever. Proposal first: where it lives, how many tracks, and how its queue follows the ranking.
+- [x] Most Played (D23): the top 100 of the last 7 days, 30 days or all time, first on the Playlists shelf.
+- [x] A shuffled playlist's 2×2 cover follows its cycle.
 
 ### Phase 11: A queue from anywhere
 - Up Next beyond the playing playlist (D21 keeps it to one cycle): Play Next and Play Later for tracks, albums and playlists from anywhere, as a second queue played before the playlist goes on. Proposal first: how it's saved and restored, how it shows in Up Next and CarPlay, and what happens when it runs out.

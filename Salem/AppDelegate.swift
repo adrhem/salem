@@ -335,6 +335,12 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         }
     }
 
+    /// The period Most Played shows, as last picked (plan D23, D15); the shelf and CarPlay show it too.
+    static let mostPlayedPeriodKey = "mostPlayed.period"
+    static var mostPlayedPeriod: PlayPeriod {
+        UserDefaults.standard.string(forKey: mostPlayedPeriodKey).flatMap(PlayPeriod.init) ?? .month
+    }
+
     /// The servers paused in Sources, kept between launches (plan D15).
     private static let pausedKey = "sync.paused"
 

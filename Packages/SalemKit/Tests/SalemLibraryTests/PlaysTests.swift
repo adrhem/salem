@@ -1,5 +1,6 @@
 import Foundation
 import GRDB
+import SalemCore
 import Testing
 
 @testable import SalemLibrary
@@ -32,6 +33,21 @@ struct PlaysTests {
         #expect(try database.plays(of: "a1") == 2)
         let dates = try database.writer.read { try Double.fetchAll($0, sql: "SELECT playedAt FROM play") }
         #expect(dates.count == 2)  // each with its date
+    }
+
+    /// Most Played (plan D23): a period counts the plays inside it, most first, a tie the latest played first; all
+    /// time counts every play.
+    @Test func mostPlayedRanksThePlaysOfEachPeriod() async throws {
+        let now = Date(timeIntervalSince1970: 100 * 86_400)
+        let daysAgo = { (days: Double) in now.addingTimeInterval(-days * 86_400) }
+        for (track, days) in [("a1", 40.0), ("a1", 40), ("a1", 40), ("a2", 20), ("a2", 2), ("b1", 1), ("l", 3)] {
+            try database.recordPlay(of: track, at: daysAgo(days))
+        }
+        let ranking = { (period: PlayPeriod) in try await self.database.mostPlayed(period, now: now).map(\.track) }
+        #expect(try await ranking(.week) == ["b1", "a2", "l"])  // one each in 7 days: the latest first
+        #expect(try await ranking(.month) == ["a2", "b1", "l"])
+        #expect(try await ranking(.allTime) == ["a1", "a2", "b1", "l"])
+        #expect(try await database.mostPlayed(.allTime, now: now, limit: 2).map(\.plays) == [3, 2])
     }
 
     /// v6 keeps each track's last play from before it, with its date.

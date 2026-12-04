@@ -28,6 +28,33 @@ extension LibraryDatabase {
         }
     }
 
+    /// The `limit` tracks played most over `period` up to `now`, with their plays: most played first, then the latest
+    /// played (plan D23). All time counts every play, those from before dates were kept (`trackPlay`); a period counts
+    /// the dated ones (`play`). Only tracks in the library: a file gone takes its plays with it.
+    public func mostPlayed(_ period: PlayPeriod, now: Date, limit: Int = 100) async throws -> [(
+        track: TrackID, plays: Int
+    )] {
+        try await writer.read { try Self.mostPlayed(period, now: now, limit: limit, $0) }
+    }
+
+    static func mostPlayed(_ period: PlayPeriod, now: Date, limit: Int, _ db: Database) throws -> [(
+        track: TrackID, plays: Int
+    )] {
+        let start = period.start(now: now)?.timeIntervalSince1970
+        let sql =
+            start == nil
+            ? """
+            SELECT trackPlay.blobID, count FROM trackPlay JOIN track ON track.blobID = trackPlay.blobID
+            ORDER BY count DESC, lastPlayedAt DESC LIMIT ?
+            """
+            : """
+            SELECT play.blobID, COUNT(*) FROM play JOIN track ON track.blobID = play.blobID WHERE playedAt >= ?
+            GROUP BY play.blobID ORDER BY COUNT(*) DESC, MAX(playedAt) DESC LIMIT ?
+            """
+        let arguments: StatementArguments = start.map { [$0, limit] } ?? [limit]
+        return try Row.fetchAll(db, sql: sql, arguments: arguments).map { (track: $0[0], plays: $0[1]) }
+    }
+
     /// How many times `track` was played.
     public func plays(of track: TrackID) throws -> Int {
         try writer.read {
