@@ -388,6 +388,7 @@ Ordered by dependency. Every step ends with something verifiable and a proposed 
 - [x] Least Played First (D22): a rule under Shuffle and its default in Settings.
 - [x] Most Played (D23): the top 100 of the last 7 days, 30 days or all time, first on the Playlists shelf.
 - [x] A shuffled playlist's 2×2 cover follows its cycle.
+- [x] Find in a playlist: a search button in the bottom toolbar of a folder, album, custom playlist or Most Played. It matches title, artist, album and, in a folder, the subfolder, across every track the folder plays; the list keeps its order, and a custom playlist doesn't reorder while searched.
 
 ### Phase 11: A queue from anywhere
 - Up Next beyond the playing playlist (D21 keeps it to one cycle): Play Next and Play Later for tracks, albums and playlists from anywhere, as a second queue played before the playlist goes on. Proposal first: how it's saved and restored, how it shows in Up Next and CarPlay, and what happens when it runs out.

@@ -112,6 +112,15 @@ extension LibraryDatabase {
     }
 }
 
+extension Track {
+    /// Whether `query` finds this track on a playlist's screen: every word starts a word of its title (`title`, the
+    /// one shown, when given), artist, album or `extra` (a folder's subfolder). A blank query finds every track.
+    public func isFound(by query: String, title shown: String? = nil, extra: String? = nil) -> Bool {
+        query.allSatisfy(\.isWhitespace)
+            || [shown ?? title, artist, album, extra].compactMap(\.self).joined(separator: " ").matchesSearch(query)
+    }
+}
+
 extension String {
     /// Whether every word of `query` starts a word of this string, ignoring case and accents: what `search` does
     /// with FTS5, for names outside its index (folders, playlists).

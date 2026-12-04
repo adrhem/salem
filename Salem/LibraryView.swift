@@ -815,13 +815,19 @@ struct TrackList: View {
         }
     }
 
-    /// The artist, then the subfolder of a track that's in one (a shuffled list mixes them): "Miles Davis · Kind of
-    /// Blue".
+    /// The artist, then the subfolder of a track that's in one (a shuffled or searched list mixes them): "Miles
+    /// Davis · Kind of Blue".
     private func subtitle(_ entry: FolderContents.Entry) -> String? {
-        let rest = entry.path.dropFirst(folder.path.isEmpty ? 0 : folder.path.count + 1)
-        guard let slash = rest.lastIndex(of: "/") else { return entry.track.artist }
-        return [entry.track.artist, String(rest[..<slash])].compactMap(\.self).filter { !$0.isEmpty }
+        [entry.track.artist, entry.subfolder(under: folder)].compactMap(\.self).filter { !$0.isEmpty }
             .joined(separator: " · ")
+    }
+}
+
+extension FolderContents.Entry {
+    /// The subfolder of `folder` it's in, as a relative path ("Kind of Blue"); nil when it's directly in `folder`.
+    func subfolder(under folder: Folder) -> String? {
+        let rest = path.dropFirst(folder.path.isEmpty ? 0 : folder.path.count + 1)
+        return rest.lastIndex(of: "/").map { String(rest[..<$0]) }
     }
 }
 
