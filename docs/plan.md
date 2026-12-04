@@ -1,6 +1,6 @@
 # Salem: plan and decisions
 
-Status: **Phases 0 (scaffolding), 1 (engine spike + queue logic), 2 (local playback), 3 (library and playlists) and 4 (WebDAV sync) done: the MVP is complete. Phase 5 (custom playlists) done. Phase 6 (CarPlay) built: the system's Now Playing is verified, and Salem's CarPlay screens wait for Apple's entitlement (D11). Phase 7 (ReplayGain) done.** The short version of each decision lives in the Decision log in [AGENTS.md](../AGENTS.md); this file keeps the reasoning.
+Status: **Phases 0 (scaffolding), 1 (engine spike + queue logic), 2 (local playback), 3 (library and playlists) and 4 (WebDAV sync) done: the MVP is complete. Phase 5 (custom playlists) done. Phase 6 (CarPlay) built: the system's Now Playing is verified, and Salem's CarPlay screens wait for Apple's entitlement (D11). Phase 7 (ReplayGain) done. Phase 10 (shuffle by plays) built; its Most Played view is next.** The short version of each decision lives in the Decision log in [AGENTS.md](../AGENTS.md); this file keeps the reasoning.
 
 Reference toolchain: Xcode 27.2, Swift 6.4, iOS 27.2.
 
@@ -80,6 +80,7 @@ Draft schema:
 - `playlist`: one per source (folder or album), created the first time it's played or its rules are edited, with its rules as JSON (D10).
 - `playlist_state`: one per playlist, its queue as JSON (order, position, second) and when it was last played; the latest is what launch restores.
 - `track_play`: plays per track (a blob): a count and when it was last played (D17).
+- `play`: each play with its date (migration v6), to count plays over a period; plays from before it are known only by each track's last one.
 - `track_fts` (FTS5).
 
 Albums are derived with `GROUP BY` or a view. Because tracks are per blob, a song present in several synced folders shows up once in albums and search.
@@ -267,6 +268,16 @@ Rules are edited in a per-playlist settings screen (Phase 3). New playlists star
 - Up Next (from Now Playing) lists what plays after the current track in this cycle, in order, with the playlist's shuffle and repeat. A tap plays a track now (D10 jump). Tracks can be reordered and removed there, and "Play Next" on a track of the playing playlist moves it to right after the current one.
 - Edits stay inside the playlist's own queue and keep each cycle a full permutation (D10): a removed track counts as played this cycle, and a track played already that is played next leaves its earlier slot. They're saved with the queue and last until the cycle ends: the next cycle is the natural order again, or a new shuffle. A change to the playlist's tracks (a sync, a reorder) reconciles the queue and, without shuffle, drops them too.
 - Not a separate queue: playing tracks from outside the playlist next, as Apple Music's queue does, would need state of its own across the engine, "previous", play counts and restoring at launch. That's Phase 11.
+- Up Next also lists the History: what played earlier in this cycle, above the current track, where the sheet opens. A tap plays one again; Play Next brings it back after the current one, leaving its earlier slot. Tracks removed from Up Next show there first, so Play Next undoes a removal.
+- A shuffled playlist's screen lists its tracks in the order they play, when that order is known: the playlist is playing, or it resumes its saved queue (a new cycle on return would draw another). Played tracks are dimmed. A folder then lists every track it plays, subfolders included, each with its subfolder under the title; a custom playlist only removes in Edit, since its own order isn't what's shown (reordering the cycle is Up Next's).
+
+### D22. Least played first ✅ (Phase 10)
+
+- A per-playlist rule under Shuffle (and its default in Settings), off unless turned on: each new random order favors the tracks played least. Every cycle is still a full permutation (D10), so over time every track plays as often; the rule only decides what comes first, which matters in a long playlist that's rarely finished and with a new cycle on return.
+- The weighting is Efraimidis–Spirakis: each track draws `u^(1/w)` and the order goes by it, highest first, with `w = 1 / (1 + its plays above the least played's)`. A track never played comes before one played 9 more times in ~91% of orders. Counted relative to the least played, a playlist played evenly shuffles evenly. Without the rule, Fisher–Yates as before.
+- Plays are the app-wide counts of D17, not per playlist: they already hold the listening history, a song heard often was heard wherever it played, and playlists overlap (an artist folder, its albums as folders, the album, a custom playlist), so per-playlist counts would split the same listening thin.
+- Only one direction: "most played first" feeds itself (what comes first is played more, so it comes first even more). A Most Played playlist covers favorites instead.
+- Pure and testable: `QueueState` takes the counts; the controller reads them only when a new order is drawn. Tests check full permutations with the counts, and the effect over 2,000 seeded orders.
 
 ## 3. Phases
 
@@ -364,7 +375,10 @@ Ordered by dependency. Every step ends with something verifiable and a proposed 
 - SMB first (AMSMB2, D7 LGPL plan).
 
 ### Phase 10: Shuffle by plays
-- Weight the shuffle by how often each track was played in that playlist (D17 counts plays per track, not per playlist yet), keeping every cycle a full permutation (D10) and the order visible in Up Next. Proposal first: the weighting, and how it stays testable with an injected generator.
+- [x] History in Up Next, and a shuffled playlist's screen in the order it plays (D21).
+- [x] Each play kept with its date (migration v6).
+- [x] Least Played First (D22): a rule under Shuffle and its default in Settings.
+- [ ] A Most Played playlist, with This Week, This Month and Ever. Proposal first: where it lives, how many tracks, and how its queue follows the ranking.
 
 ### Phase 11: A queue from anywhere
 - Up Next beyond the playing playlist (D21 keeps it to one cycle): Play Next and Play Later for tracks, albums and playlists from anywhere, as a second queue played before the playlist goes on. Proposal first: how it's saved and restored, how it shows in Up Next and CarPlay, and what happens when it runs out.
