@@ -301,6 +301,7 @@ struct UpNextTests {
         var rng = SplitMix64(seed: 1)
         var state = try playingT1().removingUpNext([1])  // t3
         #expect(state.upNext == ["t2", "t4", "t5"] && state.current == "t1" && isPermutation(state))
+        #expect(state.played == ["t3", "t0"])  // removed counts as played, before what was played
         var played: [TrackID] = []
         while let next = state.next(rules: natural, using: &rng) {
             state = next

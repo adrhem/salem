@@ -137,6 +137,12 @@ public struct QueueState: Codable, Equatable, Sendable {
         return order[(position + 1)...].map { trackIDs[$0] }
     }
 
+    /// The tracks before the current one in this cycle, oldest first: played, or removed from Up Next (which counts as
+    /// played, first of all).
+    public var played: [TrackID] {
+        order.prefix(position).map { trackIDs[$0] }
+    }
+
     /// Moves the tracks at `offsets` of `upNext` to `destination`, as a `List` reorder gives them (`destination` counts
     /// the moved tracks still in place).
     public func movingUpNext(_ offsets: IndexSet, to destination: Int) -> QueueState {
