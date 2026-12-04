@@ -523,11 +523,42 @@ struct MostPlayedView: View {
 }
 
 extension View {
-    /// Find in a playlist's screen: a search button in the bottom toolbar that opens its field there, and the system's
-    /// "No Results" over the list when nothing matches.
+    /// Find in a playlist's screen: a search button in the top bar (with Rules and ···) that opens its field there,
+    /// and the system's "No Results" over the list when nothing matches.
     func findInPlaylist(_ query: Binding<String>, noResults: Bool) -> some View {
-        searchable(text: query, placement: .toolbar, prompt: "Find in Playlist")
+        modifier(FindInPlaylist(query: query, noResults: noResults))
+    }
+}
+
+/// `.searchable` minimized to a button, closed by hand. On a screen without a bottom bar (the tab bar is hidden),
+/// iOS 27's close button only takes the focus away: the search stays presented and iOS focuses it again a second
+/// later, so it can't be closed. Losing the focus without the keyboard's Search key is taken as Close: the text is
+/// cleared and the search ends. Checked after a moment, as the Search key's submit and the focus change may come in
+/// either order; scrolling keeps the keyboard, so it doesn't close a search either.
+private struct FindInPlaylist: ViewModifier {
+    @Binding var query: String
+    let noResults: Bool
+    @State private var isPresented = false
+    @FocusState private var focused: Bool
+    @State private var submitted = false
+
+    func body(content: Content) -> some View {
+        content
+            .scrollDismissesKeyboard(.never)
+            .searchable(text: $query, isPresented: $isPresented, placement: .toolbar, prompt: "Find in Playlist")
+            .searchFocused($focused)
             .searchToolbarBehavior(.minimize)
-            .overlay { if noResults { ContentUnavailableView.search(text: query.wrappedValue) } }
+            .onSubmit(of: .search) { submitted = true }
+            .onChange(of: focused) {
+                if focused {
+                    submitted = false
+                    return
+                }
+                Task {
+                    try? await Task.sleep(for: .milliseconds(300))
+                    if !focused, !submitted { (query, isPresented) = ("", false) }
+                }
+            }
+            .overlay { if noResults { ContentUnavailableView.search(text: query) } }
     }
 }
