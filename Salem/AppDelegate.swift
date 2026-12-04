@@ -341,6 +341,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         UserDefaults.standard.string(forKey: mostPlayedPeriodKey).flatMap(PlayPeriod.init) ?? .month
     }
 
+    /// The Most Played the shelf and CarPlay show: the period playing, so its tile shows it playing, else `picked`.
+    func shelfPeriod(picked: PlayPeriod = AppDelegate.mostPlayedPeriod) -> PlayPeriod {
+        if case .mostPlayed(let period) = player?.playlist?.source { period } else { picked }
+    }
+
     /// The servers paused in Sources, kept between launches (plan D15).
     private static let pausedKey = "sync.paused"
 
@@ -414,13 +419,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         return player.rules.shuffle ? player.queue : nil
     }
 
-    /// The saved queue of `source` if it's shuffled and comes back as it was (`onReturn` resume); with a new cycle on
-    /// return, the order shown wouldn't be the one played. Read off the main path: a screen keeps it.
-    func savedShuffledQueue(of source: PlaylistSource) -> QueueState? {
-        guard let database = scanner?.database, let playlist = try? database.savedPlaylist(for: source),
-            playlist.rules.shuffle, playlist.rules.onReturn == .resume, let id = playlist.id
-        else { return nil }
-        return try? database.savedQueue(of: id)
+    /// The saved queue of `source` if it's shuffled and comes back as it was: `LibraryDatabase.savedShuffledQueue`.
+    func savedShuffledQueue(of source: PlaylistSource) async -> QueueState? {
+        try? await scanner?.database.savedShuffledQueue(of: source)
     }
 
     /// Opens an album or folder (a `PlaylistSource`) or an `Artist` in the Library tab, over what's open there.

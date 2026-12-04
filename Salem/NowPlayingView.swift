@@ -177,7 +177,10 @@ struct UpNextView: View {
     var body: some View {
         let upNext = player.queue?.upNext ?? []
         let rows = Array(upNext.prefix(Self.shown))
-        let history = Array((player.queue?.played ?? []).suffix(Self.shown))
+        // The last ones only, not `played` whole: late in a 20,000-track cycle that's thousands of IDs per update.
+        let history =
+            player.queue.map { queue in queue.order[..<queue.position].suffix(Self.shown).map { queue.trackIDs[$0] } }
+            ?? []
         NavigationStack {
             ScrollViewReader { proxy in
                 List {

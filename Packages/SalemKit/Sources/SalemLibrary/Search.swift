@@ -124,13 +124,17 @@ extension Track {
 extension String {
     /// Whether every word of `query` starts a word of this string, ignoring case and accents: what `search` does
     /// with FTS5, for names outside its index (folders, playlists).
+    ///
+    /// ponytail: folds and splits this string on every call, ~60 ms over a 20,000-track folder per keystroke (split by
+    /// `Character`, it was 100). Next step: fold each track's words once, when its screen loads.
     public func matchesSearch(_ query: String) -> Bool {
-        func words(_ text: String) -> [Substring] {
-            text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
-                .split { !$0.isLetter && !$0.isNumber }
+        let separators = CharacterSet.alphanumerics.inverted
+        func words(_ text: String) -> [Substring.UnicodeScalarView] {
+            text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).unicodeScalars
+                .split(whereSeparator: separators.contains)
         }
         let own = words(self)
         let wanted = words(query)
-        return !wanted.isEmpty && wanted.allSatisfy { word in own.contains { $0.hasPrefix(word) } }
+        return !wanted.isEmpty && wanted.allSatisfy { word in own.contains { $0.starts(with: word) } }
     }
 }

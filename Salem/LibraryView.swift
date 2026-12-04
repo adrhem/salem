@@ -618,7 +618,8 @@ struct PlaylistShelf<Header: View>: View {
         .refreshable { await app.refresh() }
         // Again when a scan changed the library, the shelf changed or another playlist starts playing.
         .task(id: [AnyHashable(app.libraryRevision), app.listed, app.player?.playlist?.id, period]) {
-            let mostPlayed = try? await app.scanner?.database.summary(of: .mostPlayed(period: period))
+            let mostPlayed = try? await app.scanner?.database.summary(
+                of: .mostPlayed(period: app.shelfPeriod(picked: period)))
             let loaded = (try? await app.scanner?.database.listedPlaylists()) ?? []
             guard !Task.isCancelled else { return }  // a newer load replaces this one: keep what's shown
             playlists = (mostPlayed.map { [$0] } ?? []) + loaded

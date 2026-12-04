@@ -133,7 +133,7 @@ struct SettingsView: View {
             } header: {
                 Text("Playback")
             } footer: {
-                Text("Default for every folder and album. Playlists can override this in Rules.")
+                Text("Default for every playlist. Each can change it in Rules.")
             }
             // Its own section: the footer above is about the rules, which playlists override; this one they don't.
             Section {

@@ -308,6 +308,19 @@ extension LibraryDatabase {
         try writer.read { try PlaylistState.fetchOne($0, key: playlistID)?.queue }
     }
 
+    /// The saved queue of `source` if it's shuffled and comes back as it was (`onReturn` resume): the order its screen
+    /// lists. With a new cycle on return, the order shown wouldn't be the one played. Read off the main thread: a
+    /// 20,000-track queue is ~1.4 MB of JSON.
+    public func savedShuffledQueue(of source: PlaylistSource) async throws -> QueueState? {
+        let key = try Self.key(of: source)
+        return try await writer.read { db in
+            guard let playlist = try Playlist.filter(Column("source") == key).fetchOne(db), playlist.rules.shuffle,
+                playlist.rules.onReturn == .resume, let id = playlist.id
+            else { return nil }
+            return try PlaylistState.fetchOne(db, key: id)?.queue
+        }
+    }
+
     /// Whether the playlist has a saved queue, without decoding it (a 20,000-track queue is ~1.4 MB of JSON).
     public func hasSavedQueue(_ playlistID: Int64) throws -> Bool {
         try writer.read { try PlaylistState.exists($0, key: playlistID) }

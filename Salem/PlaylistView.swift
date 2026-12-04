@@ -57,21 +57,24 @@ struct FolderView: View {
             }
         }
         .refreshable { await app.refresh() }
-        // Again when it starts or stops playing, shuffle is turned on or off (also from Now Playing), or a search
-        // starts: both list every track it plays.
-        .task(id: [
-            app.libraryRevision, app.rulesRevision, playingHere ? 1 : 0, queue == nil ? 0 : 1, searching ? 1 : 0,
-        ]) {
+        // Again when it starts or stops playing: its saved queue is what's shown then.
+        .task(id: [app.libraryRevision, app.rulesRevision, playingHere ? 1 : 0]) {
             guard let database = app.scanner?.database else { return }
             let loaded = (try? await database.contents(of: folder)) ?? FolderContents()
             let found = try? await database.summary(of: .folder(folder))
             let rules = (try? database.savedPlaylist(for: .folder(folder)))?.rules ?? .appDefaults
-            let saved = app.savedShuffledQueue(of: .folder(folder))
-            let shuffled = app.shownQueue(of: .folder(folder), saved: saved) != nil
-            let all =
-                (shuffled || searching) && rules.includeSubfolders ? try? await database.entries(under: folder) : nil
+            let saved = await app.savedShuffledQueue(of: .folder(folder))
             guard !Task.isCancelled else { return }  // a newer load replaces this one: keep what's shown
-            (contents, summary, self.rules, allEntries, savedQueue) = (loaded, found, rules, all, saved)
+            (contents, summary, self.rules, savedQueue) = (loaded, found, rules, saved)
+        }
+        // Shuffled (also from Now Playing) or searched, with subfolders: every track it plays. Kept once loaded, so
+        // ending a search or shuffle doesn't load them again; a library change while unused reloads them when needed.
+        .task(id: [app.libraryRevision, (queue != nil || searching) && rules.includeSubfolders ? 1 : 0]) {
+            guard (queue != nil || searching) && rules.includeSubfolders, let database = app.scanner?.database
+            else { return }
+            let all = try? await database.entries(under: folder)
+            guard !Task.isCancelled else { return }
+            allEntries = all
         }
     }
 }
@@ -139,7 +142,7 @@ struct AlbumView: View {
             let loaded = (try? await app.scanner?.database.tracks(of: id)) ?? []
             guard !Task.isCancelled else { return }
             (album, artist, tracks) = (found, foundArtist, loaded)
-            savedQueue = app.savedShuffledQueue(of: .album(id: id))
+            savedQueue = await app.savedShuffledQueue(of: .album(id: id))
         }
     }
 
@@ -231,7 +234,7 @@ struct CustomPlaylistView: View {
         .toolbarVisibility(.hidden, for: .tabBar)  // a playlist gets the whole screen; the mini player stays
         .toolbar {
             if entries?.isEmpty == false { ToolbarItem(placement: .topBarTrailing) { EditButton() } }
-            DefaultToolbarItem(kind: .search, placement: .topBarTrailing)  // Find first, then Rules, then ···
+            DefaultToolbarItem(kind: .search, placement: .topBarTrailing)  // after Edit: Find, Rules, ···
             ToolbarItemGroup(placement: .topBarTrailing) {
                 RulesButton(source: source, title: title)
                 Menu("More", systemImage: "ellipsis") {
@@ -243,7 +246,7 @@ struct CustomPlaylistView: View {
         .customPlaylistActions(source, name: title, renaming: $renaming, deleting: $deleting) { dismiss() }
         // Again when it starts or stops playing: its saved queue is what's shown then.
         .task(id: [app.libraryRevision, app.rulesRevision, app.player?.playlist?.source == source ? 1 : 0]) {
-            savedQueue = app.savedShuffledQueue(of: source)
+            savedQueue = await app.savedShuffledQueue(of: source)
             guard let database = app.scanner?.database else { return }
             let ids = (try? await database.customTrackIDs(of: source)) ?? []
             let tracks = (try? await database.tracks(ids)) ?? [:]
@@ -382,8 +385,9 @@ struct PlaylistHeader: View {
         .frame(maxWidth: .infinity)
         .listRowBackground(Color.clear)
         .listRowInsets(.init(top: 8, leading: 0, bottom: 8, trailing: 0))
-        // Again after the rules change (onReturn) and when another playlist starts playing.
-        .task(id: [app.rulesRevision, app.player?.playlist?.source == source ? 1 : 0]) {
+        // Again for another source (Most Played's periods), after the rules change (onReturn) and when another
+        // playlist starts playing.
+        .task(id: [AnyHashable(source), app.rulesRevision, app.player?.playlist?.source == source]) {
             resumes = app.resumes(source)
         }
     }
@@ -434,6 +438,7 @@ struct TrackRow: View {
                 .foregroundStyle(.secondary)
         }
         .lineLimit(1)
+        .accessibilityValue(isCurrent ? "Playing" : played ? "Played" : "")
     }
 }
 
@@ -512,6 +517,7 @@ struct MostPlayedView: View {
                 Menu("More", systemImage: "ellipsis") { AddToPlaylistMenu(addition: .playlist(source)) }
             }
         }
+        .onChange(of: period) { savedQueue = nil }  // not the last period's order over this one's tracks
         // Again for another period, and when it starts or stops playing: its saved queue is what's shown then.
         .task(id: [AnyHashable(app.libraryRevision), app.rulesRevision, period, app.player?.playlist?.source == source])
         {
@@ -524,7 +530,7 @@ struct MostPlayedView: View {
                 tracks[entry.track].map { Ranked(rank: index + 1, track: $0, plays: entry.plays) }
             }
             summary = found
-            savedQueue = app.savedShuffledQueue(of: source)
+            savedQueue = await app.savedShuffledQueue(of: source)
         }
     }
 }

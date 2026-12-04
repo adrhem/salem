@@ -57,8 +57,9 @@ final class CarPlayScene: UIResponder, CPTemplateApplicationSceneDelegate,
         ])
         // Each list reloads only on what it shows: Albums reads the whole library, so not on every play.
         observers = [
+            // The playlist playing: Most Played shows up after the first play, and shows the period playing.
             follow(
-                { (app.libraryRevision, app.listed, app.customPlaylists.map(\.source)) },
+                { (app.libraryRevision, app.listed, app.customPlaylists.map(\.source), app.player?.playlist?.source) },
                 then: { await $0.showPlaylists() }),
             follow({ (app.libraryRevision, app.player?.playlist?.source) }, then: { await $0.showRecent() }),
             follow({ (app.libraryRevision, app.hiddenFromAlbums) }, then: { await $0.showAlbums() }),
@@ -123,7 +124,8 @@ final class CarPlayScene: UIResponder, CPTemplateApplicationSceneDelegate,
 
     /// The Playlists shelf (plan D20), as the iPhone shows it.
     private func showPlaylists() async {
-        let mostPlayed = try? await database?.summary(of: .mostPlayed(period: AppDelegate.mostPlayedPeriod))
+        let period = AppDelegate.shared?.shelfPeriod() ?? AppDelegate.mostPlayedPeriod
+        let mostPlayed = try? await database?.summary(of: .mostPlayed(period: period))
         let listed = (try? await database?.listedPlaylists()) ?? []
         fill(playlists, [((mostPlayed.map { [$0] } ?? []) + listed, nil, nil)])
     }

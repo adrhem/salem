@@ -39,6 +39,20 @@ struct PlaylistsTests {
         #expect(try database.savedQueue(of: second) == queue)
     }
 
+    /// What a playlist's screen lists before it plays: its saved order, only when shuffled and resumed as it was.
+    @Test func aSavedShuffledQueueIsListedOnlyWhenItResumes() async throws {
+        var rng = SplitMix64(seed: 1)
+        let source = PlaylistSource.folder(sourceID: 1, path: "A")
+        var playlist = try database.playlist(for: source, rules: PlaybackRules(shuffle: true))
+        let queue = QueueState(trackIDs: ["x", "y"], rules: playlist.rules, using: &rng)
+        try database.save(queue, of: try #require(playlist.id), at: .now)
+        #expect(try await database.savedShuffledQueue(of: source) == queue)
+        playlist.rules.onReturn = .newCycle
+        try database.update(playlist)
+        #expect(try await database.savedShuffledQueue(of: source) == nil)
+        #expect(try await database.savedShuffledQueue(of: .folder(sourceID: 1, path: "B")) == nil)
+    }
+
     @Test func savingTheSecondLeavesTheRestOfTheQueue() throws {
         var rng = SplitMix64(seed: 1)
         let id = try #require(try database.playlist(for: .folder(sourceID: 1, path: "A")).id)

@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// A cover full screen at its stored size (at most 1,500 px, plan D16): pinch to zoom (up to 5×), drag to move it
 /// while zoomed, double tap to zoom in or out, swipe down (not zoomed) or Close to leave, long press to copy or share.
@@ -92,7 +93,10 @@ extension View {
         contextMenu {
             if let url {
                 Button("Copy", systemImage: "doc.on.doc") {
-                    if let image = UIImage(contentsOfFile: url.path) { UIPasteboard.general.image = image }
+                    // The stored JPEG as is (D16), not decoded and encoded again.
+                    if let data = try? Data(contentsOf: url) {
+                        UIPasteboard.general.setData(data, forPasteboardType: UTType.jpeg.identifier)
+                    }
                 }
                 ShareLink(item: url) { Label("Share…", systemImage: "square.and.arrow.up") }
             }
