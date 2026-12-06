@@ -31,6 +31,7 @@ struct NowPlayingView: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(track.artworkID == nil)
+                    .coverActions(app.coverURL(of: track))
                     .accessibilityLabel("Show Cover")
                     .coverViewer(app.coverURL(of: track), isPresented: $showsCover)
                     .frame(maxHeight: .infinity)  // what's left: smaller on an SE, never pushing the controls out

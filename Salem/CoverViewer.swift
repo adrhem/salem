@@ -88,7 +88,8 @@ struct CoverViewer: View {
 
 extension View {
     /// Copy and Share on a long press, in the system's context menu, as Photos offers them: the stored cover (at most
-    /// 1,500 px). The image is read only when copied; Share hands over the file.
+    /// 1,500 px). The image is read only when copied; Share hands over the file. The preview is the cover alone: in a
+    /// List row (a playlist's header) the menu would otherwise lift the whole row, title and buttons included.
     func coverActions(_ url: URL?) -> some View {
         contextMenu {
             if let url {
@@ -100,6 +101,8 @@ extension View {
                 }
                 ShareLink(item: url) { Label("Share…", systemImage: "square.and.arrow.up") }
             }
+        } preview: {
+            Cover(url: url).frame(width: 320, height: 320)
         }
     }
 

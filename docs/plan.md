@@ -1,6 +1,6 @@
 # Salem: plan and decisions
 
-Status: **Phases 0 (scaffolding), 1 (engine spike + queue logic), 2 (local playback), 3 (library and playlists) and 4 (WebDAV sync) done: the MVP is complete. Phase 5 (custom playlists) done. Phase 6 (CarPlay) built: the system's Now Playing is verified, and Salem's CarPlay screens wait for Apple's entitlement (D11). Phase 7 (ReplayGain) done. Phase 10 (shuffle by plays) built.** The short version of each decision lives in the Decision log in [AGENTS.md](../AGENTS.md); this file keeps the reasoning.
+Status: **Phases 0 (scaffolding), 1 (engine spike + queue logic), 2 (local playback), 3 (library and playlists) and 4 (WebDAV sync) done: the MVP is complete. Phase 5 (custom playlists) done. Phase 6 (CarPlay) built: the system's Now Playing is verified, and Salem's CarPlay screens wait for Apple's entitlement (D11). Phase 7 (ReplayGain) done. Phase 10 (shuffle by plays) done. Next: Phase 12 (release), then Phase 9 (SMB); Phases 8 and 11 were dropped.** The short version of each decision lives in the Decision log in [AGENTS.md](../AGENTS.md); this file keeps the reasoning.
 
 Reference toolchain: Xcode 27.2, Swift 6.4, iOS 27.2.
 
@@ -267,7 +267,7 @@ Rules are edited in a per-playlist settings screen (Phase 3). New playlists star
 
 - Up Next (from Now Playing) lists what plays after the current track in this cycle, in order, with the playlist's shuffle and repeat. A tap plays a track now (D10 jump). Tracks can be reordered and removed there, and "Play Next" on a track of the playing playlist moves it to right after the current one.
 - Edits stay inside the playlist's own queue and keep each cycle a full permutation (D10): a removed track counts as played this cycle, and a track played already that is played next leaves its earlier slot. They're saved with the queue and last until the cycle ends: the next cycle is the natural order again, or a new shuffle. A change to the playlist's tracks (a sync, a reorder) reconciles the queue and, without shuffle, drops them too.
-- Not a separate queue: playing tracks from outside the playlist next, as Apple Music's queue does, would need state of its own across the engine, "previous", play counts and restoring at launch. That's Phase 11.
+- Not a separate queue: playing tracks from outside the playlist next, as Apple Music's queue does, would need state of its own across the engine, "previous", play counts and restoring at launch. Phase 11 planned it and was dropped: Up Next within the cycle is enough.
 - Up Next also lists the History: what played earlier in this cycle, above the current track, where the sheet opens. A tap plays one again; Play Next brings it back after the current one, leaving its earlier slot. Tracks removed from Up Next show there first, so Play Next undoes a removal.
 - A shuffled playlist's screen lists its tracks in the order they play, when that order is known: the playlist is playing, or it resumes its saved queue (a new cycle on return would draw another). Played tracks are dimmed. A folder then lists every track it plays, subfolders included, each with its subfolder under the title; a custom playlist only removes in Edit, since its own order isn't what's shown (reordering the cycle is Up Next's). Its 2×2 cover is the first four covers of its cycle, so it changes with each shuffle.
 
@@ -378,10 +378,10 @@ Ordered by dependency. Every step ends with something verifiable and a proposed 
 - **Verify:** on an iPhone, albums tagged by rsgain: the format details show the album's gain (−10.06 dB on a modern master) and turning the setting off makes it louder at once. Done.
 
 
-### Phase 8: High-resolution covers
-- Cover Art Archive via the `MUSICBRAINZ_ALBUMID` tag when present, or a MusicBrainz search otherwise. 1 request/s limit and a descriptive `User-Agent` (app name + repo URL).
+### Phase 8: High-resolution covers (dropped)
+- Dropped before the release: the embedded covers (D16) are enough, and fetching them would add a server other than the user's to the privacy policy. The original idea: Cover Art Archive via the `MUSICBRAINZ_ALBUMID` tag when present, or a MusicBrainz search otherwise. 1 request/s limit and a descriptive `User-Agent` (app name + repo URL).
 
-### Phase 9: More sync backends
+### Phase 9: More sync backends (after the release)
 - SMB first (AMSMB2, D7 LGPL plan).
 
 ### Phase 10: Shuffle by plays
@@ -392,8 +392,8 @@ Ordered by dependency. Every step ends with something verifiable and a proposed 
 - [x] A shuffled playlist's 2×2 cover follows its cycle.
 - [x] Find in a playlist: a search button in the top bar (before Rules and ···) of a folder, album, custom playlist or Most Played. It matches title, artist, album and, in a folder, the subfolder, across every track the folder plays; the list keeps its order, and a custom playlist doesn't reorder while searched.
 
-### Phase 11: A queue from anywhere
-- Up Next beyond the playing playlist (D21 keeps it to one cycle): Play Next and Play Later for tracks, albums and playlists from anywhere, as a second queue played before the playlist goes on. Proposal first: how it's saved and restored, how it shows in Up Next and CarPlay, and what happens when it runs out.
+### Phase 11: A queue from anywhere (dropped)
+- Dropped before the release: Up Next within the playing cycle (D21) is enough. The original idea: Up Next beyond the playing playlist (D21 keeps it to one cycle): Play Next and Play Later for tracks, albums and playlists from anywhere, as a second queue played before the playlist goes on. Proposal first: how it's saved and restored, how it shows in Up Next and CarPlay, and what happens when it runs out.
 
 ### Phase 12: Release
 - Privacy manifest (`PrivacyInfo.xcprivacy`) listing the required-reason APIs in use when the phase starts (so far: `UserDefaults`, file dates in the scanner and the downloads, free disk space before a sync; GRDB ships its own), licenses screen, `THIRD_PARTY_NOTICES.md`, optional CI on GitHub Actions.
