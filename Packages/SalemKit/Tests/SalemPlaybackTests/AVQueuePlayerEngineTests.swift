@@ -65,9 +65,26 @@ struct AVQueuePlayerEngineTests {
     /// reader, which applies the mix as the player does, on a constant level that ALAC keeps exactly.
     @Test func attenuatesTheAudioTrack() async throws {
         let url = try silence(named: "level", level: 0.5)
-        #expect(AVQueuePlayerEngine.item(url, volume: 1).audioMix == nil)
-        let mix = try #require(AVQueuePlayerEngine.item(url, volume: 0.5).audioMix)
+        let samples = try await read(url, mix: try #require(AVQueuePlayerEngine.item(url, volume: 0.5).audioMix))
+        #expect(samples.count == 8_820)
+        #expect(samples.allSatisfy { abs($0 - 0.25) < 0.001 })
+    }
 
+    /// The tap keeps what was decoded, at its place in the track (D24): the samples ending at 0.1 s are there, those
+    /// past the end aren't.
+    @Test func tapKeepsTheSamplesByTime() async throws {
+        let url = try silence(named: "tap", level: 0.5)
+        let item = AVQueuePlayerEngine.item(url, volume: 1)
+        _ = try await read(url, mix: try #require(item.audioMix))
+        let tap = try #require(AudioTap.of(item))
+        let samples = try #require(tap.samples(endingAt: 0.1, count: 1_024))
+        #expect(samples.count == 1_024)
+        #expect(samples.allSatisfy { abs($0 - 0.5) < 0.001 })
+        #expect(tap.samples(endingAt: 0.3, count: 1_024) == nil)
+    }
+
+    /// Decodes `url` through an asset reader, which applies a mix (volume and tap) as the player does.
+    func read(_ url: URL, mix: AVAudioMix) async throws -> [Float] {
         let asset = AVURLAsset(url: url)
         let reader = try AVAssetReader(asset: asset)
         let output = AVAssetReaderAudioMixOutput(
@@ -85,8 +102,7 @@ struct AVQueuePlayerEngineTests {
             CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: chunk.count * 4, destination: &chunk)
             samples += chunk
         }
-        #expect(samples.count == 8_820)
-        #expect(samples.allSatisfy { abs($0 - 0.25) < 0.001 })
+        return samples
     }
 
     /// 0.2 s of ALAC at a constant `level` (silence by default) in a temporary .m4a.

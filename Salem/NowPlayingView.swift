@@ -35,6 +35,9 @@ struct NowPlayingView: View {
                     .accessibilityLabel("Show Cover")
                     .coverViewer(app.coverURL(of: track), isPresented: $showsCover)
                     .frame(maxHeight: .infinity)  // what's left: smaller on an SE, never pushing the controls out
+                    #if DEBUG
+                        if let engine = app.engine { TapReadout(engine: engine) }
+                    #endif
                     VStack(spacing: 2) {
                         Text(track.title ?? "Untitled").font(.title3.bold())
                         if let name = track.artist {
@@ -482,6 +485,41 @@ struct MiniPlayer: View {
 /// A cover from the artwork store, decoded off the main thread: downscaled to `thumbnail` points when given, else
 /// prepared for display at its stored size (at most 1,500 px, plan D16). Decoded when it appears and dropped when it
 /// disappears, so a long grid holds only the covers near the screen.
+#if DEBUG
+    /// Spike (Phase 9, D24): what the tap holds at the player's position. How far ahead it decodes shows each output's
+    /// latency; the meter, from the samples at the position, shows by eye whether drawing would match what's heard.
+    /// Thrown away once the results are in D24.
+    struct TapReadout: View {
+        let engine: AVQueuePlayerEngine
+
+        var body: some View {
+            TimelineView(.animation) { _ in
+                let time = engine.elapsed
+                let status = engine.tap?.status(at: time)
+                let level = engine.tap?.samples(endingAt: time, count: 2_048).map { samples in
+                    20 * log10(max(sqrt(samples.reduce(0) { $0 + $1 * $1 } / Float(samples.count)), 1e-6))
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(
+                        status.map {
+                            String(format: "ahead %.3f s · %d Hz · tap %.3f%%", $0.ahead, $0.sampleRate, $0.load * 100)
+                        } ?? "tap: no samples")
+                    Text(level.map { String(format: "level %.1f dB", $0) } ?? "level: nothing at this time")
+                    GeometryReader { geometry in
+                        Capsule().fill(.tint)
+                            .frame(width: geometry.size.width * CGFloat(min(max(((level ?? -60) + 60) / 60, 0), 1)))
+                    }
+                    .frame(height: 8)
+                }
+                .font(.caption.monospacedDigit())
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(8)
+                .background(.ultraThinMaterial, in: .rect(cornerRadius: 8))
+            }
+        }
+    }
+#endif
+
 struct Cover: View {
     let url: URL?
     var thumbnail: CGFloat?

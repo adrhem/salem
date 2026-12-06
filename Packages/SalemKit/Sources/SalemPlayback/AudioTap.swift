@@ -1,0 +1,133 @@
+import AVFoundation
+import MediaToolbox
+import Synchronization
+
+/// One item's decoded audio, kept for the visualizer (plan D24). A read-only `MTAudioProcessingTap` on the item's mix
+/// copies each block, mixed down to mono, into a ring buffer, and notes where in the track the block starts. A reader
+/// then asks for the samples at the player's own position, so what's drawn matches what's heard whatever the output's
+/// latency (Bluetooth, AirPlay): the tap decodes ahead of it.
+///
+/// The tap's callback runs on a real-time audio thread: it allocates nothing and takes no lock, only atomics. Only it
+/// writes; any thread may read.
+public final class AudioTap: Sendable {
+    /// Samples kept: 2^19 (2 MB), ~2.7 s at 192 kHz and ~11 s at 44.1 kHz, more than any output decodes ahead.
+    static let capacity = 1 << 19
+    private nonisolated(unsafe) let ring = UnsafeMutablePointer<Float>.allocate(capacity: capacity)
+    /// Samples written since the item started, never wrapped: sample `i` lives at `ring[i & (capacity - 1)]`.
+    private let written = Atomic<Int>(0)
+    /// Sample `anchorIndex` is at `anchorPosition` in the track (in samples). A seek moves the anchor.
+    /// ponytail: two atomics, not one pair, so a reader racing a seek may draw one frame from the wrong place.
+    private let anchorIndex = Atomic<Int>(0)
+    private let anchorPosition = Atomic<Int>(0)
+    /// Set by the tap's prepare callback; 0 until then, or when the format isn't 32-bit float.
+    private let sampleRate = Atomic<Int>(0)
+    /// Mach ticks spent in the callback, and the samples it handled: its cost against real time (spike readout).
+    private let busyTicks = Atomic<UInt64>(0)
+
+    init() {}
+
+    deinit { ring.deallocate() }
+
+    /// A new tap for an item's mix input parameters, or nil if Media Toolbox refuses one.
+    static func processor() -> MTAudioProcessingTap? {
+        let storage = Unmanaged.passRetained(AudioTap()).toOpaque()
+        var callbacks = MTAudioProcessingTapCallbacks(
+            version: kMTAudioProcessingTapCallbacksVersion_0,
+            clientInfo: storage,
+            init: { _, clientInfo, tapStorageOut in tapStorageOut.pointee = clientInfo },
+            finalize: { Unmanaged<AudioTap>.fromOpaque(MTAudioProcessingTapGetStorage($0)).release() },
+            prepare: { tap, _, format in AudioTap.of(tap).prepare(format.pointee) },
+            unprepare: nil,
+            process: { tap, frames, _, buffers, framesOut, flagsOut in
+                var range = CMTimeRange()
+                guard MTAudioProcessingTapGetSourceAudio(tap, frames, buffers, flagsOut, &range, framesOut) == noErr
+                else { return }
+                AudioTap.of(tap).write(
+                    UnsafeMutableAudioBufferListPointer(buffers), frames: framesOut.pointee, at: range.start)
+            })
+        var tap: MTAudioProcessingTap?
+        guard
+            MTAudioProcessingTapCreate(
+                kCFAllocatorDefault, &callbacks, kMTAudioProcessingTapCreationFlag_PostEffects, &tap) == noErr
+        else {
+            Unmanaged<AudioTap>.fromOpaque(storage).release()
+            return nil
+        }
+        return tap
+    }
+
+    private static func of(_ tap: MTAudioProcessingTap) -> AudioTap {
+        Unmanaged<AudioTap>.fromOpaque(MTAudioProcessingTapGetStorage(tap)).takeUnretainedValue()
+    }
+
+    /// The tap on `item`'s mix, if it has one.
+    @MainActor static func of(_ item: AVPlayerItem?) -> AudioTap? {
+        guard let tap = item?.audioMix?.inputParameters.first?.audioTapProcessor else { return nil }
+        return of(tap)
+    }
+
+    private func prepare(_ format: AudioStreamBasicDescription) {
+        let float = format.mFormatFlags & kAudioFormatFlagIsFloat != 0 && format.mBitsPerChannel == 32
+        sampleRate.store(float ? Int(format.mSampleRate) : 0, ordering: .releasing)
+    }
+
+    /// Real-time thread: copies `frames` frames starting at `start` in the track, averaged across channels.
+    private func write(_ buffers: UnsafeMutableAudioBufferListPointer, frames: Int, at start: CMTime) {
+        let began = mach_absolute_time()
+        let rate = sampleRate.load(ordering: .acquiring)
+        guard rate > 0, frames > 0, start.isNumeric else { return }
+        let index = written.load(ordering: .relaxed)  // this thread is the only writer
+        let position = Int((start.seconds * Double(rate)).rounded())
+        let expected = anchorPosition.load(ordering: .relaxed) + index - anchorIndex.load(ordering: .relaxed)
+        if abs(position - expected) > 1 {  // the first block, or a seek
+            anchorIndex.store(index, ordering: .relaxed)
+            anchorPosition.store(position, ordering: .relaxed)
+        }
+        // Interleaved or not: each buffer holds `mNumberChannels` channels, frame after frame.
+        var channels = 0
+        for buffer in buffers { channels += Int(buffer.mNumberChannels) }
+        guard channels > 0 else { return }
+        let scale = 1 / Float(channels)
+        let mask = Self.capacity - 1
+        for frame in 0..<frames { ring[(index + frame) & mask] = 0 }
+        for buffer in buffers {
+            guard let data = buffer.mData?.assumingMemoryBound(to: Float.self) else { continue }
+            let stride = Int(buffer.mNumberChannels)
+            for frame in 0..<frames {
+                var sum: Float = 0
+                for channel in 0..<stride { sum += data[frame * stride + channel] }
+                ring[(index + frame) & mask] += sum * scale
+            }
+        }
+        written.store(index + frames, ordering: .releasing)
+        busyTicks.add(mach_absolute_time() - began, ordering: .relaxed)
+    }
+
+    /// The `count` samples that end at `time` in the track, or nil when they aren't decoded yet (or no longer kept).
+    public func samples(endingAt time: TimeInterval, count: Int) -> [Float]? {
+        let end = written.load(ordering: .acquiring)
+        let rate = sampleRate.load(ordering: .relaxed)
+        guard rate > 0, count <= Self.capacity / 2 else { return nil }
+        let last =
+            anchorIndex.load(ordering: .relaxed) + Int(time * Double(rate))
+            - anchorPosition.load(ordering: .relaxed)
+        let first = last - count
+        // Half the ring is kept back, so the writer never reaches what's being copied.
+        guard first >= max(0, end - Self.capacity / 2), last <= end else { return nil }
+        let mask = Self.capacity - 1
+        return (first..<last).map { ring[$0 & mask] }
+    }
+
+    /// For the spike's readout: how far ahead of `time` the tap has decoded (seconds), the sample rate, and the
+    /// callback's share of real time.
+    public func status(at time: TimeInterval) -> (ahead: TimeInterval, sampleRate: Int, load: Double)? {
+        let end = written.load(ordering: .acquiring)
+        let rate = sampleRate.load(ordering: .relaxed)
+        guard rate > 0, end > 0 else { return nil }
+        let decoded = anchorPosition.load(ordering: .relaxed) + end - anchorIndex.load(ordering: .relaxed)
+        var timebase = mach_timebase_info()
+        mach_timebase_info(&timebase)
+        let busy = Double(busyTicks.load(ordering: .relaxed)) * Double(timebase.numer) / Double(timebase.denom) / 1e9
+        return (Double(decoded) / Double(rate) - time, rate, busy / (Double(end) / Double(rate)))
+    }
+}

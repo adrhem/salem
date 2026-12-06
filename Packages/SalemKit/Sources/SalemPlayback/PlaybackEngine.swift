@@ -1,4 +1,5 @@
 import AVFoundation
+import MediaToolbox
 
 /// What an engine reports to its owner.
 public enum PlaybackEvent: Equatable, Sendable {
@@ -109,7 +110,13 @@ public final class AVQueuePlayerEngine: PlaybackEngine {
 
     public func settle() { syncCurrentItem() }
 
-    public func setVolume(_ volume: Float) { current?.audioMix = Self.mix(volume) }
+    public func setVolume(_ volume: Float) {
+        // The same tap, so the visualizer keeps the samples it has.
+        current?.audioMix = Self.mix(volume, tap: current?.audioMix?.inputParameters.first?.audioTapProcessor)
+    }
+
+    /// The playing item's samples, for the visualizer (D24).
+    public var tap: AudioTap? { AudioTap.of(current) }
 
     public func play() { player.play() }
 
@@ -133,15 +140,16 @@ public final class AVQueuePlayerEngine: PlaybackEngine {
         return item
     }
 
-    /// An audio mix that plays at `volume`, nil for full volume. It only attenuates (AVFoundation clamps it to 0…1).
-    static func mix(_ volume: Float) -> AVAudioMix? {
-        guard volume < 1 else { return nil }
+    /// An audio mix that plays at `volume` and feeds `tap` (a new one by default) for the visualizer (D24). It only
+    /// attenuates (AVFoundation clamps the volume to 0…1).
+    static func mix(_ volume: Float, tap: MTAudioProcessingTap? = AudioTap.processor()) -> AVAudioMix {
         // ponytail: the audio is assumed to be track 1, as the track's ID isn't known without loading the asset. True
         // of Salem's FLAC-in-MP4 (one track) and of M4A files from iTunes and ffmpeg (a cover is an atom, not a
         // track); audio in another track plays at full volume. Upgrade: store the audio track's ID at import.
         let parameters = AVMutableAudioMixInputParameters()
         parameters.trackID = 1
-        parameters.setVolume(volume, at: .zero)
+        if volume < 1 { parameters.setVolume(volume, at: .zero) }
+        parameters.audioTapProcessor = tap
         let mix = AVMutableAudioMix()
         mix.inputParameters = [parameters]
         return mix

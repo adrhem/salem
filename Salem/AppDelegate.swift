@@ -38,6 +38,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     @ObservationIgnored private(set) var scanner: LibraryScanner?
     /// Nil like `scanner`. Restored at launch, paused where it was left (plan D10). Observable itself.
     @ObservationIgnored private(set) var player: PlaybackController?
+    /// The visualizer's spike (D24) reads the tap straight from the engine.
+    @ObservationIgnored private(set) var engine: AVQueuePlayerEngine?
     @ObservationIgnored private var systemControls: SystemControls?
     /// Nil like `scanner`, and in the synthetic library: scans Documents and syncs the servers, one job at a time.
     @ObservationIgnored private(set) var sync: SyncCenter?
@@ -86,8 +88,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             // Made-up tracks have no file: playing them would fail and skip through the whole queue, saving it and
             // counting a play at every skip. With no URL, Play does nothing.
             let synthetic = isSynthetic
+            let engine = AVQueuePlayerEngine()
+            self.engine = engine
             let player = PlaybackController(
-                engine: AVQueuePlayerEngine(), database: database,
+                engine: engine, database: database,
                 trackURL: { synthetic ? nil : try? database.blob($0).map(blobs.url(for:)) })
             player.defaultRules = { .appDefaults }
             player.usesReplayGain = { Self.replayGain }
