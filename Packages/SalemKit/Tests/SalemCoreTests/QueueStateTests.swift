@@ -195,6 +195,36 @@ private func remaining(_ state: QueueState) -> [TrackID] {
         #expect(synced.order == [0, 1, 2, 3])
     }
 
+    /// A provisional ID becomes the SHA-256 (plan D25): the same queue under the new name, current and last played
+    /// included; a track not in the queue changes nothing.
+    @Test func renamingKeepsTheQueue() throws {
+        var rng = SplitMix64(seed: 1)
+        var state = try #require(
+            QueueState(trackIDs: ids(4), rules: shuffled, using: &rng).jump(to: "t2", rules: shuffled))
+        state.elapsed = 20
+        let renamed = state.renaming("t2", to: "sha")
+        #expect(renamed.current == "sha" && renamed.lastPlayed == "sha" && renamed.elapsed == 20)
+        #expect(renamed.order == state.order && renamed.position == state.position)
+        #expect(renamed.trackIDs == state.trackIDs.map { $0 == "t2" ? "sha" : $0 })
+        #expect(state.renaming("other", to: "sha") == state)
+    }
+
+    /// Two paths with the same content become one track: the one first in the cycle stays, or the current one.
+    @Test func renamingToATrackInTheQueueKeepsOne() throws {
+        var rng = SplitMix64(seed: 1)
+        let start = QueueState(trackIDs: ids(4), rules: natural, using: &rng)
+        // t1 comes first in the cycle: t2 leaves.
+        let merged = start.renaming("t2", to: "t1")
+        #expect(merged.trackIDs == ["t0", "t1", "t3"] && merged.order == [0, 1, 2] && merged.current == "t0")
+
+        // t2 is playing, t0 played before it: t0 leaves, and t2 (now t0) still plays, then t3.
+        let playing = try #require(start.jump(to: "t2", rules: natural))
+        let kept = playing.renaming("t2", to: "t0")
+        #expect(kept.trackIDs == ["t1", "t0", "t3"] && kept.order == [0, 1, 2])
+        #expect(kept.current == "t0" && kept.position == 1)
+        #expect(kept.next(rules: natural, using: &rng)?.current == "t3")
+    }
+
     /// A custom playlist reordered while it plays: without shuffle, the queue takes the new order and stays on the
     /// track; with shuffle, it keeps its shuffled order.
     @Test func reconcileFollowsAReorder() throws {

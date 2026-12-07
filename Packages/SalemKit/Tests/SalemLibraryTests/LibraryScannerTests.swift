@@ -1,5 +1,6 @@
 import Foundation
 import GRDB
+import SalemCore
 import Testing
 
 @testable import SalemLibrary
@@ -231,7 +232,82 @@ struct LibraryScannerTests {
         #expect(!FileManager.default.fileExists(atPath: leftover.path))
     }
 
+    /// A track listed before its file was stored (plan D25) takes its SHA-256 once it is: its custom playlists and
+    /// saved queues follow, its tags are the file's, and nothing provisional is left, in search either.
+    @Test func aProvisionalTrackTakesItsSHA256WhenStored() async throws {
+        let provisional = try await provisional(at: "A/song.flac")
+        let database = scanner.database
+        let playlist = try database.createPlaylist(named: "Mix")
+        let playlistID = try #require(playlist.id)
+        try database.add(["gone", provisional], to: playlist.source)  // gone: a track no longer on this device
+        var rng = SplitMix64(seed: 1)
+        let rules = PlaybackRules()
+        let queue = try #require(
+            QueueState(trackIDs: ["gone", provisional], rules: rules, using: &rng).jump(to: provisional, rules: rules))
+        try database.save(queue, of: playlistID, at: .now)
+
+        try put("tagged.flac", at: "A/song.flac")
+        _ = try await scanner.scan(documents)
+        let (blobs, tracks, paths) = try await contents()
+        let id = try #require(blobs.first?.id)
+        #expect(blobs.count == 1 && blobs[0].stored && paths == ["A/song.flac"])
+        #expect(tracks.map(\.blobID) == [id] && tracks[0].title == "Tíme ✓")
+        #expect(try await database.customTrackIDs(of: playlist.source) == ["gone", id])
+        #expect(try database.savedQueue(of: playlistID) == queue.renaming(provisional, to: id))
+        #expect(try database.savedQueue(of: playlistID)?.current == id)
+        let header = try await database.writer.read {
+            try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM trackFTS WHERE trackFTS MATCH 'header'")
+        }
+        #expect(header == 0)
+    }
+
+    /// Two paths with the same content are two tracks until stored, then one; a playlist holding both keeps it once,
+    /// where it came first.
+    @Test func provisionalTracksWithTheSameContentBecomeOne() async throws {
+        let first = try await provisional(at: "A/song.flac")
+        let second = try await provisional(at: "B/song.flac")
+        let playlist = try scanner.database.createPlaylist(named: "Mix")
+        try scanner.database.add([second, "gone", first], to: playlist.source)
+        try put("tagged.flac", at: "A/song.flac")
+        try put("tagged.flac", at: "B/song.flac")
+        _ = try await scanner.scan(documents)
+        let (blobs, tracks, paths) = try await contents()
+        let id = try #require(blobs.first?.id)
+        #expect(blobs.count == 1 && tracks.count == 1 && paths.count == 2)
+        #expect(try await scanner.database.customTrackIDs(of: playlist.source) == [id, "gone"])
+    }
+
+    /// A track evicted from the cache keeps its row and its plays (plan D25); stored again, its file is back.
+    @Test func anEvictedTrackIsStoredAgain() async throws {
+        try put("tagged.flac", at: "A/song.flac")
+        _ = try await scanner.scan(documents)
+        let blob = try #require(try await contents().blobs.first)
+        try scanner.database.recordPlay(of: blob.id, at: .now)
+        try await scanner.database.writer.write { try $0.execute(sql: "UPDATE blob SET stored = 0") }
+        try FileManager.default.removeItem(at: scanner.blobs.url(for: blob))
+
+        try put("tagged.flac", at: "B/song.flac")
+        _ = try await scanner.scan(documents)
+        #expect(try await contents().blobs == [blob])
+        #expect(FileManager.default.fileExists(atPath: scanner.blobs.url(for: blob).path))
+        let plays = try await scanner.database.writer.read { try Int.fetchOne($0, sql: "SELECT count FROM trackPlay") }
+        #expect(plays == 1)
+    }
+
     // MARK: Helpers
+
+    /// A track not downloaded yet at `path` (plan D25), as the library lists it before its file: a provisional blob,
+    /// its track and its path. Its date isn't the file's, so a scan imports the file put there.
+    func provisional(at path: String) async throws -> TrackID {
+        let sourceID = try #require(try await scanner.database.documentsSource().id)
+        let id = Blob.provisionalID(sourceID: sourceID, path: path)
+        try await scanner.database.writer.write { db in
+            try Blob(id: id, size: 1, fileExtension: "m4a", stored: false).insert(db)
+            try Track(blobID: id, title: "From the header", duration: 0.1).insert(db)
+            try SyncEntry(sourceID: sourceID, path: path, size: 1, modified: .distantPast, blobID: id).insert(db)
+        }
+        return id
+    }
 
     /// A fixture by file name, e.g. "tagged.flac".
     func fixture(_ name: String) throws -> URL {

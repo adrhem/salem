@@ -160,11 +160,46 @@ public struct LibraryDatabase: Sendable {
             }
             try db.execute(sql: "INSERT INTO play (blobID, playedAt) SELECT blobID, lastPlayedAt FROM trackPlay")
         }
+        // A blob row without its file (plan D25): a track not downloaded yet, under its provisional ID, or one evicted
+        // from the cache, which keeps its row so its plays stay. Everything stored so far has its file.
+        migrator.registerMigration("v7") { db in
+            try db.alter(table: "blob") { t in t.add(column: "stored", .boolean).notNull().defaults(to: true) }
+        }
         return migrator
     }
 }
 
 extension LibraryDatabase {
+    /// Moves what refers to the provisional track `provisional` to `id`, its SHA-256, now that its file is stored
+    /// (plan D25): custom playlists and saved queues, then drops the provisional blob with its track. Run in the
+    /// transaction that points the path's `syncEntry` at `id`, after the blob and track of `id` exist. Plays need
+    /// nothing: a track plays only once downloaded.
+    static func promote(_ provisional: TrackID, to id: TrackID, _ db: Database) throws {
+        // A custom playlist holding both (the same content at two paths) keeps the one placed first.
+        try db.execute(
+            sql: """
+                DELETE FROM playlistTrack AS t WHERE t.blobID IN (:old, :new) AND EXISTS (
+                    SELECT 1 FROM playlistTrack AS o WHERE o.playlistID = t.playlistID AND o.blobID IN (:old, :new)
+                    AND o.blobID != t.blobID AND o.position < t.position)
+                """,
+            arguments: ["old": provisional, "new": id])
+        try db.execute(
+            sql: "UPDATE playlistTrack SET blobID = ? WHERE blobID = ?", arguments: [id, provisional])
+        // Only the queues that hold it are decoded: json_each finds it without decoding the rest in Swift.
+        let states = try PlaylistState.fetchAll(
+            db,
+            sql: """
+                SELECT * FROM playlistState
+                WHERE EXISTS (SELECT 1 FROM json_each(queue, '$.trackIDs') WHERE value = ?)
+                """,
+            arguments: [provisional])
+        for var state in states {
+            state.queue = state.queue.renaming(provisional, to: id)
+            try state.update(db)
+        }
+        _ = try Blob.deleteOne(db, id: provisional)  // its track goes with it (cascade)
+    }
+
     /// Adds `source` and returns its ID.
     public func add(_ source: Source) async throws -> Int64 {
         try await writer.write { db in
@@ -314,11 +349,25 @@ public struct Blob: Codable, Identifiable, Equatable, Sendable, FetchableRecord,
     public var size: Int64
     /// Extension of the stored file, so AVFoundation can infer its format: "m4a" for remuxed FLAC.
     public var fileExtension: String
+    /// Whether its file is on this device: false for a track not downloaded yet (its ID provisional) or evicted from
+    /// the cache (plan D25).
+    public var stored: Bool
 
-    public init(id: String, size: Int64, fileExtension: String) {
+    public init(id: String, size: Int64, fileExtension: String, stored: Bool = true) {
         self.id = id
         self.size = size
         self.fileExtension = fileExtension
+        self.stored = stored
+    }
+
+    /// The ID of a track never downloaded, from where it is (plan D25): it becomes the SHA-256 on the first download
+    /// (`LibraryDatabase.promote`). A SHA-256 is hex, so it never starts with "~".
+    public static func provisionalID(sourceID: SourceID, path: String) -> TrackID {
+        "~\(sourceID)/\(path)"
+    }
+
+    public static func isProvisional(_ id: TrackID) -> Bool {
+        id.hasPrefix("~")
     }
 }
 

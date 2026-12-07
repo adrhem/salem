@@ -55,7 +55,8 @@ struct PlaysTests {
         let queue = try DatabaseQueue()
         try LibraryDatabase.migrator.migrate(queue, upTo: "v5")
         try queue.write { db in
-            try Blob(id: "a", size: 1, fileExtension: "m4a").insert(db)
+            // In SQL: `Blob` has columns this schema doesn't have yet (v7's `stored`).
+            try db.execute(sql: "INSERT INTO blob (id, size, fileExtension) VALUES ('a', 1, 'm4a')")
             try db.execute(sql: "INSERT INTO trackPlay (blobID, count, lastPlayedAt) VALUES ('a', 5, 100)")
         }
         try LibraryDatabase.migrator.migrate(queue)

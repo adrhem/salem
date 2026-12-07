@@ -279,20 +279,35 @@ public struct LibraryScanner: Sendable {
         let id = try BlobStore.sha256(of: file.url)
         let entry = SyncEntry(
             sourceID: sourceID, path: file.path, size: file.size, modified: file.modified, etag: file.etag, blobID: id)
-        if try await database.writer.read({ try Blob.exists($0, id: id) }) {
-            try await database.writer.write { try entry.save($0) }
+        let isStored = try await database.writer.read {
+            try Blob.filter(id: id).filter(Column("stored") == true).fetchCount($0) > 0
+        }
+        if isStored {
+            try await database.writer.write { try Self.point(entry, $0) }
             return
         }
         let (blob, metadata) = try await blobs.store(file.url, id: id)
         let artworkID = try metadata.cover.flatMap(artwork.store)
         let track = Track(blobID: id, metadata: metadata, artworkID: artworkID)
         try await database.writer.write { db in
-            // The same content at another path may have been imported meanwhile (imports run in parallel).
-            if try !Blob.exists(db, id: id) {
+            // The same content at another path may have been imported meanwhile (imports run in parallel), or it was
+            // evicted from the cache and kept its row, track and plays (plan D25).
+            if try Blob.exists(db, id: id) {
+                try db.execute(sql: "UPDATE blob SET stored = 1 WHERE id = ?", arguments: [id])
+            } else {
                 try blob.insert(db)
                 try track.insert(db)
             }
-            try entry.save(db)
+            try Self.point(entry, db)
+        }
+    }
+
+    /// Saves `entry`. A path whose track was provisional (plan D25) hands what refers to it to the stored one.
+    private static func point(_ entry: SyncEntry, _ db: Database) throws {
+        let previous = try SyncEntry.fetchOne(db, key: ["sourceID": entry.sourceID, "path": entry.path])?.blobID
+        try entry.save(db)
+        if let previous, previous != entry.blobID, Blob.isProvisional(previous) {
+            try LibraryDatabase.promote(previous, to: entry.blobID, db)
         }
     }
 

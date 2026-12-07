@@ -258,6 +258,27 @@ public struct QueueState: Codable, Equatable, Sendable {
         return state
     }
 
+    /// The queue once track `old` is known as `new`: a provisional ID becomes the SHA-256 on the track's first download
+    /// (plan D25). If `new` is in the queue already (the same content at another path), the two are one track: the one
+    /// first in this cycle stays, unless the other is the current one. The cycle stays a full permutation and the
+    /// current track doesn't change.
+    public func renaming(_ old: TrackID, to new: TrackID) -> QueueState {
+        guard let oldIndex = trackIDs.firstIndex(of: old) else { return self }
+        var state = self
+        state.trackIDs[oldIndex] = new
+        if lastPlayed == old { state.lastPlayed = new }
+        guard let newIndex = trackIDs.firstIndex(of: new), let oldSlot = order.firstIndex(of: oldIndex),
+            let newSlot = order.firstIndex(of: newIndex)
+        else { return state }
+        let keepsOld = oldSlot == position || (newSlot != position && oldSlot < newSlot)
+        let (dropped, droppedSlot) = keepsOld ? (newIndex, newSlot) : (oldIndex, oldSlot)
+        state.trackIDs.remove(at: dropped)
+        state.order.remove(at: droppedSlot)
+        state.order = state.order.map { $0 > dropped ? $0 - 1 : $0 }
+        if droppedSlot < position { state.position -= 1 }
+        return state
+    }
+
     /// A random order of the indices of `trackIDs` whose first one isn't `avoided`, unless there's only one.
     /// `shuffled`, then, when needed, the avoided track moved to a random later slot: the others keep their drawn
     /// order, so the first is still drawn by weight (a swap would put any track first, the most played as likely).
