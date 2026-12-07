@@ -45,7 +45,7 @@ Packages/SalemKit/       # local SPM package, one module per concern
   Sources/SalemSync      # sync planner + runner, Keychain
   Sources/SalemSource*   # one module per sync backend (WebDAV first)
   Tests/<Module>Tests    # one test target per module
-docs/
+docs/                    # served by GitHub Pages from main; privacy.md is the privacy policy the app links to: keep its path
 ```
 
 Dependency direction: `Core` ← `Library` ← `Playback` and `Sync`; `Core` ← `Source*`. A backend sees only the `RemoteSource` contract in `Core`. The app target wires everything together. Logic that matters belongs in `SalemKit`, never in the app target.

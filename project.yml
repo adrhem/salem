@@ -22,6 +22,9 @@ targets:
     sources:
       - path: Salem
         excludes: [buildServer.json] # local SourceKit-LSP config, see README
+      # Shown in Settings › About › Acknowledgements.
+      - path: THIRD_PARTY_NOTICES.md
+        buildPhase: resources
     # Bundle ID and versions live here; Local.xcconfig (optional) adds the team.
     configFiles:
       Debug: Config/Shared.xcconfig
