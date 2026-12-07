@@ -2,7 +2,7 @@ import Accelerate
 
 /// The visualizer's analysis (plan D24): the level of each of `bandCount` log-spaced frequency bands, in dB, from the
 /// `size` samples at the player's position. A Hann window, then a real FFT (vDSP); each band takes its loudest bin, so
-/// a pure tone reads its own level (a full-scale sine is 0 dB). Bands rise at once and fall at `fall` dB a second, as
+/// a pure tone reads its own level (a full-scale sine is 0 dB), before the `tilt`. Bands rise at once and fall at `fall` dB a second, as
 /// in the classic desktop players. A class: it keeps what it showed, so a view holds one in `@State`.
 public final class Spectrum {
     /// Samples per analysis: ~43 ms at 48 kHz, in bins ~23 Hz wide.
@@ -15,15 +15,21 @@ public final class Spectrum {
     static let frequencies = 40.0...16_000.0
 
     public let bandCount: Int
+    /// dB an octave added above 1 kHz, and taken off below. Music has less energy the higher it goes, so with none the
+    /// treble barely moves: 4.5 evens out a typical mix. 0 reads the levels as they are.
+    public let tilt: Float
     private let fft = vDSP.FFT(log2n: 11, radix: .radix2, ofType: DSPSplitComplex.self)!  // 2^11 = size
     private let window = vDSP.window(
         ofType: Float.self, usingSequence: .hanningDenormalized, count: size, isHalfWindow: false)
-    /// Each band's bins, for the sample rate they were computed at.
-    private var bins: (sampleRate: Int, ranges: [Range<Int>])?
+    /// Each band's bins and tilt, for the sample rate they were computed at.
+    private var bins: (sampleRate: Int, ranges: [Range<Int>], tilts: [Float])?
     private var shown: [Float] = []
     private var lastCall: TimeInterval?
 
-    public init(bands: Int) { bandCount = bands }
+    public init(bands: Int, tilt: Float = 4.5) {
+        bandCount = bands
+        self.tilt = tilt
+    }
 
     /// The bands' levels for `samples` (`size` of them, mono, at `sampleRate`), at `now` (seconds on a steady clock,
     /// e.g. the frame's date): bands fall for the time since the last call.
@@ -31,12 +37,18 @@ public final class Spectrum {
         let elapsed = max(0, now - (lastCall ?? now))
         lastCall = now
         precondition(samples.count == Self.size)
-        if bins?.sampleRate != sampleRate { bins = (sampleRate, Self.ranges(bands: bandCount, sampleRate: sampleRate)) }
+        if bins?.sampleRate != sampleRate {
+            let ranges = Self.ranges(bands: bandCount, sampleRate: sampleRate)
+            let width = Double(sampleRate) / Double(Self.size)
+            // A band's centre (between its first and last bin, on a log scale) in octaves from 1 kHz.
+            let octaves = ranges.map { log2(sqrt(Double($0.lowerBound * $0.upperBound)) * width / 1_000) }
+            bins = (sampleRate, ranges, octaves.map { tilt * Float($0) })
+        }
         let magnitudes = magnitudes(vDSP.multiply(samples, window))
-        let levels = (bins?.ranges ?? []).map { range in
+        let levels = zip(bins?.ranges ?? [], bins?.tilts ?? []).map { range, tilt in
             // A sine of amplitude A at a bin's centre reads A·size/2 there: Hann halves it, the real FFT doubles it.
             let amplitude = (magnitudes[range].max() ?? 0) * 2 / Float(Self.size)
-            return max(20 * log10(amplitude), Self.floor)
+            return max(20 * log10(amplitude) + tilt, Self.floor)
         }
         let fallen = Float(elapsed) * Self.fall
         shown = shown.count == levels.count ? zip(levels, shown).map { max($0, $1 - fallen) } : levels
