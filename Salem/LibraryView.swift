@@ -1,5 +1,6 @@
 import SalemCore
 import SalemLibrary
+import SalemPlayback
 import SwiftUI
 
 /// The Library tab: playlists played, albums and folders, and search over all of it. Every playlist screen is reached
@@ -577,17 +578,46 @@ struct PlayOrPlaying: View {
     }
 }
 
-/// Marks what's playing: animated while it plays. The accent is read directly, not from `.tint`: track rows are
-/// buttons tinted `.primary` so their text isn't all in the accent.
+/// Marks what's playing: four bars that follow the music, from the bass to the treble (the visualizer's spectrum, plan
+/// D24, 20 times a second: a small mark needs no more). Still while paused; low where there are no samples (AirPlay).
+/// The accent is read directly, not from `.tint`: track rows are buttons tinted `.primary` so their text isn't all in
+/// the accent.
 struct PlayingIndicator: View {
     @Environment(AppDelegate.self) private var app
     @AppStorage(Accent.key) private var accent = Accent.red
+    @ScaledMetric private var side: CGFloat = 17
+    @State private var spectrum = Spectrum(bands: 4)
 
     var body: some View {
-        Image(systemName: "waveform")
-            .foregroundStyle(accent.color)
-            .symbolEffect(.variableColor.iterative, isActive: app.player?.isPlaying ?? false)
-            .accessibilityLabel("Now playing")
+        TimelineView(.animation(minimumInterval: 1.0 / 20, paused: !(app.player?.isPlaying ?? false))) { timeline in
+            let levels = levels(at: timeline.date)
+            Canvas { context, size in
+                let unit = size.width / CGFloat(levels.count * 3 - 1)  // bars two units wide, one apart
+                for (index, level) in levels.enumerated() {
+                    // A stub at −60 dB or below, the full height at −10 dB.
+                    let height = size.height * CGFloat(min(max((level + 60) / 50, 0.15), 1))
+                    let bar = CGRect(
+                        x: CGFloat(index * 3) * unit, y: size.height - height, width: 2 * unit, height: height)
+                    context.fill(Path(roundedRect: bar, cornerRadius: unit), with: .color(accent.color))
+                }
+            }
+        }
+        .frame(width: side, height: side)
+        .onAppear { AudioTap.reading(true) }
+        .onDisappear { AudioTap.reading(false) }
+        .accessibilityElement()
+        .accessibilityLabel("Now playing")
+    }
+
+    /// The bands at the player's position; silence while there are no samples there.
+    private func levels(at date: Date) -> [Float] {
+        let tap = app.engine?.tap
+        let rate = tap?.sampleRate ?? 0
+        let samples =
+            tap?.samples(endingAt: app.engine?.elapsed ?? 0, count: Spectrum.size)
+            ?? [Float](repeating: 0, count: Spectrum.size)
+        return spectrum.levels(
+            of: samples, sampleRate: rate > 0 ? rate : 48_000, at: date.timeIntervalSinceReferenceDate)
     }
 }
 

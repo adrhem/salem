@@ -299,6 +299,7 @@ Rules are edited in a per-playlist settings screen (Phase 3). New playlists star
 - **Spike results (iPhone 16 Pro Max, debug build, 48 kHz):** the tap decodes ahead of what's heard by 0.13–0.21 s on the speaker (iOS reports 0.015 s of output latency) and 0.36–0.46 s on Bluetooth (0.23 s): a sawtooth, as it decodes in blocks of ~0.1 s, never behind. A level meter from the samples at `currentTime()` follows the music by eye on both. The callback costs ~0.05% of real time with the mono mixdown in `vDSP` (a plain Swift loop cost ~8% in a debug build). A gapless album with ReplayGain on plays without a gap, and turning ReplayGain on or off mid-song (the tap kept) makes no click. On a wired USB DAC the tap is as on the speaker. When a route change pauses playback (Bluetooth off), the samples at the position come back on play. CarPlay waits for the entitlement (D11).
 - **Analysis:** a Hann window and a real FFT with Accelerate (`vDSP`) on 2,048 samples (~43 ms at 48 kHz); log-spaced bands from 40 Hz to 16 kHz in dB, each at its loudest bin, so a pure tone reads its own level. Bands rise at once and fall 40 dB a second. Tested with generated tones.
 - **Drawing:** `TimelineView` + `Canvas` first (Metal underneath, up to 120 Hz), then a Metal shader of our own (`[[stitchable]]`, `.layerEffect`) for glow and trails. Our own designs, in the spirit of the classic desktop players, never their skins or presets.
+- **The playing mark follows the music too:** four bars from the same analysis (four bands, 20 frames a second) in place of an animated symbol, in track rows and on tiles.
 - **Costs only while seen:** the tap returns at once and nothing draws when the visualizer isn't on screen.
 
 ### D25. Listen without downloading: an on-play cache ✅ (direction; Phase 10 settles the details)
@@ -410,6 +411,7 @@ Ordered by dependency. Every step ends with something verifiable and a proposed 
 - [x] `SalemPlayback`: the tap and its lock-free ring buffer of samples stamped with their time in the track; on only while something reads it (`AudioTap.reading`).
 - [x] The analysis (`vDSP` FFT, log bands, falling peaks), with tests on generated tones: `Spectrum`.
 - [ ] Oscilloscope with `TimelineView` + `Canvas` (triggered on a rising zero, frozen while paused), as a page beside the cover, also picked in its context menu; Reduce Motion keeps the cover.
+- [x] The playing mark (`PlayingIndicator`): four spectrum bars instead of an animated symbol.
 - [ ] Spectrum, as another page.
 - [ ] Over AirPlay (no samples), the visualizer's pages show the cover.
 - [ ] A Metal shader style (glow, trails), measured on the smallest iOS 27 iPhone.

@@ -3,8 +3,8 @@ import Accelerate
 /// The visualizer's analysis (plan D24): the level of each of `bandCount` log-spaced frequency bands, in dB, from the
 /// `size` samples at the player's position. A Hann window, then a real FFT (vDSP); each band takes its loudest bin, so
 /// a pure tone reads its own level (a full-scale sine is 0 dB). Bands rise at once and fall at `fall` dB a second, as
-/// in the classic desktop players.
-public struct Spectrum {
+/// in the classic desktop players. A class: it keeps what it showed, so a view holds one in `@State`.
+public final class Spectrum {
     /// Samples per analysis: ~43 ms at 48 kHz, in bins ~23 Hz wide.
     public static let size = 2_048
     /// How fast a band falls when the music gets quieter, in dB a second.
@@ -21,11 +21,15 @@ public struct Spectrum {
     /// Each band's bins, for the sample rate they were computed at.
     private var bins: (sampleRate: Int, ranges: [Range<Int>])?
     private var shown: [Float] = []
+    private var lastCall: TimeInterval?
 
     public init(bands: Int) { bandCount = bands }
 
-    /// The bands' levels for `samples` (`size` of them, mono, at `sampleRate`), `elapsed` seconds after the last call.
-    public mutating func levels(of samples: [Float], sampleRate: Int, after elapsed: TimeInterval) -> [Float] {
+    /// The bands' levels for `samples` (`size` of them, mono, at `sampleRate`), at `now` (seconds on a steady clock,
+    /// e.g. the frame's date): bands fall for the time since the last call.
+    public func levels(of samples: [Float], sampleRate: Int, at now: TimeInterval) -> [Float] {
+        let elapsed = max(0, now - (lastCall ?? now))
+        lastCall = now
         precondition(samples.count == Self.size)
         if bins?.sampleRate != sampleRate { bins = (sampleRate, Self.ranges(bands: bandCount, sampleRate: sampleRate)) }
         let magnitudes = magnitudes(vDSP.multiply(samples, window))

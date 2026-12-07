@@ -21,7 +21,7 @@ public final class AudioTap: Sendable {
     private let anchorIndex = Atomic<Int>(0)
     private let anchorPosition = Atomic<Int>(0)
     /// Set by the tap's prepare callback; 0 until then, or when the format isn't 32-bit float.
-    private let sampleRate = Atomic<Int>(0)
+    private let rate = Atomic<Int>(0)
 
     /// Visualizers on screen. With none, the callback copies nothing (plan D24: it costs only while seen); one that
     /// appears draws flat until the tap decodes past the position again (~0.1–0.4 s).
@@ -76,13 +76,13 @@ public final class AudioTap: Sendable {
 
     func prepare(_ format: AudioStreamBasicDescription) {
         let float = format.mFormatFlags & kAudioFormatFlagIsFloat != 0 && format.mBitsPerChannel == 32
-        sampleRate.store(float ? Int(format.mSampleRate) : 0, ordering: .releasing)
+        rate.store(float ? Int(format.mSampleRate) : 0, ordering: .releasing)
     }
 
     /// Real-time thread: copies `frames` frames starting at `start` in the track, averaged across channels.
     func write(_ buffers: UnsafeMutableAudioBufferListPointer, frames: Int, at start: CMTime) {
         guard Self.readers.load(ordering: .relaxed) > 0 else { return }
-        let rate = sampleRate.load(ordering: .acquiring)
+        let rate = self.rate.load(ordering: .acquiring)
         guard rate > 0, frames > 0, start.isNumeric else { return }
         let index = written.load(ordering: .relaxed)  // this thread is the only writer
         let position = Int((start.seconds * Double(rate)).rounded())
@@ -119,7 +119,7 @@ public final class AudioTap: Sendable {
     /// The `count` samples that end at `time` in the track, or nil when they aren't decoded yet (or no longer kept).
     public func samples(endingAt time: TimeInterval, count: Int) -> [Float]? {
         let end = written.load(ordering: .acquiring)
-        let rate = sampleRate.load(ordering: .relaxed)
+        let rate = self.rate.load(ordering: .relaxed)
         guard rate > 0, count <= Self.capacity / 2 else { return nil }
         let last =
             anchorIndex.load(ordering: .relaxed) + Int(time * Double(rate))
@@ -131,11 +131,14 @@ public final class AudioTap: Sendable {
         return (first..<last).map { ring[$0 & mask] }
     }
 
+    /// The playing format's sample rate, in Hz; 0 until known, or when it isn't 32-bit float.
+    public var sampleRate: Int { rate.load(ordering: .relaxed) }
+
     /// The oscilloscope's trace at `time`: `duration` seconds of samples starting where the wave first rises through
     /// zero, within the `duration` before them, so a steady tone stands still instead of sliding (a scope's trigger);
     /// nil as `samples`.
     public func trace(endingAt time: TimeInterval, duration: TimeInterval) -> ArraySlice<Float>? {
-        let count = Int(duration * Double(sampleRate.load(ordering: .relaxed)))
+        let count = Int(duration * Double(rate.load(ordering: .relaxed)))
         guard count > 0 else { return nil }
         return samples(endingAt: time, count: 2 * count).map { Self.triggered($0, count: count) }
     }
