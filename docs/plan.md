@@ -300,7 +300,7 @@ Rules are edited in a per-playlist settings screen (Phase 3). New playlists star
 - **Analysis:** a Hann window and a real FFT with Accelerate (`vDSP`) on 2,048 samples (~43 ms at 48 kHz); log-spaced bands from 40 Hz to 16 kHz in dB, each at its loudest bin, so a pure tone reads its own level. Bands rise at once and fall 40 dB a second. A tilt of 4.5 dB an octave around 1 kHz lifts the treble: music has less energy up high, and without it the top bands barely moved. Tested with generated tones.
 - **Drawing:** `TimelineView` + `Canvas` (Metal underneath), at 60 frames a second unless Settings says otherwise (measured on an iPhone 16 Pro Max at 60: ~30% GPU busy, the glow ~5 points of it; 120 doubles the work), under a Metal shader of our own (`[[stitchable]]`, `.layerEffect`, Phosphor.metal): a glow in each point's own color and optional CRT scanlines, in one pass. It needs Xcode's Metal Toolchain, a separate download (README, CI). No trails: they need the previous frame, so an `MTKView` of our own instead of `Canvas`. Our own designs, in the spirit of the classic desktop players, never their skins or presets.
 - **The playing mark follows the music too:** four bars from the same analysis (four bands, 20 frames a second) in place of an animated symbol, in track rows and on tiles.
-- **Costs only while seen:** the tap returns at once and nothing draws when the visualizer isn't on screen.
+- **Costs little while not seen:** the tap returns at once while no visualizer or playing mark is shown, and nothing draws. "Shown" as SwiftUI counts it (`onAppear`/`onDisappear`): a playing mark under the Now Playing sheet, or any of them with the screen locked, still counts, so the tap keeps copying there (~0.05% of the CPU); drawing stops with the screen locked.
 
 ### D25. Listen without downloading: an on-play cache ✅ (direction; Phase 10 settles the details)
 
@@ -415,7 +415,7 @@ Ordered by dependency. Every step ends with something verifiable and a proposed 
 - [x] Spectrum, as another page: 32 bars of rounded segments lit green, yellow and red by height, as old hi-fi meters.
 - [x] Over AirPlay (no samples), the visualizer's pages show the cover and the playing mark is an animated symbol.
 - [x] A Metal shader (glow, scanlines) and Settings → Visualizer: a live preview of each visualizer over its settings (both: frame rate, 30 or 60 fps, 60 by default, or 120 where the screen can; oscilloscope: wave size, line width, glow, scanlines; spectrum: bars, segmented bars, scanlines, sensitivity). Trails left out (see Drawing).
-- **Verify:** on an iPhone, the bars follow the music in time on the speaker and on Bluetooth headphones; a gapless album stays gapless; battery and frame rate stay steady with the screen on.
+- **Verify:** on an iPhone, the bars follow the music in time on the speaker and on Bluetooth headphones; a gapless album stays gapless; battery and frame rate stay steady with the screen on; with the screen locked, playback uses no more than on `main` (every item now carries the tap's mix).
 
 ### Phase 10: Listen without downloading (D25)
 - Proposal first, with a spike on identity: how a track that isn't stored is known (source, path, size, date, ETag) and how its plays, custom playlists and Most Played follow it once its SHA-256 is known.

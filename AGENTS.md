@@ -20,7 +20,7 @@ Music is synced from a server the user controls (WebDAV first; more backends suc
 
 ## Requirements
 
-- macOS with Xcode 27 or later (provides the iOS 27 SDK, simulators and `swift format`), plus its Metal Toolchain for the visualizer's shader: `xcodebuild -downloadComponent MetalToolchain` (~800 MB, once)
+- macOS with Xcode 27 or later (provides the iOS 27 SDK, simulators and `swift format`), plus its Metal Toolchain for the visualizer's shader: `make metal` (~800 MB, once)
 - [XcodeGen](https://github.com/yonaskolb/XcodeGen): `brew install xcodegen`
 - Editor: any. For VS Code: the Swift extension (`swiftlang.swift-vscode`) plus [xcode-build-server](https://github.com/SolaWing/xcode-build-server) (`brew install xcode-build-server`) so SourceKit-LSP understands the app target. Its `buildServer.json` goes in `Salem/`, never the repo root (see README, Editor setup).
 
@@ -55,6 +55,7 @@ Dependency direction: `Core` ← `Library` ← `Playback` and `Sync`; `Core` ←
 The [Makefile](Makefile) is the single source of truth for commands; `make` lists the targets. Recipes run in `/bin/sh`, so they behave the same from fish or any POSIX shell. When a step needs a new command, add a target instead of documenting a raw command. `xcodebuild` writes to `build/` (gitignored), which is also where xcode-build-server reads the build log from.
 
 ```sh
+make metal                       # install Xcode's Metal Toolchain if missing (once; the visualizer's shader needs it)
 make test                        # SalemKit tests on macOS, no simulator (fast path; run after every change to SalemKit)
 make test FILTER=SalemCoreTests  # one test target, suite or test
 make build                       # regenerate the project (xcodegen) and build the app for the simulator
@@ -141,5 +142,5 @@ Adding a module: create `Sources/<Name>/` and `Tests/<Name>Tests/` with at least
 | D21 | Up Next edits the playing playlist's cycle only (reorder, remove, Play Next), saved with its queue until the cycle ends | Approved | Keeps every cycle a full permutation (D10) without a second queue; a queue of tracks from anywhere is a later phase (plan D21). |
 | D22 | Least Played First: a per-playlist rule under Shuffle, weighted by the app-wide play counts (Efraimidis–Spirakis); no "most played first" | Approved | Only what comes first changes; every cycle stays a full permutation. App-wide counts already hold the history and playlists overlap; most played first would feed itself (plan D22). |
 | D23 | Most Played: an automatic playlist first on the shelf; top 100 over the last 7 days, 30 days or all time, one playlist (rules, queue) per period | Approved | Rolling windows never start empty; the dated plays (migration v6) count a period, `trackPlay` all time. Its queue follows the ranking when it's played again, not on every play (plan D23). |
-| D24 | Visualizer: a read-only `MTAudioProcessingTap` on each item's mix, a `vDSP` FFT, drawn on the GPU (`Canvas`, then a Metal shader) in place of the cover in Now Playing | Approved | Changes no sample, so fidelity and gapless stay; samples stamped with their track time keep the drawing in sync on any output; it costs nothing while not on screen (plan D24). |
+| D24 | Visualizer: a read-only `MTAudioProcessingTap` on each item's mix, a `vDSP` FFT, drawn on the GPU (`Canvas` under a Metal shader) in place of the cover in Now Playing | Approved | Changes no sample, so fidelity and gapless stay; samples stamped with their track time keep the drawing in sync on any output; the tap copies nothing while no visualizer or playing mark is shown (plan D24). |
 | D25 | Listen without downloading = download on play into a cache of a size the user sets; no real streaming | Approved (direction) | Keeps D2's exact seeks and gapless with no server of our own to serve chunks; the cache evicts the playlists played least recently, never folders kept downloaded (plan D25, Phase 10). |

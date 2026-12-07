@@ -3,7 +3,8 @@ import Accelerate
 /// The visualizer's analysis (plan D24): the level of each of `bandCount` log-spaced frequency bands, in dB, from the
 /// `size` samples at the player's position. A Hann window, then a real FFT (vDSP); each band takes its loudest bin, so
 /// a pure tone reads its own level (a full-scale sine is 0 dB), before the `tilt`. Bands rise at once and fall at `fall` dB a second, as
-/// in the classic desktop players. A class: it keeps what it showed, so a view holds one in `@State`.
+/// in the classic desktop players. A class: it keeps what it showed, so a view holds one in `@State`. Cheap to create
+/// (SwiftUI creates a view's `@State` value on every init and keeps only the first): the FFT is set up on first use.
 public final class Spectrum {
     /// Samples per analysis: ~43 ms at 48 kHz, in bins ~23 Hz wide.
     public static let size = 2_048
@@ -18,8 +19,8 @@ public final class Spectrum {
     /// dB an octave added above 1 kHz, and taken off below. Music has less energy the higher it goes, so with none the
     /// treble barely moves: 4.5 evens out a typical mix. 0 reads the levels as they are.
     public let tilt: Float
-    private let fft = vDSP.FFT(log2n: 11, radix: .radix2, ofType: DSPSplitComplex.self)!  // 2^11 = size
-    private let window = vDSP.window(
+    private lazy var fft = vDSP.FFT(log2n: 11, radix: .radix2, ofType: DSPSplitComplex.self)!  // 2^11 = size
+    private static let window = vDSP.window(
         ofType: Float.self, usingSequence: .hanningDenormalized, count: size, isHalfWindow: false)
     /// Each band's bins and tilt, for the sample rate they were computed at.
     private var bins: (sampleRate: Int, ranges: [Range<Int>], tilts: [Float])?
@@ -44,7 +45,7 @@ public final class Spectrum {
             let octaves = ranges.map { log2(sqrt(Double($0.lowerBound * $0.upperBound)) * width / 1_000) }
             bins = (sampleRate, ranges, octaves.map { tilt * Float($0) })
         }
-        let magnitudes = magnitudes(vDSP.multiply(samples, window))
+        let magnitudes = magnitudes(vDSP.multiply(samples, Self.window))
         let levels = zip(bins?.ranges ?? [], bins?.tilts ?? []).map { range, tilt in
             // A sine of amplitude A at a bin's centre reads A·size/2 there: Hann halves it, the real FFT doubles it.
             let amplitude = (magnitudes[range].max() ?? 0) * 2 / Float(Self.size)
@@ -53,6 +54,14 @@ public final class Spectrum {
         let fallen = Float(elapsed) * Self.fall
         shown = shown.count == levels.count ? zip(levels, shown).map { max($0, $1 - fallen) } : levels
         return shown
+    }
+
+    /// The bands for the `size` samples that end at `time` in the track, read from `tap`: silence where it has none
+    /// (no tap, or not decoded there yet). `now` as in `levels(of:sampleRate:at:)`.
+    public func levels(from tap: AudioTap?, at time: TimeInterval, now: TimeInterval) -> [Float] {
+        let rate = tap?.sampleRate ?? 0
+        let samples = tap?.samples(endingAt: time, count: Self.size) ?? [Float](repeating: 0, count: Self.size)
+        return levels(of: samples, sampleRate: rate > 0 ? rate : 48_000, at: now)
     }
 
     /// Each bin's magnitude, from DC to just below the Nyquist frequency.

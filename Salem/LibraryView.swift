@@ -579,8 +579,8 @@ struct PlayOrPlaying: View {
 }
 
 /// Marks what's playing: four bars that follow the music, from the bass to the treble (the visualizer's spectrum, plan
-/// D24, 20 times a second: a small mark needs no more). Still while paused. Over AirPlay, with no samples, an animated
-/// symbol instead.
+/// D24, 20 times a second: a small mark needs no more). Still while paused. With Reduce Motion, or over AirPlay with no
+/// samples, an animated symbol instead, as the visualizer gives way to the cover there.
 /// The accent is read directly, not from `.tint`: track rows are buttons tinted `.primary` so their text isn't all in
 /// the accent.
 struct PlayingIndicator: View {
@@ -588,9 +588,10 @@ struct PlayingIndicator: View {
     @AppStorage(Accent.key) private var accent = Accent.red
     @ScaledMetric private var side: CGFloat = 17
     @State private var spectrum = Spectrum(bands: 4)
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        if app.engine?.isOnAirPlay == true {
+        if reduceMotion || app.engine?.isOnAirPlay == true {
             Image(systemName: "waveform")
                 .foregroundStyle(accent.color)
                 .symbolEffect(.variableColor.iterative, isActive: app.player?.isPlaying ?? false)
@@ -602,7 +603,8 @@ struct PlayingIndicator: View {
 
     private var bars: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 20, paused: !(app.player?.isPlaying ?? false))) { timeline in
-            let levels = levels(at: timeline.date)
+            let levels = spectrum.levels(
+                from: app.engine?.tap, at: app.engine?.elapsed ?? 0, now: timeline.date.timeIntervalSinceReferenceDate)
             Canvas { context, size in
                 let unit = size.width / CGFloat(levels.count * 3 - 1)  // bars two units wide, one apart
                 for (index, level) in levels.enumerated() {
@@ -619,17 +621,6 @@ struct PlayingIndicator: View {
         .onDisappear { AudioTap.reading(false) }
         .accessibilityElement()
         .accessibilityLabel("Now playing")
-    }
-
-    /// The bands at the player's position; silence while there are no samples there.
-    private func levels(at date: Date) -> [Float] {
-        let tap = app.engine?.tap
-        let rate = tap?.sampleRate ?? 0
-        let samples =
-            tap?.samples(endingAt: app.engine?.elapsed ?? 0, count: Spectrum.size)
-            ?? [Float](repeating: 0, count: Spectrum.size)
-        return spectrum.levels(
-            of: samples, sampleRate: rate > 0 ? rate : 48_000, at: date.timeIntervalSinceReferenceDate)
     }
 }
 

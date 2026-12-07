@@ -37,7 +37,7 @@ enum VisualizerStyle {
 
 /// What every visualizer shares (plan D24): a black square in the cover's place, redrawn every frame on the GPU with the
 /// playing item's samples at the player's position, under the phosphor (Phosphor.metal) with the glow and scanlines
-/// each one asks for. Frozen while paused. The tap copies samples only while one is on screen. A new visualizer is a
+/// each one asks for. Frozen while paused. The tap copies samples only while one (or a playing mark) is shown. A new visualizer is a
 /// `draw` function.
 struct Visualizer: View {
     let engine: AVQueuePlayerEngine
@@ -140,11 +140,8 @@ struct SpectrumAnalyzer: View {
     var body: some View {
         Visualizer(engine: engine, isPlaying: isPlaying, label: "Spectrum", scanlines: scanlines) {
             context, size, tap, time in
-            let rate = tap?.sampleRate ?? 0
-            let samples =
-                tap?.samples(endingAt: time, count: Spectrum.size) ?? [Float](repeating: 0, count: Spectrum.size)
             // The bars fall by the track's clock, which stands still while paused, as the drawing does.
-            let levels = spectrum.levels(of: samples, sampleRate: rate > 0 ? rate : 48_000, at: time)
+            let levels = spectrum.levels(from: tap, at: time, now: time)
             let inset = max(size.width / 16, Visualizer.glowRadius)  // room for the glow
             let slot = (size.width - 2 * inset) / CGFloat(levels.count)
             let bottom = size.height - inset
@@ -204,10 +201,8 @@ struct VisualizerSettings: View {
                 Picker("Frame Rate", selection: $frameRate) {
                     ForEach(VisualizerStyle.frameRates, id: \.self) { Text("\($0) fps") }
                 }
-            } footer: {
-                if let hint = hint(isPlaying: isPlaying) { Text(hint) }
             }
-            Section("Oscilloscope") {
+            Section {
                 if let engine { preview(Oscilloscope(engine: engine, isPlaying: isPlaying)) }
                 // Folded by default: the screen opens on the visualizers, and one opened alone keeps its preview in view.
                 DisclosureGroup("Customize") {
@@ -218,6 +213,11 @@ struct VisualizerSettings: View {
                     slider("Glow", value: $glow, in: 0...1, standard: VisualizerStyle.glow)
                     Toggle("Scanlines", isOn: $oscilloscopeScanlines)
                 }
+            } header: {
+                Text("Oscilloscope")
+            } footer: {
+                // About both previews, so under the first.
+                if let hint = hint(isPlaying: isPlaying) { Text(hint) }
             }
             Section("Spectrum") {
                 if let engine { preview(SpectrumAnalyzer(engine: engine, isPlaying: isPlaying)) }

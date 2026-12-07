@@ -37,8 +37,7 @@ jobs:
       # The visualizer's shader (Salem/Phosphor.metal) needs the Metal Toolchain, a separate Xcode component. Downloaded
       # only if the image doesn't have it.
       - name: Install the Metal Toolchain
-        run: |
-          xcodebuild -showComponent MetalToolchain | grep -q "Status: installed" || xcodebuild -downloadComponent MetalToolchain
+        run: make metal
 
       # A fresh runner's first simulator boot takes minutes, long enough for xcodebuild's test runner to give up
       # ("The test runner hung before establishing connection"). Boot it first and wait. The image has an

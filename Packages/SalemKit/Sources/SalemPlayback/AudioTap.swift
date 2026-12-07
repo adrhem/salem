@@ -23,8 +23,9 @@ public final class AudioTap: Sendable {
     /// Set by the tap's prepare callback; 0 until then, or when the format isn't 32-bit float.
     private let rate = Atomic<Int>(0)
 
-    /// Visualizers on screen. With none, the callback copies nothing (plan D24: it costs only while seen); one that
-    /// appears draws flat until the tap decodes past the position again (~0.1–0.4 s).
+    /// Visualizers and playing marks on screen, as SwiftUI counts them: one under a sheet, or with the screen locked,
+    /// still counts. With none, the callback copies nothing (plan D24); one that appears draws flat until the tap
+    /// decodes past the position again (~0.1–0.4 s).
     private static let readers = Atomic<Int>(0)
 
     init() {}
@@ -121,12 +122,12 @@ public final class AudioTap: Sendable {
         let end = written.load(ordering: .acquiring)
         let rate = self.rate.load(ordering: .relaxed)
         guard rate > 0, count <= Self.capacity / 2 else { return nil }
-        let last =
-            anchorIndex.load(ordering: .relaxed) + Int(time * Double(rate))
-            - anchorPosition.load(ordering: .relaxed)
+        let anchor = anchorIndex.load(ordering: .relaxed)
+        let last = anchor + Int(time * Double(rate)) - anchorPosition.load(ordering: .relaxed)
         let first = last - count
-        // Half the ring is kept back, so the writer never reaches what's being copied.
-        guard first >= max(0, end - Self.capacity / 2), last <= end else { return nil }
+        // Nothing from before the anchor: it's another place in the track (before a seek), or another time (before the
+        // tap paused with no reader). Half the ring is kept back, so the writer never reaches what's being copied.
+        guard first >= max(anchor, end - Self.capacity / 2), last <= end else { return nil }
         let mask = Self.capacity - 1
         return (first..<last).map { ring[$0 & mask] }
     }

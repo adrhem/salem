@@ -88,7 +88,7 @@ public final class AVQueuePlayerEngine: PlaybackEngine {
             routeChanges = NotificationCenter.default.addObserver(
                 forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main
             ) { [weak self] _ in
-                Task { @MainActor in self?.isOnAirPlay = Self.routeIsAirPlay }
+                MainActor.assumeIsolated { self?.isOnAirPlay = Self.routeIsAirPlay }  // delivered on the main queue
             }
         #endif
     }

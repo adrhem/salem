@@ -3,8 +3,9 @@ import Testing
 
 @testable import SalemPlayback
 
-/// The real engine, muted, on two short generated files: the queue must advance once per track and then end.
-@MainActor
+/// The real engine, muted, on two short generated files: the queue must advance once per track and then end. Serialized:
+/// the tap's tests share its count of readers, which is global.
+@MainActor @Suite(.serialized)
 struct AVQueuePlayerEngineTests {
     @Test func advancesFromCurrentItemThenEnds() async throws {
         let first = try silence(named: "first")
@@ -102,31 +103,54 @@ struct AVQueuePlayerEngineTests {
     @Test func tapWrapsAcrossTheRingsEnd() {
         AudioTap.reading(true)
         defer { AudioTap.reading(false) }
+        let tap = stereoTap()
+        for start in stride(from: 0, to: 600_000, by: 1_000) { feed(tap, at: start) }
+        let wrap = AudioTap.capacity
+        #expect(
+            tap.samples(endingAt: Double(wrap + 500) / 1_024, count: 1_000)
+                == (wrap - 500..<wrap + 500).map(Float.init))
+    }
+
+    /// With no reader the tap skips what's decoded; when one comes back, it starts again from there, and what it kept
+    /// from before isn't passed off as the samples just before: those are missing until decoded.
+    @Test func tapGivesNothingFromBeforeAPause() {
+        let tap = stereoTap()
+        AudioTap.reading(true)
+        for start in stride(from: 0, to: 10_000, by: 1_000) { feed(tap, at: start) }
+        AudioTap.reading(false)
+        for start in stride(from: 10_000, to: 60_000, by: 1_000) { feed(tap, at: start) }  // skipped
+        AudioTap.reading(true)
+        defer { AudioTap.reading(false) }
+        for start in stride(from: 60_000, to: 62_000, by: 1_000) { feed(tap, at: start) }
+        #expect(tap.samples(endingAt: 60_500.0 / 1_024, count: 1_000) == nil)  // starts at 59,500: not kept
+        #expect(tap.samples(endingAt: 61_500.0 / 1_024, count: 1_000) == (60_500..<61_500).map(Float.init))
+    }
+
+    /// A tap prepared for interleaved stereo at 1,024 Hz, as the player's would be.
+    func stereoTap() -> AudioTap {
         let tap = AudioTap()
         tap.prepare(
             AudioStreamBasicDescription(
                 mSampleRate: 1_024, mFormatID: kAudioFormatLinearPCM, mFormatFlags: kAudioFormatFlagIsFloat,
                 mBytesPerPacket: 8, mFramesPerPacket: 1, mBytesPerFrame: 8, mChannelsPerFrame: 2, mBitsPerChannel: 32,
                 mReserved: 0))
+        return tap
+    }
+
+    /// Writes 1,000 frames that start at `start` in the track, each one's mono worth its own position.
+    func feed(_ tap: AudioTap, at start: Int) {
         var block = [Float](repeating: 0, count: 2_000)
-        for start in stride(from: 0, to: 600_000, by: 1_000) {
-            for frame in 0..<1_000 { block[2 * frame] = Float(2 * (start + frame)) }  // right channel: 0
-            block.withUnsafeMutableBytes { bytes in
-                var list = AudioBufferList(
-                    mNumberBuffers: 1,
-                    mBuffers: AudioBuffer(
-                        mNumberChannels: 2, mDataByteSize: UInt32(bytes.count), mData: bytes.baseAddress))
-                withUnsafeMutablePointer(to: &list) {
-                    tap.write(
-                        UnsafeMutableAudioBufferListPointer($0), frames: 1_000,
-                        at: CMTime(value: CMTimeValue(start), timescale: 1_024))
-                }
+        for frame in 0..<1_000 { block[2 * frame] = Float(2 * (start + frame)) }  // right channel: 0
+        block.withUnsafeMutableBytes { bytes in
+            var list = AudioBufferList(
+                mNumberBuffers: 1,
+                mBuffers: AudioBuffer(mNumberChannels: 2, mDataByteSize: UInt32(bytes.count), mData: bytes.baseAddress))
+            withUnsafeMutablePointer(to: &list) {
+                tap.write(
+                    UnsafeMutableAudioBufferListPointer($0), frames: 1_000,
+                    at: CMTime(value: CMTimeValue(start), timescale: 1_024))
             }
         }
-        let wrap = AudioTap.capacity
-        #expect(
-            tap.samples(endingAt: Double(wrap + 500) / 1_024, count: 1_000)
-                == (wrap - 500..<wrap + 500).map(Float.init))
     }
 
     /// Decodes `url` through an asset reader, which applies a mix (volume and tap) as the player does.

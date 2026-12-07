@@ -41,6 +41,11 @@ struct SpectrumTests {
         #expect(abs(loudest(171) - loudest(11) - 4.5 * log2(171 / 11)) < 1.5)
     }
 
+    /// With no tap (or no samples at the position), every band reads silence.
+    @Test func noSamplesReadSilence() {
+        #expect(Spectrum(bands: 4).levels(from: nil, at: 1, now: 0) == [Float](repeating: Spectrum.floor, count: 4))
+    }
+
     /// Every band has bins, in order, from 40 Hz to below the Nyquist frequency, at the usual sample rates.
     @Test func bandsCoverTheRange() {
         for rate in [44_100, 48_000, 96_000, 192_000] {
