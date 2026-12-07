@@ -22,6 +22,14 @@ enum VisualizerStyle {
     static let segmented = true
     static let spectrumScanlinesKey = "visualizer.spectrum.scanlines"
     static let spectrumScanlines = true
+    /// Frames a second, for both visualizers: 60, or the screen's most if lower; 30, or 120 where the screen can.
+    static let frameRateKey = "visualizer.frameRate"
+    @MainActor static var frameRate: Int { min(60, maxFrameRate) }
+    @MainActor static var frameRates: [Int] { [30, 60, 120].filter { $0 <= maxFrameRate } }
+    @MainActor private static var maxFrameRate: Int {
+        let screen = UIApplication.shared.connectedScenes.lazy.compactMap { ($0 as? UIWindowScene)?.screen }.first
+        return screen?.maximumFramesPerSecond ?? 60
+    }
     /// How quiet a band can be and still show above a stub, in dB below full scale: 40 to 80.
     static let sensitivityKey = "visualizer.sensitivity"
     static let sensitivity = 60.0
@@ -45,9 +53,10 @@ struct Visualizer: View {
     static let glowRadius: CGFloat = 8
     /// The scanlines' spacing, in points.
     static let scanlinePeriod: CGFloat = 3
+    @AppStorage(VisualizerStyle.frameRateKey) private var frameRate = VisualizerStyle.frameRate
 
     var body: some View {
-        TimelineView(.animation(paused: !isPlaying)) { _ in
+        TimelineView(.animation(minimumInterval: 1 / Double(frameRate), paused: !isPlaying)) { _ in
             let tap = engine.tap
             let time = engine.elapsed
             Canvas { context, size in draw(&context, size, tap, time) }
@@ -184,17 +193,19 @@ struct VisualizerSettings: View {
     @AppStorage(VisualizerStyle.barsKey) private var bars = VisualizerStyle.bars
     @AppStorage(VisualizerStyle.segmentedKey) private var segmented = VisualizerStyle.segmented
     @AppStorage(VisualizerStyle.sensitivityKey) private var sensitivity = VisualizerStyle.sensitivity
+    @AppStorage(VisualizerStyle.frameRateKey) private var frameRate = VisualizerStyle.frameRate
 
     var body: some View {
         // The engine to preview with, unless there's nothing to draw.
         let engine = app.engine.flatMap { reduceMotion || $0.isOnAirPlay ? nil : $0 }
         let isPlaying = app.player?.isPlaying ?? false
         Form {
-            if let hint = hint(isPlaying: isPlaying) {
-                Section {
-                } footer: {
-                    Text(hint)
+            Section {
+                Picker("Frame Rate", selection: $frameRate) {
+                    ForEach(VisualizerStyle.frameRates, id: \.self) { Text("\($0) fps") }
                 }
+            } footer: {
+                if let hint = hint(isPlaying: isPlaying) { Text(hint) }
             }
             Section("Oscilloscope") {
                 if let engine { preview(Oscilloscope(engine: engine, isPlaying: isPlaying)) }

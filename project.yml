@@ -56,6 +56,8 @@ targets:
               - UISceneConfigurationName: CarPlay
                 UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).CarPlayScene
         UIFileSharingEnabled: true
+        # Lets the visualizers draw above 60 frames a second on a ProMotion iPhone, when chosen in Settings (plan D24).
+        CADisableMinimumFrameDurationOnPhone: true
         LSSupportsOpeningDocumentsInPlace: true
     dependencies:
       - package: SalemKit
