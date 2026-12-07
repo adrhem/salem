@@ -209,19 +209,26 @@ struct VisualizerSettings: View {
             }
             Section("Oscilloscope") {
                 if let engine { preview(Oscilloscope(engine: engine, isPlaying: isPlaying)) }
-                slider("Wave Size", value: $waveSize, in: VisualizerStyle.waveSizes, standard: VisualizerStyle.waveSize)
-                slider("Line Width", value: $lineWidth, in: 1...4, standard: VisualizerStyle.lineWidth)
-                slider("Glow", value: $glow, in: 0...1, standard: VisualizerStyle.glow)
-                Toggle("Scanlines", isOn: $oscilloscopeScanlines)
+                // Folded by default: the screen opens on the visualizers, and one opened alone keeps its preview in view.
+                DisclosureGroup("Customize") {
+                    slider(
+                        "Wave Size", value: $waveSize, in: VisualizerStyle.waveSizes, standard: VisualizerStyle.waveSize
+                    )
+                    slider("Line Width", value: $lineWidth, in: 1...4, standard: VisualizerStyle.lineWidth)
+                    slider("Glow", value: $glow, in: 0...1, standard: VisualizerStyle.glow)
+                    Toggle("Scanlines", isOn: $oscilloscopeScanlines)
+                }
             }
             Section("Spectrum") {
                 if let engine { preview(SpectrumAnalyzer(engine: engine, isPlaying: isPlaying)) }
-                Picker("Bars", selection: $bars) {
-                    ForEach([16, 32, 48], id: \.self) { Text("\($0)") }
+                DisclosureGroup("Customize") {
+                    Picker("Bars", selection: $bars) {
+                        ForEach([16, 32, 48], id: \.self) { Text("\($0)") }
+                    }
+                    Toggle("Segmented Bars", isOn: $segmented)
+                    Toggle("Scanlines", isOn: $spectrumScanlines)
+                    slider("Sensitivity", value: $sensitivity, in: 40...80, standard: VisualizerStyle.sensitivity)
                 }
-                Toggle("Segmented Bars", isOn: $segmented)
-                Toggle("Scanlines", isOn: $spectrumScanlines)
-                slider("Sensitivity", value: $sensitivity, in: 40...80, standard: VisualizerStyle.sensitivity)
             }
         }
         .navigationTitle("Visualizer")
