@@ -100,7 +100,7 @@ Adding a module: create `Sources/<Name>/` and `Tests/<Name>Tests/` with at least
 - **iOS and Apple Music conventions aren't explained** (Shuffle, Repeat Off/All/One).
 - **Help text is short**: one sentence, ideally under 8 words. A concrete example beats an abstract explanation.
 - **Don't describe the UI** ("tap the Rules button"); name the destination: "in Rules".
-- **Settings sections in this order**: Playback, Sync, Appearance, then anything else.
+- **Settings in this order**: Playback, Sync and Visualizer, each a row that opens its own screen; then Appearance inline; About last.
 
 ## Now Playing layout
 
@@ -143,4 +143,4 @@ Adding a module: create `Sources/<Name>/` and `Tests/<Name>Tests/` with at least
 | D22 | Least Played First: a per-playlist rule under Shuffle, weighted by the app-wide play counts (Efraimidis–Spirakis); no "most played first" | Approved | Only what comes first changes; every cycle stays a full permutation. App-wide counts already hold the history and playlists overlap; most played first would feed itself (plan D22). |
 | D23 | Most Played: an automatic playlist first on the shelf; top 100 over the last 7 days, 30 days or all time, one playlist (rules, queue) per period | Approved | Rolling windows never start empty; the dated plays (migration v6) count a period, `trackPlay` all time. Its queue follows the ranking when it's played again, not on every play (plan D23). |
 | D24 | Visualizer: a read-only `MTAudioProcessingTap` on each item's mix, a `vDSP` FFT, drawn on the GPU (`Canvas` under a Metal shader) in place of the cover in Now Playing | Approved | Changes no sample, so fidelity and gapless stay; samples stamped with their track time keep the drawing in sync on any output; the tap copies nothing while no visualizer or playing mark is shown (plan D24). |
-| D25 | Listen without downloading = download on play into a cache of a size the user sets; no real streaming | Approved (direction) | Keeps D2's exact seeks and gapless with no server of our own to serve chunks; the cache evicts the playlists played least recently, never folders kept downloaded (plan D25, Phase 10). |
+| D25 | Listen without downloading = download on play into a cache of a size the user sets; no real streaming; a track not yet downloaded has a provisional ID, renamed to its SHA-256 on first download | Approved | Keeps D2's exact seeks and gapless with no server of our own to serve chunks; plays happen only on downloaded tracks, so D17's counts need no change. The cache (GB) evicts per track, least recently listened first, never folders kept downloaded (plan D25, Phase 10). |
