@@ -1,0 +1,75 @@
+import Accelerate
+
+/// The visualizer's analysis (plan D24): the level of each of `bandCount` log-spaced frequency bands, in dB, from the
+/// `size` samples at the player's position. A Hann window, then a real FFT (vDSP); each band takes its loudest bin, so
+/// a pure tone reads its own level (a full-scale sine is 0 dB). Bands rise at once and fall at `fall` dB a second, as
+/// in the classic desktop players.
+public struct Spectrum {
+    /// Samples per analysis: ~43 ms at 48 kHz, in bins ~23 Hz wide.
+    public static let size = 2_048
+    /// How fast a band falls when the music gets quieter, in dB a second.
+    static let fall: Float = 40
+    /// The quietest level reported, in dB: silence.
+    public static let floor: Float = -100
+    /// The frequencies drawn, in Hz; the top comes down to the Nyquist frequency at low sample rates.
+    static let frequencies = 40.0...16_000.0
+
+    public let bandCount: Int
+    private let fft = vDSP.FFT(log2n: 11, radix: .radix2, ofType: DSPSplitComplex.self)!  // 2^11 = size
+    private let window = vDSP.window(
+        ofType: Float.self, usingSequence: .hanningDenormalized, count: size, isHalfWindow: false)
+    /// Each band's bins, for the sample rate they were computed at.
+    private var bins: (sampleRate: Int, ranges: [Range<Int>])?
+    private var shown: [Float] = []
+
+    public init(bands: Int) { bandCount = bands }
+
+    /// The bands' levels for `samples` (`size` of them, mono, at `sampleRate`), `elapsed` seconds after the last call.
+    public mutating func levels(of samples: [Float], sampleRate: Int, after elapsed: TimeInterval) -> [Float] {
+        precondition(samples.count == Self.size)
+        if bins?.sampleRate != sampleRate { bins = (sampleRate, Self.ranges(bands: bandCount, sampleRate: sampleRate)) }
+        let magnitudes = magnitudes(vDSP.multiply(samples, window))
+        let levels = (bins?.ranges ?? []).map { range in
+            // A sine of amplitude A at a bin's centre reads A·size/2 there: Hann halves it, the real FFT doubles it.
+            let amplitude = (magnitudes[range].max() ?? 0) * 2 / Float(Self.size)
+            return max(20 * log10(amplitude), Self.floor)
+        }
+        let fallen = Float(elapsed) * Self.fall
+        shown = shown.count == levels.count ? zip(levels, shown).map { max($0, $1 - fallen) } : levels
+        return shown
+    }
+
+    /// Each bin's magnitude, from DC to just below the Nyquist frequency.
+    private func magnitudes(_ samples: [Float]) -> [Float] {
+        let half = Self.size / 2
+        var real = [Float](repeating: 0, count: half)
+        var imaginary = [Float](repeating: 0, count: half)
+        var magnitudes = [Float](repeating: 0, count: half)
+        real.withUnsafeMutableBufferPointer { real in
+            imaginary.withUnsafeMutableBufferPointer { imaginary in
+                guard let realp = real.baseAddress, let imagp = imaginary.baseAddress else { return }
+                var split = DSPSplitComplex(realp: realp, imagp: imagp)
+                // The real FFT takes the samples as `half` complex numbers: even ones real, odd ones imaginary.
+                samples.withUnsafeBytes { bytes in
+                    guard let pairs = bytes.bindMemory(to: DSPComplex.self).baseAddress else { return }
+                    vDSP_ctoz(pairs, 2, &split, 1, vDSP_Length(half))
+                }
+                fft.forward(input: split, output: &split)
+                vDSP.absolute(split, result: &magnitudes)
+            }
+        }
+        return magnitudes
+    }
+
+    /// The bins whose centres fall in each band. A narrow band at the bottom, with no centre in it, takes the next bin.
+    static func ranges(bands: Int, sampleRate: Int) -> [Range<Int>] {
+        let width = Double(sampleRate) / Double(size)
+        let low = frequencies.lowerBound
+        let high = min(frequencies.upperBound, Double(sampleRate) / 2 - width)
+        let edge = { (band: Int) in low * pow(high / low, Double(band) / Double(bands)) / width }
+        return (0..<bands).map { band in
+            let first = Int(edge(band).rounded(.up))
+            return first..<max(first + 1, Int(edge(band + 1).rounded(.up)))
+        }
+    }
+}
