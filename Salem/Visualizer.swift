@@ -62,3 +62,48 @@ struct Oscilloscope: View {
         }
     }
 }
+
+/// The spectrum, as bars from the bass to the treble that rise at once and fall slowly, lit as the level meters of old
+/// hi-fi: green, then yellow, red at the top. Not the accent: here the color says how loud. Low while there are no
+/// samples at the player's position.
+struct SpectrumAnalyzer: View {
+    let engine: AVQueuePlayerEngine
+    let isPlaying: Bool
+    /// The levels drawn, in dB: a band at the bottom shows a stub, one at the top the full height.
+    var range: ClosedRange<Float> = -60 ... -10
+    /// The space between bars, as a share of each bar's slot.
+    var gap: CGFloat = 0.25
+    // ponytail: at 2,048 samples a bin is ~23 Hz wide, so the lowest bars share a bin and move together; a longer FFT
+    // for the bass would split them.
+    @State private var spectrum = Spectrum(bands: 32)
+    private static let colors = Gradient(stops: [
+        .init(color: .green, location: 0.5), .init(color: .yellow, location: 0.75), .init(color: .red, location: 1),
+    ])
+
+    var body: some View {
+        Visualizer(engine: engine, isPlaying: isPlaying, label: "Spectrum") { context, size, tap, time in
+            let rate = tap?.sampleRate ?? 0
+            let samples =
+                tap?.samples(endingAt: time, count: Spectrum.size) ?? [Float](repeating: 0, count: Spectrum.size)
+            // The bars fall by the track's clock, which stands still while paused, as the drawing does.
+            let levels = spectrum.levels(of: samples, sampleRate: rate > 0 ? rate : 48_000, at: time)
+            let inset = size.width / 16
+            let slot = (size.width - 2 * inset) / CGFloat(levels.count)
+            let bottom = size.height - inset
+            var bars = Path()
+            for (index, level) in levels.enumerated() {
+                let share = CGFloat(min(max((level - range.lowerBound) / (range.upperBound - range.lowerBound), 0), 1))
+                let height = max(share * (bottom - inset), 2)
+                bars.addRect(
+                    CGRect(
+                        x: inset + (CGFloat(index) + gap / 2) * slot, y: bottom - height, width: slot * (1 - gap),
+                        height: height))
+            }
+            // One gradient over the whole height, so a bar turns yellow, then red, only as it gets that high.
+            context.fill(
+                bars,
+                with: .linearGradient(
+                    Self.colors, startPoint: CGPoint(x: 0, y: bottom), endPoint: CGPoint(x: 0, y: inset)))
+        }
+    }
+}

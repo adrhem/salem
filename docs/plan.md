@@ -410,9 +410,9 @@ Ordered by dependency. Every step ends with something verifiable and a proposed 
 - [x] **Spike, on an iPhone, no UI beyond a debug readout:** a read-only tap on every item's mix. Measure: a gapless album with ReplayGain on still plays without a gap or click (this also closes Phase 7's last check); the tap receives audio on the speaker, wired and Bluetooth headphones, AirPlay and CarPlay; the time it reports matches `currentTime()` once the output's latency is accounted for; setting or clearing the mix on the playing item doesn't glitch; CPU with the tap on. Results go into D24.
 - [x] `SalemPlayback`: the tap and its lock-free ring buffer of samples stamped with their time in the track; on only while something reads it (`AudioTap.reading`).
 - [x] The analysis (`vDSP` FFT, log bands, falling peaks), with tests on generated tones: `Spectrum`.
-- [ ] Oscilloscope with `TimelineView` + `Canvas` (triggered on a rising zero, frozen while paused), as a page beside the cover, also picked in its context menu; Reduce Motion keeps the cover.
+- [x] Oscilloscope with `TimelineView` + `Canvas` (triggered on a rising zero, frozen while paused), as a page beside the cover, also picked in its context menu; Reduce Motion keeps the cover.
 - [x] The playing mark (`PlayingIndicator`): four spectrum bars instead of an animated symbol.
-- [ ] Spectrum, as another page.
+- [x] Spectrum, as another page: 32 bars lit green, yellow and red by height, as old hi-fi level meters.
 - [ ] Over AirPlay (no samples), the visualizer's pages show the cover.
 - [ ] A Metal shader style (glow, trails), measured on the smallest iOS 27 iPhone.
 - **Verify:** on an iPhone, the bars follow the music in time on the speaker and on Bluetooth headphones; a gapless album stays gapless; battery and frame rate stay steady with the screen on.

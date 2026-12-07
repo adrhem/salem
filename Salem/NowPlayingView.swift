@@ -121,7 +121,7 @@ struct NowPlayingView: View {
     }
 
     enum Page: String {
-        case cover, oscilloscope
+        case cover, oscilloscope, spectrum
     }
 
     /// The cover, or the visualizer in its place: pages swiped sideways, with dots, or picked in the context menu
@@ -146,6 +146,9 @@ struct NowPlayingView: View {
                 Oscilloscope(engine: engine, isPlaying: isPlaying)
                     .contextMenu { pagePicker }
                     .tag(Page.oscilloscope)
+                SpectrumAnalyzer(engine: engine, isPlaying: isPlaying)
+                    .contextMenu { pagePicker }
+                    .tag(Page.spectrum)
             }
             .tabViewStyle(.page)
             .indexViewStyle(.page(backgroundDisplayMode: .always))
@@ -158,6 +161,7 @@ struct NowPlayingView: View {
         Picker("Show", selection: $page) {
             Label("Cover", systemImage: "photo").tag(Page.cover)
             Label("Oscilloscope", systemImage: "waveform.path").tag(Page.oscilloscope)
+            Label("Spectrum", systemImage: "chart.bar.fill").tag(Page.spectrum)
         }
         .pickerStyle(.inline)
     }
