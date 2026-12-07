@@ -198,9 +198,9 @@ struct VisualizerSettings: View {
             }
             Section("Oscilloscope") {
                 if let engine { preview(Oscilloscope(engine: engine, isPlaying: isPlaying)) }
-                slider("Wave Size", value: $waveSize, in: VisualizerStyle.waveSizes)
-                slider("Line Width", value: $lineWidth, in: 1...4)
-                slider("Glow", value: $glow, in: 0...1)
+                slider("Wave Size", value: $waveSize, in: VisualizerStyle.waveSizes, standard: VisualizerStyle.waveSize)
+                slider("Line Width", value: $lineWidth, in: 1...4, standard: VisualizerStyle.lineWidth)
+                slider("Glow", value: $glow, in: 0...1, standard: VisualizerStyle.glow)
                 Toggle("Scanlines", isOn: $oscilloscopeScanlines)
             }
             Section("Spectrum") {
@@ -210,7 +210,7 @@ struct VisualizerSettings: View {
                 }
                 Toggle("Segmented Bars", isOn: $segmented)
                 Toggle("Scanlines", isOn: $spectrumScanlines)
-                slider("Sensitivity", value: $sensitivity, in: 40...80)
+                slider("Sensitivity", value: $sensitivity, in: 40...80, standard: VisualizerStyle.sensitivity)
             }
         }
         .navigationTitle("Visualizer")
@@ -228,13 +228,33 @@ struct VisualizerSettings: View {
         visualizer.frame(height: 200).frame(maxWidth: .infinity)
     }
 
-    /// A slider under its label, so a long label (in any language) leaves the slider its width.
+    /// A slider under its label, so a long label (in any language) leaves the slider its width. The `standard` value
+    /// (the default) sits in the middle, each half running evenly to its end of `range`; the slider holds there while
+    /// the finger stays within `Self.detent` of it, with a tap felt on the way in, so the default is easy to find again.
+    /// `standard` must lie strictly inside `range`.
     private func slider(
-        _ title: LocalizedStringKey, value: Binding<Double>, in range: ClosedRange<Double>
+        _ title: LocalizedStringKey, value: Binding<Double>, in range: ClosedRange<Double>, standard: Double
     ) -> some View {
-        VStack(alignment: .leading) {
+        let (low, high) = (standard - range.lowerBound, range.upperBound - standard)
+        let position = Binding {  // 0 to 1, the default at 0.5
+            let value = value.wrappedValue
+            return value < standard ? 0.5 * (value - range.lowerBound) / low : 0.5 + 0.5 * (value - standard) / high
+        } set: { position in
+            value.wrappedValue =
+                abs(position - 0.5) <= Self.detent
+                ? standard
+                : position < 0.5 ? range.lowerBound + 2 * position * low : standard + 2 * (position - 0.5) * high
+        }
+        return VStack(alignment: .leading) {
             Text(title).accessibilityHidden(true)  // the slider reads it
-            Slider(value: value, in: range) { Text(title) }
+            Slider(value: position, in: 0...1) { Text(title) }
+                .accessibilityValue(Text(value.wrappedValue, format: .number.precision(.fractionLength(0...2))))
+        }
+        .sensoryFeedback(.impact(weight: .light), trigger: value.wrappedValue == standard) { _, isStandard in
+            isStandard
         }
     }
+
+    /// How far on either side of the middle a slider holds at its default, as a share of its length.
+    private static let detent = 0.075
 }
