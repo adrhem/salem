@@ -83,6 +83,37 @@ struct AVQueuePlayerEngineTests {
         #expect(tap.samples(endingAt: 0.3, count: 1_024) == nil)
     }
 
+    /// The tap mixes interleaved stereo down to mono, and a block that doesn't fit before the ring's end goes on at its
+    /// start: 600 blocks of 1,000 frames (more than the ring's 2^19), each frame's mono worth its own index, come back
+    /// in order across the wrap. The player's blocks split like this after a seek.
+    @Test func tapWrapsAcrossTheRingsEnd() {
+        let tap = AudioTap()
+        tap.prepare(
+            AudioStreamBasicDescription(
+                mSampleRate: 1_024, mFormatID: kAudioFormatLinearPCM, mFormatFlags: kAudioFormatFlagIsFloat,
+                mBytesPerPacket: 8, mFramesPerPacket: 1, mBytesPerFrame: 8, mChannelsPerFrame: 2, mBitsPerChannel: 32,
+                mReserved: 0))
+        var block = [Float](repeating: 0, count: 2_000)
+        for start in stride(from: 0, to: 600_000, by: 1_000) {
+            for frame in 0..<1_000 { block[2 * frame] = Float(2 * (start + frame)) }  // right channel: 0
+            block.withUnsafeMutableBytes { bytes in
+                var list = AudioBufferList(
+                    mNumberBuffers: 1,
+                    mBuffers: AudioBuffer(
+                        mNumberChannels: 2, mDataByteSize: UInt32(bytes.count), mData: bytes.baseAddress))
+                withUnsafeMutablePointer(to: &list) {
+                    tap.write(
+                        UnsafeMutableAudioBufferListPointer($0), frames: 1_000,
+                        at: CMTime(value: CMTimeValue(start), timescale: 1_024))
+                }
+            }
+        }
+        let wrap = AudioTap.capacity
+        #expect(
+            tap.samples(endingAt: Double(wrap + 500) / 1_024, count: 1_000)
+                == (wrap - 500..<wrap + 500).map(Float.init))
+    }
+
     /// Decodes `url` through an asset reader, which applies a mix (volume and tap) as the player does.
     func read(_ url: URL, mix: AVAudioMix) async throws -> [Float] {
         let asset = AVURLAsset(url: url)

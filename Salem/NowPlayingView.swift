@@ -496,9 +496,7 @@ struct MiniPlayer: View {
             TimelineView(.animation) { _ in
                 let time = engine.elapsed
                 let status = engine.tap?.status(at: time)
-                let level = engine.tap?.samples(endingAt: time, count: 2_048).map { samples in
-                    20 * log10(max(sqrt(samples.reduce(0) { $0 + $1 * $1 } / Float(samples.count)), 1e-6))
-                }
+                let level = level(at: time)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(
                         status.map {
@@ -515,6 +513,39 @@ struct MiniPlayer: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(8)
                 .background(.ultraThinMaterial, in: .rect(cornerRadius: 8))
+            }
+            .task { await log() }
+        }
+
+        /// The RMS of the 2,048 samples ending at `time`, in dB.
+        private func level(at time: TimeInterval) -> Float? {
+            engine.tap?.samples(endingAt: time, count: 2_048).map { samples in
+                20 * log10(max(sqrt(samples.reduce(0) { $0 + $1 * $1 } / Float(samples.count)), 1e-6))
+            }
+        }
+
+        /// One line a second on stderr, read on the Mac through `devicectl device process launch --console`: "ahead"
+        /// is a sawtooth (the tap decodes in blocks), so its range over 20 readings, next to the latency iOS reports for
+        /// the route.
+        private func log() async {
+            var range: (low: Double, high: Double)?
+            for reading in 1... {
+                try? await Task.sleep(for: .milliseconds(50))
+                if Task.isCancelled { return }
+                let time = engine.elapsed
+                guard let status = engine.tap?.status(at: time) else { continue }
+                range = (min(range?.low ?? .infinity, status.ahead), max(range?.high ?? -.infinity, status.ahead))
+                guard reading.isMultiple(of: 20), let (low, high) = range else { continue }
+                range = nil
+                let session = AVAudioSession.sharedInstance()
+                let route = session.currentRoute.outputs.map(\.portType.rawValue).joined(separator: "+")
+                let level = level(at: time)
+                let line = String(
+                    format:
+                        "TAP t %.2f · ahead %.3f–%.3f s · route %@ latency %.3f s io %.3f s · %d Hz · tap %.3f%% · %@\n",
+                    time, low, high, route, session.outputLatency, session.ioBufferDuration, status.sampleRate,
+                    status.load * 100, level.map { String(format: "%.1f dB", $0) } ?? "no level")
+                FileHandle.standardError.write(Data(line.utf8))
             }
         }
     }

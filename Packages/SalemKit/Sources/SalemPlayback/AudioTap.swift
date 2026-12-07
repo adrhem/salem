@@ -1,4 +1,5 @@
 import AVFoundation
+import Accelerate
 import MediaToolbox
 import Synchronization
 
@@ -66,13 +67,13 @@ public final class AudioTap: Sendable {
         return of(tap)
     }
 
-    private func prepare(_ format: AudioStreamBasicDescription) {
+    func prepare(_ format: AudioStreamBasicDescription) {
         let float = format.mFormatFlags & kAudioFormatFlagIsFloat != 0 && format.mBitsPerChannel == 32
         sampleRate.store(float ? Int(format.mSampleRate) : 0, ordering: .releasing)
     }
 
     /// Real-time thread: copies `frames` frames starting at `start` in the track, averaged across channels.
-    private func write(_ buffers: UnsafeMutableAudioBufferListPointer, frames: Int, at start: CMTime) {
+    func write(_ buffers: UnsafeMutableAudioBufferListPointer, frames: Int, at start: CMTime) {
         let began = mach_absolute_time()
         let rate = sampleRate.load(ordering: .acquiring)
         guard rate > 0, frames > 0, start.isNumeric else { return }
@@ -87,17 +88,23 @@ public final class AudioTap: Sendable {
         var channels = 0
         for buffer in buffers { channels += Int(buffer.mNumberChannels) }
         guard channels > 0 else { return }
-        let scale = 1 / Float(channels)
-        let mask = Self.capacity - 1
-        for frame in 0..<frames { ring[(index + frame) & mask] = 0 }
-        for buffer in buffers {
-            guard let data = buffer.mData?.assumingMemoryBound(to: Float.self) else { continue }
-            let stride = Int(buffer.mNumberChannels)
-            for frame in 0..<frames {
-                var sum: Float = 0
-                for channel in 0..<stride { sum += data[frame * stride + channel] }
-                ring[(index + frame) & mask] += sum * scale
+        var scale = 1 / Float(channels)
+        // vDSP, not a Swift loop: optimized even in a debug build, where the loop cost ~8% of real time on an iPhone.
+        // At most two runs: up to the ring's end, then from its start.
+        var done = 0
+        while done < frames {
+            let at = (index + done) & (Self.capacity - 1)
+            let count = min(frames - done, Self.capacity - at)
+            let out = ring + at
+            vDSP_vclr(out, 1, vDSP_Length(count))
+            for buffer in buffers {
+                guard let data = buffer.mData?.assumingMemoryBound(to: Float.self) else { continue }
+                let stride = Int(buffer.mNumberChannels)
+                for channel in 0..<stride {
+                    vDSP_vsma(data + done * stride + channel, stride, &scale, out, 1, out, 1, vDSP_Length(count))
+                }
             }
+            done += count
         }
         written.store(index + frames, ordering: .releasing)
         busyTicks.add(mach_absolute_time() - began, ordering: .relaxed)
