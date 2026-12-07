@@ -22,8 +22,6 @@ public final class AudioTap: Sendable {
     private let anchorPosition = Atomic<Int>(0)
     /// Set by the tap's prepare callback; 0 until then, or when the format isn't 32-bit float.
     private let sampleRate = Atomic<Int>(0)
-    /// Mach ticks spent in the callback, and the samples it handled: its cost against real time (spike readout).
-    private let busyTicks = Atomic<UInt64>(0)
 
     init() {}
 
@@ -74,7 +72,6 @@ public final class AudioTap: Sendable {
 
     /// Real-time thread: copies `frames` frames starting at `start` in the track, averaged across channels.
     func write(_ buffers: UnsafeMutableAudioBufferListPointer, frames: Int, at start: CMTime) {
-        let began = mach_absolute_time()
         let rate = sampleRate.load(ordering: .acquiring)
         guard rate > 0, frames > 0, start.isNumeric else { return }
         let index = written.load(ordering: .relaxed)  // this thread is the only writer
@@ -107,7 +104,6 @@ public final class AudioTap: Sendable {
             done += count
         }
         written.store(index + frames, ordering: .releasing)
-        busyTicks.add(mach_absolute_time() - began, ordering: .relaxed)
     }
 
     /// The `count` samples that end at `time` in the track, or nil when they aren't decoded yet (or no longer kept).
@@ -125,16 +121,16 @@ public final class AudioTap: Sendable {
         return (first..<last).map { ring[$0 & mask] }
     }
 
-    /// For the spike's readout: how far ahead of `time` the tap has decoded (seconds), the sample rate, and the
-    /// callback's share of real time.
-    public func status(at time: TimeInterval) -> (ahead: TimeInterval, sampleRate: Int, load: Double)? {
-        let end = written.load(ordering: .acquiring)
-        let rate = sampleRate.load(ordering: .relaxed)
-        guard rate > 0, end > 0 else { return nil }
-        let decoded = anchorPosition.load(ordering: .relaxed) + end - anchorIndex.load(ordering: .relaxed)
-        var timebase = mach_timebase_info()
-        mach_timebase_info(&timebase)
-        let busy = Double(busyTicks.load(ordering: .relaxed)) * Double(timebase.numer) / Double(timebase.denom) / 1e9
-        return (Double(decoded) / Double(rate) - time, rate, busy / (Double(end) / Double(rate)))
+    /// The oscilloscope's trace at `time`: `count` samples starting where the wave first rises through zero, within
+    /// the `count` before them, so a steady tone stands still instead of sliding (a scope's trigger); nil as `samples`.
+    public func trace(endingAt time: TimeInterval, count: Int) -> ArraySlice<Float>? {
+        samples(endingAt: time, count: 2 * count).map { Self.triggered($0, count: count) }
+    }
+
+    /// `count` samples of `samples` (twice as many) from the first rise through zero in their first half, or the last
+    /// `count` when there's none (silence, a low tone).
+    static func triggered(_ samples: [Float], count: Int) -> ArraySlice<Float> {
+        let start = (1...count).first { samples[$0 - 1] < 0 && samples[$0] >= 0 } ?? count
+        return samples[start..<start + count]
     }
 }

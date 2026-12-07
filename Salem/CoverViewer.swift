@@ -90,8 +90,12 @@ extension View {
     /// Copy and Share on a long press, in the system's context menu, as Photos offers them: the stored cover (at most
     /// 1,500 px). The image is read only when copied; Share hands over the file. The preview is the cover alone: in a
     /// List row (a playlist's header) the menu would otherwise lift the whole row, title and buttons included.
-    func coverActions(_ url: URL?) -> some View {
+    func coverActions(_ url: URL?) -> some View { coverActions(url) { EmptyView() } }
+
+    /// Copy and Share, then `more` (Now Playing's choice of cover or visualizer).
+    func coverActions(_ url: URL?, @ViewBuilder more: () -> some View) -> some View {
         contextMenu {
+            more()
             if let url {
                 Button("Copy", systemImage: "doc.on.doc") {
                     // The stored JPEG as is (D16), not decoded and encoded again.

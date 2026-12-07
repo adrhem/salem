@@ -83,6 +83,17 @@ struct AVQueuePlayerEngineTests {
         #expect(tap.samples(endingAt: 0.3, count: 1_024) == nil)
     }
 
+    /// The oscilloscope's trace starts where the wave rises through zero, so a steady tone stands still: read 37
+    /// samples later (a period is 100), it's the same trace. Silence, with no rise, gives the latest samples.
+    @Test func traceStartsOnARisingZero() {
+        let wave = (0..<2_100).map { sin(2 * Float.pi * Float($0) / 100 + 1) }
+        let first = AudioTap.triggered(Array(wave[0..<2_048]), count: 1_024)
+        let later = AudioTap.triggered(Array(wave[37..<2_085]), count: 1_024)
+        #expect(first.first.map { abs($0) < 0.07 } == true)
+        #expect(zip(first, later).allSatisfy { abs($0 - $1) < 0.001 })
+        #expect(AudioTap.triggered([Float](repeating: 0, count: 2_048), count: 1_024).startIndex == 1_024)
+    }
+
     /// The tap mixes interleaved stereo down to mono, and a block that doesn't fit before the ring's end goes on at its
     /// start: 600 blocks of 1,000 frames (more than the ring's 2^19), each frame's mono worth its own index, come back
     /// in order across the wrap. The player's blocks split like this after a seek.

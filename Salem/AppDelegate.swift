@@ -38,7 +38,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     @ObservationIgnored private(set) var scanner: LibraryScanner?
     /// Nil like `scanner`. Restored at launch, paused where it was left (plan D10). Observable itself.
     @ObservationIgnored private(set) var player: PlaybackController?
-    /// The visualizer's spike (D24) reads the tap straight from the engine.
+    /// The visualizer (D24) reads the tap straight from the engine.
     @ObservationIgnored private(set) var engine: AVQueuePlayerEngine?
     @ObservationIgnored private var systemControls: SystemControls?
     /// Nil like `scanner`, and in the synthetic library: scans Documents and syncs the servers, one job at a time.

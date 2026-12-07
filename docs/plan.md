@@ -292,7 +292,7 @@ Rules are edited in a per-playlist settings screen (Phase 3). New playlists star
 
 ### D24. Visualizer ✅ (Phase 9)
 
-- A spectrum and an oscilloscope drawn on the GPU in Now Playing, in place of the cover. A button in the bottom bar switches between the cover and the visualizer, remembered (D15). Not in CarPlay: its templates take no custom views. With Reduce Motion the cover stays.
+- A spectrum and an oscilloscope drawn on the GPU in Now Playing, in place of the cover. The cover and each visualizer are pages: swiped sideways, with dots that show there's more, or picked in the cover's context menu; the page is remembered (D15). Not a bottom-bar button: that bar holds ways out (AGENTS.md, Now Playing layout), and the visualizer is another face of the cover. Swiping doesn't skip tracks, as some players do: the dots say these are pages. Not in CarPlay: its templates take no custom views. With Reduce Motion the cover stays.
 - **Samples:** a read-only `MTAudioProcessingTap` on each item's `AVAudioMix`, the same mix ReplayGain sets (D12). It reads the decoded audio and changes nothing, so fidelity and gapless playback are untouched (checked in the spike). Its callback runs on a real-time thread: it copies into a ring buffer through `Atomic` (the standard library's `Synchronization`), with no allocation and no lock.
 - **In sync with what's heard:** each block is stored with its time in the track, and every frame draws the samples at the player's `currentTime()`. The output's latency (Bluetooth) is then the player's to account for, not ours.
 - **Not over AirPlay:** there the player hands the item to the receiver (external playback), which plays the file itself, so the tap gets nothing; the visualizer shows the cover while `isExternalPlaybackActive`. Playing locally and sending the audio instead (`allowsExternalPlayback = false`) was tried and dropped: the system decodes ~30 s ahead in bursts, and the sound broke up on a Mac receiver. The receiver shows no cover either (a remuxed FLAC carries none, D2); handing it over in `AVPlayerItem.externalMetadata` didn't show it on a Mac, for FLAC or M4A with an embedded cover, so it was dropped too.
@@ -409,7 +409,9 @@ Ordered by dependency. Every step ends with something verifiable and a proposed 
 - [x] **Spike, on an iPhone, no UI beyond a debug readout:** a read-only tap on every item's mix. Measure: a gapless album with ReplayGain on still plays without a gap or click (this also closes Phase 7's last check); the tap receives audio on the speaker, wired and Bluetooth headphones, AirPlay and CarPlay; the time it reports matches `currentTime()` once the output's latency is accounted for; setting or clearing the mix on the playing item doesn't glitch; CPU with the tap on. Results go into D24.
 - [ ] `SalemPlayback`: the tap and its lock-free ring buffer of samples stamped with their time in the track; on only while something reads it.
 - [x] The analysis (`vDSP` FFT, log bands, falling peaks), with tests on generated tones: `Spectrum`.
-- [ ] Spectrum and oscilloscope with `TimelineView` + `Canvas`; the bottom-bar button in Now Playing; Reduce Motion keeps the cover.
+- [ ] Oscilloscope with `TimelineView` + `Canvas` (triggered on a rising zero, frozen while paused), as a page beside the cover, also picked in its context menu; Reduce Motion keeps the cover.
+- [ ] Spectrum, as another page.
+- [ ] Over AirPlay (no samples), the visualizer's pages show the cover.
 - [ ] A Metal shader style (glow, trails), measured on the smallest iOS 27 iPhone.
 - **Verify:** on an iPhone, the bars follow the music in time on the speaker and on Bluetooth headphones; a gapless album stays gapless; battery and frame rate stay steady with the screen on.
 

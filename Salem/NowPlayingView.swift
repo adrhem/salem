@@ -13,6 +13,9 @@ struct NowPlayingView: View {
     @AppStorage(AppDelegate.replayGainKey) private var replayGain = true
     @State private var showsCover = false
     @State private var showsUpNext = false
+    /// The cover or the visualizer in its place (plan D24), remembered (D15).
+    @AppStorage("nowPlaying.page") private var page = Page.cover
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dismiss) private var dismiss
     /// The playing track's album and its artist (plan D14); nil when it forms none, or none is tagged.
     @State private var album: AlbumID?
@@ -22,22 +25,8 @@ struct NowPlayingView: View {
         Group {
             if let player = app.player, let id = player.queue?.current, let track = app.track(id) {
                 VStack(spacing: 20) {
-                    Button {
-                        showsCover = true
-                    } label: {
-                        Cover(url: app.coverURL(of: track))
-                            .clipShape(.rect(cornerRadius: 12))
-                            .shadow(radius: 16, y: 8)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(track.artworkID == nil)
-                    .coverActions(app.coverURL(of: track))
-                    .accessibilityLabel("Show Cover")
-                    .coverViewer(app.coverURL(of: track), isPresented: $showsCover)
-                    .frame(maxHeight: .infinity)  // what's left: smaller on an SE, never pushing the controls out
-                    #if DEBUG
-                        if let engine = app.engine { TapReadout(engine: engine) }
-                    #endif
+                    artwork(track, isPlaying: player.isPlaying)
+                        .frame(maxHeight: .infinity)  // what's left: smaller on an SE, never pushing the controls out
                     VStack(spacing: 2) {
                         Text(track.title ?? "Untitled").font(.title3.bold())
                         if let name = track.artist {
@@ -129,6 +118,48 @@ struct NowPlayingView: View {
     private func go(to destination: some Hashable) {
         app.show(destination)
         dismiss()
+    }
+
+    enum Page: String {
+        case cover, oscilloscope
+    }
+
+    /// The cover, or the visualizer in its place: pages swiped sideways, with dots, or picked in the context menu
+    /// (plan D24). Reduce Motion keeps the cover alone.
+    @ViewBuilder private func artwork(_ track: Track, isPlaying: Bool) -> some View {
+        let showsPages = !reduceMotion && app.engine != nil
+        let cover = Button {
+            showsCover = true
+        } label: {
+            Cover(url: app.coverURL(of: track))
+                .clipShape(.rect(cornerRadius: 12))
+                .shadow(radius: 16, y: 8)
+        }
+        .buttonStyle(.plain)
+        .disabled(track.artworkID == nil)
+        .coverActions(app.coverURL(of: track)) { if showsPages { pagePicker } }
+        .accessibilityLabel("Show Cover")
+        .coverViewer(app.coverURL(of: track), isPresented: $showsCover)
+        if showsPages, let engine = app.engine {
+            TabView(selection: $page) {
+                cover.tag(Page.cover)
+                Oscilloscope(engine: engine, isPlaying: isPlaying)
+                    .contextMenu { pagePicker }
+                    .tag(Page.oscilloscope)
+            }
+            .tabViewStyle(.page)
+            .indexViewStyle(.page(backgroundDisplayMode: .always))
+        } else {
+            cover
+        }
+    }
+
+    private var pagePicker: some View {
+        Picker("Show", selection: $page) {
+            Label("Cover", systemImage: "photo").tag(Page.cover)
+            Label("Oscilloscope", systemImage: "waveform.path").tag(Page.oscilloscope)
+        }
+        .pickerStyle(.inline)
     }
 }
 
@@ -482,75 +513,44 @@ struct MiniPlayer: View {
     }
 }
 
+/// The waveform at the player's position, drawn every frame on the GPU (plan D24), in the accent color with a glow: ~21
+/// ms at 48 kHz, held still on a steady tone by the trace's trigger. Frozen while paused; a flat line while there are no
+/// samples at the position (just after a seek).
+struct Oscilloscope: View {
+    let engine: AVQueuePlayerEngine
+    let isPlaying: Bool
+    @AppStorage(Accent.key) private var accent = Accent.red
+
+    var body: some View {
+        TimelineView(.animation(paused: !isPlaying)) { _ in
+            let trace = engine.tap?.trace(endingAt: engine.elapsed, count: 1_024)
+            Canvas { context, size in
+                var path = Path()
+                path.move(to: CGPoint(x: 0, y: size.height / 2))
+                if let trace, trace.count > 1 {
+                    let step = size.width / CGFloat(trace.count - 1)
+                    for (index, sample) in trace.enumerated() {
+                        let y = size.height / 2 * (1 - CGFloat(max(-1, min(1, sample))))
+                        path.addLine(to: CGPoint(x: CGFloat(index) * step, y: y))
+                    }
+                } else {
+                    path.addLine(to: CGPoint(x: size.width, y: size.height / 2))
+                }
+                context.addFilter(.shadow(color: accent.color, radius: 6))
+                context.stroke(path, with: .color(accent.color), lineWidth: 2)
+            }
+            .padding(.vertical)
+        }
+        .aspectRatio(1, contentMode: .fit)
+        .background(.black, in: .rect(cornerRadius: 12))
+        .accessibilityElement()
+        .accessibilityLabel("Oscilloscope")
+    }
+}
+
 /// A cover from the artwork store, decoded off the main thread: downscaled to `thumbnail` points when given, else
 /// prepared for display at its stored size (at most 1,500 px, plan D16). Decoded when it appears and dropped when it
 /// disappears, so a long grid holds only the covers near the screen.
-#if DEBUG
-    /// Spike (Phase 9, D24): what the tap holds at the player's position. How far ahead it decodes shows each output's
-    /// latency; the meter, from the samples at the position, shows by eye whether drawing would match what's heard.
-    /// Thrown away once the results are in D24.
-    struct TapReadout: View {
-        let engine: AVQueuePlayerEngine
-
-        var body: some View {
-            TimelineView(.animation) { _ in
-                let time = engine.elapsed
-                let status = engine.tap?.status(at: time)
-                let level = level(at: time)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(
-                        status.map {
-                            String(format: "ahead %.3f s · %d Hz · tap %.3f%%", $0.ahead, $0.sampleRate, $0.load * 100)
-                        } ?? "tap: no samples")
-                    Text(level.map { String(format: "level %.1f dB", $0) } ?? "level: nothing at this time")
-                    GeometryReader { geometry in
-                        Capsule().fill(.tint)
-                            .frame(width: geometry.size.width * CGFloat(min(max(((level ?? -60) + 60) / 60, 0), 1)))
-                    }
-                    .frame(height: 8)
-                }
-                .font(.caption.monospacedDigit())
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(8)
-                .background(.ultraThinMaterial, in: .rect(cornerRadius: 8))
-            }
-            .task { await log() }
-        }
-
-        /// The RMS of the 2,048 samples ending at `time`, in dB.
-        private func level(at time: TimeInterval) -> Float? {
-            engine.tap?.samples(endingAt: time, count: 2_048).map { samples in
-                20 * log10(max(sqrt(samples.reduce(0) { $0 + $1 * $1 } / Float(samples.count)), 1e-6))
-            }
-        }
-
-        /// One line a second on stderr, read on the Mac through `devicectl device process launch --console`: "ahead"
-        /// is a sawtooth (the tap decodes in blocks), so its range over 20 readings, next to the latency iOS reports for
-        /// the route.
-        private func log() async {
-            var range: (low: Double, high: Double)?
-            for reading in 1... {
-                try? await Task.sleep(for: .milliseconds(50))
-                if Task.isCancelled { return }
-                let time = engine.elapsed
-                guard let status = engine.tap?.status(at: time) else { continue }
-                range = (min(range?.low ?? .infinity, status.ahead), max(range?.high ?? -.infinity, status.ahead))
-                guard reading.isMultiple(of: 20), let (low, high) = range else { continue }
-                range = nil
-                let session = AVAudioSession.sharedInstance()
-                let route = session.currentRoute.outputs.map(\.portType.rawValue).joined(separator: "+")
-                let level = level(at: time)
-                let line = String(
-                    format:
-                        "TAP t %.2f · ahead %.3f–%.3f s · route %@ latency %.3f s io %.3f s · %d Hz · tap %.3f%% · %@\n",
-                    time, low, high, route, session.outputLatency, session.ioBufferDuration, status.sampleRate,
-                    status.load * 100, level.map { String(format: "%.1f dB", $0) } ?? "no level")
-                FileHandle.standardError.write(Data(line.utf8))
-            }
-        }
-    }
-#endif
-
 struct Cover: View {
     let url: URL?
     var thumbnail: CGFloat?
