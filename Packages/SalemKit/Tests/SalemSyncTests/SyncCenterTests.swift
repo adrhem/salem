@@ -203,6 +203,33 @@ struct SyncCenterTests {
         #expect(changes == 7)
     }
 
+    /// Plan D25: past its size, the cache evicts tracks of folders on demand, never the one playing or next.
+    @Test func theCacheKeepsToItsSize() async throws {
+        var a = try await add("A")
+        a.keptFolders = []
+        try await library.database.update(a)
+        let source = a.id!
+        try FileManager.default.createDirectory(at: library.blobs.directory, withIntermediateDirectories: true)
+        try await library.database.writer.write { db in
+            for id in ["playing", "other"] {
+                let blob = Blob(id: id, size: 100, fileExtension: "m4a")
+                try blob.insert(db)
+                try SyncEntry(sourceID: source, path: "Music/\(id).m4a", size: 100, modified: .now, blobID: id).insert(
+                    db)
+                try Data().write(to: library.blobs.url(for: blob))
+            }
+        }
+        center.freeSpace = { nil }
+        center.keepInCache = { ["playing"] }
+        await center.trimCache()
+        #expect(center.cacheUsed == 200)
+
+        center.cacheLimit = 100
+        await center.trimCache()
+        #expect(center.cacheUsed == 100)
+        #expect(try await library.cachedTracks().map(\.id) == ["playing"])
+    }
+
     /// Waits for `condition`, up to a second.
     func until(_ condition: () -> Bool) async throws {
         for _ in 0..<100 where !condition() { try await Task.sleep(for: .milliseconds(10)) }

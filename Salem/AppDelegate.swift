@@ -36,6 +36,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     /// The selected tab and the Library tab's screens: Now Playing opens an album or artist there (`show`).
     var tab = AppTab.library
     var libraryPath = NavigationPath()
+    /// Settings › Sync is open: a notice that Download on Wi-Fi Only kept a track from playing opens it.
+    var showsSyncSettings = false
     /// Nil only if the library couldn't be opened at launch (logged).
     @ObservationIgnored private(set) var scanner: LibraryScanner?
     /// Nil like `scanner`. Restored at launch, paused where it was left (plan D10). Observable itself.
@@ -227,6 +229,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         }
         player?.downloadBlocked = { [weak sync] in sync?.downloadBlocked($0) }
         sync.wifiOnly = Self.wifiOnly
+        sync.cacheLimit = Self.cacheLimit
+        sync.keepInCache = { [weak self] in self?.player?.playingSoon ?? [] }
         sync.onAvailabilityChanged = { [weak self] in self?.player?.availabilityChanged() }
         sync.onPausedChanged = { UserDefaults.standard.set(Array($0), forKey: Self.pausedKey) }
         sync.keepAlive = { cancel in
@@ -383,6 +387,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     /// "Wi-Fi only" in Settings (plan D8.7, D15), on unless turned off.
     static let wifiOnlyKey = "sync.wifiOnly"
     static var wifiOnly: Bool { UserDefaults.standard.object(forKey: wifiOnlyKey) as? Bool ?? true }
+
+    /// "Cache Size" in Settings, in GB (plan D25, D15).
+    static let cacheSizeKey = "sync.cacheGB"
+    static let cacheSizes = [1, 5, 10, 25, 50]
+    static var cacheLimit: Int64 {
+        Int64(UserDefaults.standard.object(forKey: cacheSizeKey) as? Int ?? 10) * 1_000_000_000
+    }
 
     /// "ReplayGain" in Settings (plan D12, D15), on unless turned off.
     static let replayGainKey = "playback.replayGain"

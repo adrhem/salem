@@ -5,6 +5,7 @@ import SwiftUI
 /// inline; About last.
 struct SettingsView: View {
     @AppStorage(Accent.key) private var accent = Accent.red
+    @Environment(AppDelegate.self) private var app
 
     var body: some View {
         Form {
@@ -30,6 +31,7 @@ struct SettingsView: View {
             }
         }
         .navigationTitle("Settings")
+        .navigationDestination(isPresented: Bindable(app).showsSyncSettings) { SyncSettings() }
     }
 
     private static let version: String = {
@@ -83,6 +85,7 @@ struct PlaybackSettings: View {
 /// Settings › Sync.
 struct SyncSettings: View {
     @AppStorage(AppDelegate.wifiOnlyKey) private var wifiOnly = true
+    @AppStorage(AppDelegate.cacheSizeKey) private var cacheSize = 10
     @Environment(AppDelegate.self) private var app
 
     var body: some View {
@@ -92,6 +95,15 @@ struct SyncSettings: View {
                     .onChange(of: wifiOnly) { app.sync?.wifiOnly = wifiOnly }  // tracks on demand in or out of reach
             } footer: {
                 Text("Won't use cellular or Personal Hotspot.")
+            }
+            Section {
+                Picker("Cache Size", selection: $cacheSize) {
+                    ForEach(AppDelegate.cacheSizes, id: \.self) { Text("\($0) GB") }
+                }
+                .onChange(of: cacheSize) { app.sync?.cacheLimit = AppDelegate.cacheLimit }
+                LabeledContent("In Cache", value: (app.sync?.cacheUsed ?? 0).formatted(.byteCount(style: .file)))
+            } footer: {
+                Text("Folders kept downloaded don't count.")
             }
         }
         .navigationTitle("Sync")

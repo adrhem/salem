@@ -47,6 +47,20 @@ public final class SyncCenter {
     /// Whether downloads keep off cellular data and hotspots: then a connection that's only those doesn't retry, and
     /// tracks not on this device are out of reach. The app's setting: set it as it changes.
     public var wifiOnly = true { didSet { if wifiOnly != oldValue { onAvailabilityChanged?() } } }
+    /// The bytes the cache of tracks played on demand may take (plan D25): past it, tracks are evicted. The app's
+    /// setting: set it as it changes.
+    public var cacheLimit: Int64 = 10_000_000_000 {
+        didSet { if cacheLimit < oldValue { Task { await trimCache() } } }
+    }
+    /// The bytes the cache takes now, as of its last trim.
+    public private(set) var cacheUsed: Int64 = 0
+    /// The tracks the cache must keep: the one playing and the next two.
+    @ObservationIgnored public var keepInCache: () -> Set<TrackID> = { [] }
+    /// The bytes free on the device, for what it may use now (iOS frees purgeable space for it); nil if unknown.
+    @ObservationIgnored var freeSpace: () -> Int64? = {
+        try? URL.documentsDirectory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+            .volumeAvailableCapacityForImportantUsage
+    }
     /// Whenever tracks not on this device come in or out of reach (`downloadBlocked`): the player chooses again what
     /// plays next.
     @ObservationIgnored public var onAvailabilityChanged: (() -> Void)?
@@ -70,6 +84,7 @@ public final class SyncCenter {
     @ObservationIgnored private var jobs: [SourceID: (token: UUID, task: Task<Void, Never>)] = [:]
     /// Tracks downloading to play, by the ID they were asked by.
     @ObservationIgnored private var fetches: [TrackID: Task<TrackID, any Error>] = [:]
+    @ObservationIgnored private var trim: Task<Void, Never>?
     @ObservationIgnored private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "Salem", category: "sync")
 
     /// - Parameters:
@@ -172,6 +187,7 @@ public final class SyncCenter {
                 log.error("Couldn't remove \(source.name): \(error)")
             }
             outcomes[id] = nil
+            await trimCache(reloading: false)
             await onLibraryChanged?()
         }
         lane = job
@@ -186,6 +202,33 @@ public final class SyncCenter {
         fetches[track] = task
         defer { if fetches[track] == task { fetches[track] = nil } }
         return try await task.value
+    }
+
+    /// Evicts tracks until the cache fits in `cacheLimit` (plan D25) and leaves `LibraryScanner.keepFree` bytes free on
+    /// the device, never those of `keepInCache` or `keeping`, and
+    /// updates `cacheUsed`. One trim at a time, each from what the last one left. Views reload after an eviction,
+    /// unless `reloading` is false: the caller reloads them anyway.
+    public func trimCache(keeping: Set<TrackID> = [], reloading: Bool = true) async {
+        let previous = trim
+        let task = Task {
+            await previous?.value
+            do {
+                var cached = try await library.cachedTracks()
+                let evicted = LibraryScanner.evictions(
+                    from: cached, limit: cacheLimit, free: freeSpace() ?? .max, keeping: keepInCache().union(keeping))
+                try await library.evict(evicted)
+                cached.removeAll { Set(evicted).contains($0.id) }
+                cacheUsed = cached.reduce(0) { $0 + $1.size }
+                if !evicted.isEmpty {
+                    log.info("Evicted \(evicted.count) tracks from the cache")
+                    if reloading { await onLibraryChanged?() }
+                }
+            } catch {
+                log.error("Couldn't trim the cache: \(error)")
+            }
+        }
+        trim = task
+        await task.value
     }
 
     /// Why `track`, not on this device, can't be downloaded now (plan D25): no connection, Download on Wi-Fi Only, or
@@ -212,7 +255,11 @@ public final class SyncCenter {
             library: library)
         do {
             let id = try await runner.fetch(entry)
-            Task { await onLibraryChanged?() }
+            Task {
+                // `id` too: the player may not have renamed its queue yet.
+                await trimCache(keeping: [id], reloading: false)
+                await onLibraryChanged?()
+            }
             return id
         } catch RemoteSourceError.unreachable {
             unreachable.insert(entry.sourceID)
@@ -274,6 +321,7 @@ public final class SyncCenter {
             }
             outcome = .finished(report)
             if report.stopped == .unreachable { unreachable.insert(id) } else { unreachable.remove(id) }
+            await trimCache(reloading: report.added + report.removed == 0)  // a folder no longer kept, say
             if report.added + report.removed > 0 { await onLibraryChanged?() }
         } catch is CancellationError {
             log.info("\(source.name): cancelled")

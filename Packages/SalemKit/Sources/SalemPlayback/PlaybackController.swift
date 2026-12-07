@@ -26,6 +26,11 @@ public final class PlaybackController {
     /// it for a moment.
     public private(set) var notice: Notice?
 
+    /// The track playing and the next two (plan D25): the cache must keep them, as the engine may have them loaded.
+    public var playingSoon: Set<TrackID> {
+        Set([queue?.current, upcoming?.current, upcoming?.upNext.first].compactMap { $0 })
+    }
+
     public struct Notice: Identifiable, Equatable, Sendable {
         /// Each notice its own, so the same one twice shows twice.
         public let id = UUID()

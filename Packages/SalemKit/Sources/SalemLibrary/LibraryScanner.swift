@@ -370,15 +370,17 @@ public struct LibraryScanner: Sendable {
         }
     }
 
-    /// Deletes blobs no path points to, then the files on disk that no row refers to: those blobs' files, covers
-    /// no track uses, and leftovers from a crash between a file move and its database commit (plan D8). The files
+    /// Deletes blobs no path points to, then the files on disk that no stored blob or track refers to: those blobs'
+    /// files, the cache's evicted ones (plan D25), covers no track uses, and leftovers from a crash between a file move
+    /// and its database commit (plan D8). The files
     /// wait for the next sweep while an import runs, or if one started since the rows were read: its file may be in
     /// place before its row.
     public func sweep() async throws {
         let started = imports.started
         let (blobFiles, artworkFiles) = try await database.writer.write { db in
             _ = try Blob.filter(sql: "id NOT IN (SELECT blobID FROM syncEntry)").deleteAll(db)
-            let blobFiles = Set(try Blob.fetchAll(db).map { "\($0.id).\($0.fileExtension)" })
+            let blobFiles = Set(
+                try Blob.filter(Column("stored") == true).fetchAll(db).map { "\($0.id).\($0.fileExtension)" })
             let artworkFiles = Set(
                 try String.fetchAll(db, sql: "SELECT DISTINCT artworkID FROM track WHERE artworkID IS NOT NULL")
                     .flatMap(ArtworkStore.fileNames))

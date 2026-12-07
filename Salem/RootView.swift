@@ -1,4 +1,5 @@
 import SalemPlayback
+import SalemSync
 import SwiftUI
 
 /// The app's tabs, with the player docked above the tab bar while something is queued.
@@ -30,6 +31,9 @@ struct RootView: View {
         // "New Playlist…" from any "Add to Playlist" menu; Now Playing, a sheet over this, has its own.
         .newPlaylistAlert(isActive: !showsNowPlaying)
         .noticeBanner()
+        .onChange(of: app.showsSyncSettings) { _, shows in
+            if shows { (app.tab, showsNowPlaying) = (.settings, false) }
+        }
         .tint(accent.color)
     }
 }
@@ -115,13 +119,21 @@ private struct NoticeBanner: ViewModifier {
                     } icon: {
                         Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .overlay(alignment: .trailing) {
+                        if opensSettings { Image(systemName: "chevron.right").foregroundStyle(.tertiary) }
+                    }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
                     .glassEffect(.regular, in: .rect(cornerRadius: 20))
                     .padding(.horizontal)
-                    .onTapGesture { self.shown = nil }
+                    .onTapGesture {
+                        if opensSettings { app.showsSyncSettings = true }
+                        self.shown = nil
+                    }
                     .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(opensSettings ? .isButton : [])
+                    .accessibilityHint(opensSettings ? "Opens Sync settings." : "")
                     .transition(.move(edge: .top).combined(with: .opacity))
                 }
             }
@@ -135,4 +147,7 @@ private struct NoticeBanner: ViewModifier {
                 shown = nil
             }
     }
+
+    /// Download on Wi-Fi Only kept the track from playing: a tap opens the setting, in Settings › Sync.
+    private var opensSettings: Bool { shown?.detail == OnDemandError.wifiOnly.localizedDescription }
 }

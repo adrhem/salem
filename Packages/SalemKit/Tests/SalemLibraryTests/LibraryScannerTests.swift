@@ -137,6 +137,60 @@ struct LibraryScannerTests {
         #expect(try await scanner.previousFailure(of: file("v2"), sourceID: source, retryingFailures: false) == nil)
     }
 
+    /// Plan D25: the cache holds what's stored only from folders on demand; the first evicted are the tracks never
+    /// listened to, oldest download first, then the least recently listened. Evicting deletes the file, not the row.
+    @Test func theCacheEvictsTheLeastRecentlyListened() async throws {
+        let documentsID = try await scanner.database.documentsSource().id!
+        let server = try await scanner.database.writer.write { db in
+            var server = Source(kind: .webdav, name: "S", url: URL(string: "https://s"), folders: ["Live", "Kept"])
+            server.keptFolders = ["Kept"]
+            try server.insert(db)
+            return server.id!
+        }
+        // ID, where, downloaded at (seconds); "p" is only on its server.
+        let tracks: [(String, [(SourceID, String)], TimeInterval)] = [
+            ("old", [(server, "Live/old.flac")], 1), ("new", [(server, "Live/new.flac")], 2),
+            ("heard", [(server, "Live/heard.flac")], 0), ("kept", [(server, "Kept/A/k.flac")], 0),
+            ("both", [(server, "Live/b.flac"), (server, "Kept/b.flac")], 0), ("doc", [(documentsID, "d.flac")], 0),
+            ("p", [(server, "Live/p.flac")], 0), ("Kept2", [(server, "Kept2/x.flac")], 0),  // not inside Kept
+        ]
+        try FileManager.default.createDirectory(at: scanner.blobs.directory, withIntermediateDirectories: true)
+        try await scanner.database.writer.write { db in
+            for (id, paths, downloaded) in tracks {
+                let blob = Blob(id: id, size: 100, fileExtension: "m4a", stored: id != "p")
+                try blob.insert(db)
+                for (source, path) in paths {
+                    try SyncEntry(sourceID: source, path: path, size: 100, modified: .now, blobID: id).insert(db)
+                }
+                guard blob.stored else { continue }
+                let url = scanner.blobs.url(for: blob)
+                try Data().write(to: url)
+                try FileManager.default.setAttributes(
+                    [.modificationDate: Date(timeIntervalSince1970: downloaded)], ofItemAtPath: url.path)
+            }
+        }
+        try scanner.database.recordPlay(of: "heard", at: Date(timeIntervalSince1970: 5))
+
+        let cached = try await scanner.cachedTracks()
+        #expect(Set(cached.map(\.id)) == ["old", "new", "heard", "Kept2"])
+        #expect(cached.first { $0.id == "heard" }?.lastPlayedAt == Date(timeIntervalSince1970: 5))
+
+        let mine = cached.filter { $0.id != "Kept2" }
+        #expect(LibraryScanner.evictions(from: mine, limit: 300, keeping: []) == [])
+        #expect(LibraryScanner.evictions(from: mine, limit: 150, keeping: []) == ["old", "new"])
+        #expect(LibraryScanner.evictions(from: mine, limit: 0, keeping: ["new"]) == ["old", "heard"])
+        // Under the limit, but the device has less free than it must keep: 150 bytes short.
+        let free = LibraryScanner.keepFree - 150
+        #expect(LibraryScanner.evictions(from: mine, limit: 300, free: free, keeping: []) == ["old", "new"])
+
+        try await scanner.evict(["old"])
+        #expect(try await scanner.database.writer.read { try Blob.fetchOne($0, id: "old") }?.stored == false)
+        #expect(
+            !FileManager.default.fileExists(
+                atPath: scanner.blobs.url(for: Blob(id: "old", size: 0, fileExtension: "m4a")).path))
+        #expect(Set(try await scanner.cachedTracks().map(\.id)) == ["new", "heard", "Kept2"])
+    }
+
     @Test func removingASourceRemovesItsMusic() async throws {
         try put("tagged.flac", at: "a.flac")
         try put("tagged.m4a", at: "b.m4a")
