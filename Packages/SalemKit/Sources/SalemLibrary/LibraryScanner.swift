@@ -147,6 +147,19 @@ public struct LibraryScanner: Sendable {
         return try await importFile(file, sourceID: sourceID, marker: Self.marker(after: previous?.reason))
     }
 
+    /// Enters `file`, still on its server, in the library without its audio (plan D25): a provisional track, its tags
+    /// and cover read from ranges of the file through `read`. Its first download promotes it to its SHA-256 (`point`).
+    /// Nil when it was added; its failure otherwise, skipped until it changes as `importAlone`'s. A wrong password or
+    /// no connection (`RemoteSourceError`) is thrown instead: it's no fault of the file.
+    public func importTags(
+        of file: File, sourceID: Int64, read: @escaping @Sendable (Range<Int64>) async throws -> Data
+    ) async throws -> Failure? {
+        let previous = try await attempt(of: file, sourceID: sourceID)
+        return try await importFile(file, sourceID: sourceID, marker: Self.marker(after: previous?.reason)) {
+            try await addTags(file, sourceID: sourceID, read: read)
+        }
+    }
+
     /// Why `file` isn't worth importing again, if it failed before with the same size and date: its reason, or that
     /// it stopped the app twice. Nil to import it, and always with `retryingFailures` (the user asked).
     public func previousFailure(of file: File, sourceID: Int64, retryingFailures: Bool) async throws -> Failure? {
@@ -186,17 +199,23 @@ public struct LibraryScanner: Sendable {
         }
     }
 
-    /// Imports `file`, marking it in `importAttempt` meanwhile (`marker` as the reason). Nil when it was added; its
-    /// failure otherwise, remembered so it's skipped until it changes. Throws only when the database does.
-    private func importFile(_ file: File, sourceID: Int64, marker: String? = nil) async throws -> Failure? {
+    /// Imports `file` (with `adding` in place of `add`), marking it in `importAttempt` meanwhile (`marker` as the
+    /// reason). Nil when it was added; its failure otherwise, remembered so it's skipped until it changes. Throws when
+    /// the database does, and a server's `RemoteSourceError` or a cancellation, which aren't the file's.
+    private func importFile(
+        _ file: File, sourceID: Int64, marker: String? = nil, adding: (() async throws -> Void)? = nil
+    ) async throws -> Failure? {
         let attempt = ImportAttempt(
             sourceID: sourceID, path: file.path, size: file.size, modified: file.modified, reason: marker,
             etag: file.etag)
         try await database.writer.write { try attempt.save($0) }
         do {
-            try await add(file, sourceID: sourceID)
+            if let adding { try await adding() } else { try await add(file, sourceID: sourceID) }
             try await database.writer.write { _ = try attempt.delete($0) }
             return nil
+        } catch let error where error is RemoteSourceError || error is CancellationError {
+            try await database.writer.write { _ = try attempt.delete($0) }
+            throw error
         } catch {
             var failed = attempt
             failed.reason = error.localizedDescription
@@ -227,13 +246,14 @@ public struct LibraryScanner: Sendable {
 
     /// One file to import: where it is now, and the path, size and date (and ETag) it has in its source.
     public struct File: Sendable {
-        public var url: URL
+        /// Nil for a file left on its server, whose tags are read from it (`importTags`).
+        public var url: URL?
         public var path: String
         public var size: Int64
         public var modified: Date
         public var etag: String?
 
-        public init(url: URL, path: String, size: Int64, modified: Date, etag: String? = nil) {
+        public init(url: URL?, path: String, size: Int64, modified: Date, etag: String? = nil) {
             self.url = url
             self.path = path
             self.size = size
@@ -276,7 +296,8 @@ public struct LibraryScanner: Sendable {
 
     /// Points `file.path` at its blob, storing the blob first unless the same content is already there.
     private func add(_ file: File, sourceID: Int64) async throws {
-        let id = try BlobStore.sha256(of: file.url)
+        guard let url = file.url else { throw CocoaError(.fileNoSuchFile) }
+        let id = try BlobStore.sha256(of: url)
         let entry = SyncEntry(
             sourceID: sourceID, path: file.path, size: file.size, modified: file.modified, etag: file.etag, blobID: id)
         let isStored = try await database.writer.read {
@@ -286,7 +307,7 @@ public struct LibraryScanner: Sendable {
             try await database.writer.write { try Self.point(entry, $0) }
             return
         }
-        let (blob, metadata) = try await blobs.store(file.url, id: id)
+        let (blob, metadata) = try await blobs.store(url, id: id)
         let artworkID = try metadata.cover.flatMap(artwork.store)
         let track = Track(blobID: id, metadata: metadata, artworkID: artworkID)
         try await database.writer.write { db in
@@ -299,6 +320,24 @@ public struct LibraryScanner: Sendable {
                 try track.insert(db)
             }
             try Self.point(entry, db)
+        }
+    }
+
+    /// Points `file.path` at a provisional track (plan D25), its tags and cover read through `read`. A path read before
+    /// (its file changed since) gets its track again; one that was stored drops its blob, to the next sweep.
+    private func addTags(
+        _ file: File, sourceID: Int64, read: (Range<Int64>) async throws -> Data
+    ) async throws {
+        let fileExtension = (file.path as NSString).pathExtension.lowercased()
+        let metadata = try await TrackMetadata.reading(fileExtension: fileExtension, size: file.size, read)
+        let artworkID = try metadata.cover.flatMap(artwork.store)
+        let id = Blob.provisionalID(sourceID: sourceID, path: file.path)
+        let entry = SyncEntry(
+            sourceID: sourceID, path: file.path, size: file.size, modified: file.modified, etag: file.etag, blobID: id)
+        try await database.writer.write { db in
+            try Blob(id: id, size: file.size, fileExtension: fileExtension, stored: false).save(db)
+            try Track(blobID: id, metadata: metadata, artworkID: artworkID).save(db)
+            try entry.save(db)
         }
     }
 

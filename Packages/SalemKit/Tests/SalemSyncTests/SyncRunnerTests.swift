@@ -122,10 +122,43 @@ struct SyncRunnerTests {
         #expect(server.state.withLock { $0.downloads }.count == 3)
     }
 
+    /// Plan D25: a folder on demand enters the library by its tags, read from the server, without its audio. Kept
+    /// downloaded, its file is downloaded and its track takes its SHA-256.
+    @Test func aFolderOnDemandEntersTheLibraryWithoutItsAudio() async throws {
+        let audio = try silence(frames: 4_410)
+        server.put("Albums/A/1.m4a", audio)
+        #expect(try await runner(kept: []).sync() == .init(added: 1))
+        #expect(server.state.withLock { $0.downloads }.isEmpty)
+        let provisional = Blob.provisionalID(sourceID: sourceID, path: "Albums/A/1.m4a")
+        let (blob, track) = try await library.database.writer.read { db in
+            (try Blob.fetchOne(db, id: provisional), try Track.fetchOne(db, key: provisional))
+        }
+        #expect(blob?.stored == false && blob?.size == Int64(audio.count))
+        #expect((track?.duration ?? 0) > 0 && track?.format?.codec == "ALAC")
+        #expect(try await runner(kept: []).sync() == .init(unchanged: 1))
+
+        #expect(try await runner(kept: ["Albums"]).sync() == .init(added: 1))
+        #expect(server.state.withLock { $0.downloads } == ["Albums/A/1.m4a"])
+        let blobs = try await library.database.writer.read { try Blob.fetchAll($0) }
+        #expect(blobs.map(\.stored) == [true] && !Blob.isProvisional(blobs[0].id))
+        #expect(try blobFiles() == 1)
+    }
+
+    /// No connection while reading tags stops the sync before any download, and nothing is remembered as failed.
+    @Test func noConnectionWhileReadingTagsStopsTheSync() async throws {
+        server.put("Albums/a.m4a", try silence(frames: 4_410))
+        server.put("Playlists/b.m4a", try silence(frames: 8_820))
+        server.state.withLock { $0.readError = RemoteSourceError.unreachable }
+        #expect(try await runner(kept: ["Playlists"]).sync() == .init(stopped: .unreachable))
+        #expect(server.state.withLock { $0.downloads }.isEmpty)
+        #expect(try await library.skippedFiles(of: sourceID).isEmpty)
+    }
+
     // MARK: Helpers
 
-    func runner() -> SyncRunner {
-        var runner = SyncRunner(remote: server, sourceID: sourceID, roots: ["Albums", "Playlists"], library: library)
+    func runner(kept: [RemotePath] = ["Albums", "Playlists"]) -> SyncRunner {
+        var runner = SyncRunner(
+            remote: server, sourceID: sourceID, roots: ["Albums", "Playlists"], kept: kept, library: library)
         runner.freeSpace = { nil }
         runner.sleep = { [server] in server.wait($0) }
         return runner
@@ -168,6 +201,8 @@ final class FakeRemote: RemoteSource {
         /// Paths whose download comes one byte short.
         var shortened: Set<RemotePath> = []
         var downloads: [RemotePath] = []
+        /// Thrown by every ranged read.
+        var readError: (any Error)?
         var waits: [Duration] = []
         /// A listing waits until this stream finishes: to hold a job while another is asked for.
         var gate: AsyncStream<Void>?
@@ -250,7 +285,9 @@ final class FakeRemote: RemoteSource {
 
     func read(_ entry: RemoteEntry, range: Range<Int64>) async throws -> Data {
         record("\(name) read \(entry.path)")
-        guard let file = state.withLock({ $0.files[entry.path] }) else { throw URLError(.fileDoesNotExist) }
+        let (file, error) = state.withLock { ($0.files[entry.path], $0.readError) }
+        if let error { throw error }
+        guard let file else { throw URLError(.fileDoesNotExist) }
         return file.data.subdata(in: Int(range.lowerBound)..<Int(range.upperBound))
     }
 }

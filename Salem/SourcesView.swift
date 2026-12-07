@@ -142,6 +142,11 @@ struct SourceStatus {
             text = "Waiting to sync"
             isSyncing = true
             return
+        case .syncing(let progress?)? where progress.totalFiles > 0 && progress.readingTags:
+            text = "Adding \(progress.files.formatted()) of \(counting(progress.totalFiles, "track"))"
+            isSyncing = true
+            self.progress = progress.fraction
+            return
         case .syncing(let progress?)? where progress.totalFiles > 0:
             let bytes = progress.bytes.formatted(.byteCount(style: .file))
             let total = progress.totalBytes.formatted(.byteCount(style: .file))
@@ -301,17 +306,24 @@ private struct SourceDetail: View {
                 if source.kind == .webdav {
                     let folders = source.folders.sorted(
                         using: KeyPathComparator(\.self, comparator: .localizedStandard))
-                    Section("Folders") {
-                        ForEach(folders, id: \.self) { Text($0) }
-                            .onDelete { offsets in
-                                var changed = source
-                                changed.folders = source.folders.filter { !offsets.map { folders[$0] }.contains($0) }
-                                Task {
-                                    try? await app.save(changed, password: nil)
-                                    await load()
-                                }
+                    Section {
+                        ForEach(folders, id: \.self) { folder in
+                            Toggle(folder, isOn: keeping(folder, of: source))
+                                .accessibilityLabel("Keep \(folder) Downloaded")
+                        }
+                        .onDelete { offsets in
+                            var changed = source
+                            changed.folders = source.folders.filter { !offsets.map { folders[$0] }.contains($0) }
+                            Task {
+                                try? await app.save(changed, password: nil)
+                                await load()
                             }
+                        }
                         Button("Choose Folders…") { choosing = true }
+                    } header: {
+                        Text("Folders")
+                    } footer: {
+                        Text("On: kept downloaded. Off: downloaded when played.")
                     }
                 }
                 if !skipped.isEmpty {
@@ -352,6 +364,23 @@ private struct SourceDetail: View {
         .onChange(of: app.sync?.outcomes) { Task { await load() } }
         .onChange(of: app.sync?.states[id] == nil) { Task { await load() } }
         .onChange(of: editing || choosing) { Task { await load() } }
+    }
+
+    /// Whether `folder` is kept downloaded (plan D25). Switching it on syncs the server, which downloads it; off,
+    /// what's downloaded stays, as the cache's.
+    private func keeping(_ folder: RemotePath, of source: Source) -> Binding<Bool> {
+        Binding {
+            source.keptFolders.contains(folder)
+        } set: { keep in
+            var changed = source
+            changed.keptFolders.removeAll { $0 == folder }
+            if keep { changed.keptFolders.append(folder) }
+            summary?.source = changed  // at once, not after the save
+            Task {
+                try? await app.save(changed, password: nil)
+                await load()
+            }
+        }
     }
 
     private func load() async {

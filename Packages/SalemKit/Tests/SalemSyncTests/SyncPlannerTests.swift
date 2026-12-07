@@ -65,6 +65,23 @@ struct SyncPlannerTests {
         #expect(everything.downloads == overlapping.downloads)
     }
 
+    /// Plan D25: a folder on demand reads the tags of its new and changed files; one kept downloaded downloads its
+    /// new files and those known only by their tags (on demand before, or evicted).
+    @Test func foldersOnDemandReadTagsAndKeptOnesDownload() {
+        let stored = [
+            file("Kept/tags.flac"), file("Kept/stored.flac"), file("Live/same.flac"), file("Live/edited.flac"),
+        ]
+        let remote =
+            stored.dropLast() + [file("Live/edited.flac", modified: 2), file("Kept/new.flac"), file("Live/new.flac")]
+        let plan = SyncPlan(
+            listing: RemoteListing(files: Array(remote)), stored: stored, roots: ["Music/Kept", "Music/Live"],
+            kept: ["Music/Kept"], withoutFiles: ["Music/Kept/tags.flac", "Music/Live/same.flac"])
+        #expect(paths(plan.downloads) == ["Kept/new.flac", "Kept/tags.flac"])
+        #expect(paths(plan.onDemand) == ["Live/edited.flac", "Live/new.flac"])
+        #expect(plan.redownloads.isEmpty && plan.unchanged == 2)  // Kept/stored and Live/same
+        #expect(plan.bytesToDownload == 200)
+    }
+
     /// A file under `root`; `modified` in seconds, as a WebDAV server reports it.
     /// A selected folder that lists empty but holds files here, as a disk that didn't mount on the server: nothing
     /// is deleted (plan D8.6), and it's reported. Taken out of the selection, its files go.

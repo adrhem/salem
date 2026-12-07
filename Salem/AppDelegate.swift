@@ -92,7 +92,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             self.engine = engine
             let player = PlaybackController(
                 engine: engine, database: database,
-                trackURL: { synthetic ? nil : try? database.blob($0).map(blobs.url(for:)) })
+                // A track on demand has no file until it's downloaded (plan D25).
+                trackURL: { synthetic ? nil : try? database.blob($0).flatMap { $0.stored ? blobs.url(for: $0) : nil } })
             player.defaultRules = { .appDefaults }
             player.usesReplayGain = { Self.replayGain }
             systemControls = SystemControls(controller: player, database: database, artwork: artwork)

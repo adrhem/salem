@@ -183,6 +183,7 @@ struct SyncCenterTests {
 
     func add(_ name: String) async throws -> Source {
         var source = Source(kind: .webdav, name: name, url: URL(string: "https://\(name).test/"), folders: ["Music"])
+        source.keptFolders = source.folders
         source.id = try await library.database.add(source)
         return source
     }

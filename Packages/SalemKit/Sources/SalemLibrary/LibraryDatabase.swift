@@ -165,6 +165,12 @@ public struct LibraryDatabase: Sendable {
         migrator.registerMigration("v7") { db in
             try db.alter(table: "blob") { t in t.add(column: "stored", .boolean).notNull().defaults(to: true) }
         }
+        // Plan D25: the folders kept downloaded; the rest of a server's folders play on demand. Those chosen before
+        // stay downloaded, so an update changes nothing.
+        migrator.registerMigration("v8") { db in
+            try db.alter(table: "source") { t in t.add(column: "keptFolders", .jsonText).notNull().defaults(to: "[]") }
+            try db.execute(sql: "UPDATE source SET keptFolders = folders")
+        }
         return migrator
     }
 }
@@ -223,14 +229,14 @@ extension LibraryDatabase {
         _ = try await writer.write { try Source.deleteOne($0, id: id) }
     }
 
-    /// How many files a source has in the library, and the bytes they take (a file shared with another source counts
-    /// in both).
+    /// How many files a source has in the library, and the bytes those on this device take (a file shared with another
+    /// source counts in both).
     public func summary(of id: SourceID) async throws -> (files: Int, bytes: Int64) {
         try await writer.read { db in
             let row = try Row.fetchOne(
                 db,
                 sql: """
-                    SELECT COUNT(*) AS files, COALESCE(SUM(blob.size), 0) AS bytes
+                    SELECT COUNT(*) AS files, COALESCE(SUM(CASE WHEN blob.stored THEN blob.size END), 0) AS bytes
                     FROM syncEntry JOIN blob ON blob.id = syncEntry.blobID WHERE syncEntry.sourceID = ?
                     """,
                 arguments: [id])
@@ -284,6 +290,20 @@ extension LibraryDatabase {
         try await writer.read { try SyncEntry.filter(Column("sourceID") == sourceID).fetchAll($0) }
     }
 
+    /// The paths of a source whose track has no file here: not downloaded yet, or evicted from the cache (plan D25).
+    public func pathsWithoutFiles(of sourceID: Int64) async throws -> Set<String> {
+        try await writer.read { db in
+            Set(
+                try String.fetchAll(
+                    db,
+                    sql: """
+                        SELECT path FROM syncEntry JOIN blob ON blob.id = syncEntry.blobID
+                        WHERE syncEntry.sourceID = ? AND NOT blob.stored
+                        """,
+                    arguments: [sourceID]))
+        }
+    }
+
     /// Drops `paths` of a source from the library, with their failed imports. A blob no other path points to goes
     /// in the next sweep (`LibraryScanner.sweep`, plan D8.5).
     public func removeEntries(_ paths: [String], of sourceID: Int64) async throws {
@@ -312,7 +332,10 @@ public struct Source: Codable, Identifiable, Equatable, Sendable, FetchableRecor
     /// The user a server is signed in as; the password is in the Keychain (plan D8.11).
     public var user: String?
     /// The folders chosen on a server, synced with everything under them (plan D8.1).
-    public var folders: [String]
+    public var folders: [String] { didSet { keptFolders = keptFolders.filter(folders.contains) } }
+    /// Those of `folders` kept downloaded; the rest are on demand, their tracks downloaded as they play (plan D25).
+    /// None for a folder just chosen.
+    public var keptFolders: [String] = []
     /// When its last complete sync (or scan) ended; nil before the first.
     public var syncedAt: Date?
 

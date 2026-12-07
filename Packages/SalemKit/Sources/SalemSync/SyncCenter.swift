@@ -199,7 +199,8 @@ public final class SyncCenter {
                     unlisted: scan.listingComplete ? [] : [""])
             case .webdav:
                 var runner = SyncRunner(
-                    remote: try makeRemote(source), sourceID: id, roots: source.folders, library: library)
+                    remote: try makeRemote(source), sourceID: id, roots: source.folders, kept: source.keptFolders,
+                    library: library)
                 runner.onProgress = { [weak self] progress in
                     Task { @MainActor in
                         if case .syncing = self?.states[id] { self?.states[id] = .syncing(progress) }
