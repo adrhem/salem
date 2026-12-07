@@ -579,7 +579,8 @@ struct PlayOrPlaying: View {
 }
 
 /// Marks what's playing: four bars that follow the music, from the bass to the treble (the visualizer's spectrum, plan
-/// D24, 20 times a second: a small mark needs no more). Still while paused; low where there are no samples (AirPlay).
+/// D24, 20 times a second: a small mark needs no more). Still while paused. Over AirPlay, with no samples, an animated
+/// symbol instead.
 /// The accent is read directly, not from `.tint`: track rows are buttons tinted `.primary` so their text isn't all in
 /// the accent.
 struct PlayingIndicator: View {
@@ -589,6 +590,17 @@ struct PlayingIndicator: View {
     @State private var spectrum = Spectrum(bands: 4)
 
     var body: some View {
+        if app.engine?.isOnAirPlay == true {
+            Image(systemName: "waveform")
+                .foregroundStyle(accent.color)
+                .symbolEffect(.variableColor.iterative, isActive: app.player?.isPlaying ?? false)
+                .accessibilityLabel("Now playing")
+        } else {
+            bars
+        }
+    }
+
+    private var bars: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 20, paused: !(app.player?.isPlaying ?? false))) { timeline in
             let levels = levels(at: timeline.date)
             Canvas { context, size in

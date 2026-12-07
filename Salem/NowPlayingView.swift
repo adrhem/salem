@@ -125,9 +125,9 @@ struct NowPlayingView: View {
     }
 
     /// The cover, or the visualizer in its place: pages swiped sideways, with dots, or picked in the context menu
-    /// (plan D24). Reduce Motion keeps the cover alone.
+    /// (plan D24). Reduce Motion keeps the cover alone, and so does AirPlay, where there are no samples to draw.
     @ViewBuilder private func artwork(_ track: Track, isPlaying: Bool) -> some View {
-        let showsPages = !reduceMotion && app.engine != nil
+        let showsPages = !reduceMotion && app.engine.map { !$0.isOnAirPlay } ?? false
         let cover = Button {
             showsCover = true
         } label: {

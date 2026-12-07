@@ -46,16 +46,22 @@ public protocol PlaybackEngine: AnyObject {
 }
 
 /// `PlaybackEngine` on AVQueuePlayer, with exact seeks: FLAC is stored as FLAC-in-MP4, so they're sample-exact (D2).
-@MainActor
+/// Observable for `isOnAirPlay` only.
+@MainActor @Observable
 public final class AVQueuePlayerEngine: PlaybackEngine {
-    public var onEvent: ((PlaybackEvent) -> Void)?
-    public var upcoming: (() -> (url: URL, volume: Float)?)?
+    @ObservationIgnored public var onEvent: ((PlaybackEvent) -> Void)?
+    @ObservationIgnored public var upcoming: (() -> (url: URL, volume: Float)?)?
+    /// True while the audio goes out over AirPlay: the receiver plays the file itself and no samples reach the tap, so
+    /// the visualizer shows the cover (D24). From the audio session's route: the player's `isExternalPlaybackActive`
+    /// is about video, and stays false for audio.
+    public private(set) var isOnAirPlay = false
 
-    let player = AVQueuePlayer()
-    private var current: AVPlayerItem?
-    private var next: AVPlayerItem?
-    private var observations: [NSKeyValueObservation] = []
-    private var timeJumps: (any NSObjectProtocol)?
+    @ObservationIgnored let player = AVQueuePlayer()
+    @ObservationIgnored private var current: AVPlayerItem?
+    @ObservationIgnored private var next: AVPlayerItem?
+    @ObservationIgnored private var observations: [NSKeyValueObservation] = []
+    @ObservationIgnored private var timeJumps: (any NSObjectProtocol)?
+    @ObservationIgnored private var routeChanges: (any NSObjectProtocol)?
 
     public init() {
         // KVO may call back on any thread: hop to the main actor. Each handler re-reads the player's state instead of
@@ -77,10 +83,25 @@ public final class AVQueuePlayerEngine: PlaybackEngine {
                 self.onEvent?(.timeJumped)
             }
         }
+        #if os(iOS)
+            isOnAirPlay = Self.routeIsAirPlay
+            routeChanges = NotificationCenter.default.addObserver(
+                forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor in self?.isOnAirPlay = Self.routeIsAirPlay }
+            }
+        #endif
     }
+
+    #if os(iOS)
+        private static var routeIsAirPlay: Bool {
+            AVAudioSession.sharedInstance().currentRoute.outputs.contains { $0.portType == .airPlay }
+        }
+    #endif
 
     isolated deinit {
         timeJumps.map(NotificationCenter.default.removeObserver)
+        routeChanges.map(NotificationCenter.default.removeObserver)
     }
 
     public var isPlaying: Bool { player.rate != 0 }
