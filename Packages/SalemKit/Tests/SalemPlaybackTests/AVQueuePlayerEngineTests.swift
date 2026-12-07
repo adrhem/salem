@@ -126,6 +126,18 @@ struct AVQueuePlayerEngineTests {
         #expect(tap.samples(endingAt: 61_500.0 / 1_024, count: 1_000) == (60_500..<61_500).map(Float.init))
     }
 
+    /// Block times off their frame count by a few ms, as an iPhone's can be, don't move the anchor: the samples just
+    /// decoded stay readable. Here ±8 samples at 1,024 Hz (~8 ms), alternating.
+    @Test func tapIgnoresStrayBlockTimes() {
+        AudioTap.reading(true)
+        defer { AudioTap.reading(false) }
+        let tap = stereoTap()
+        for (block, start) in stride(from: 0, to: 10_000, by: 1_000).enumerated() {
+            feed(tap, at: start, stampedAt: start + (block == 0 ? 0 : block.isMultiple(of: 2) ? 8 : -8))
+        }
+        #expect(tap.samples(endingAt: 9_500.0 / 1_024, count: 1_000) == (8_500..<9_500).map(Float.init))
+    }
+
     /// A tap prepared for interleaved stereo at 1,024 Hz, as the player's would be.
     func stereoTap() -> AudioTap {
         let tap = AudioTap()
@@ -137,8 +149,9 @@ struct AVQueuePlayerEngineTests {
         return tap
     }
 
-    /// Writes 1,000 frames that start at `start` in the track, each one's mono worth its own position.
-    func feed(_ tap: AudioTap, at start: Int) {
+    /// Writes 1,000 frames that start at `start` in the track, each one's mono worth its own position, in a block
+    /// stamped with `stamp` (by default, `start`).
+    func feed(_ tap: AudioTap, at start: Int, stampedAt stamp: Int? = nil) {
         var block = [Float](repeating: 0, count: 2_000)
         for frame in 0..<1_000 { block[2 * frame] = Float(2 * (start + frame)) }  // right channel: 0
         block.withUnsafeMutableBytes { bytes in
@@ -148,7 +161,7 @@ struct AVQueuePlayerEngineTests {
             withUnsafeMutablePointer(to: &list) {
                 tap.write(
                     UnsafeMutableAudioBufferListPointer($0), frames: 1_000,
-                    at: CMTime(value: CMTimeValue(start), timescale: 1_024))
+                    at: CMTime(value: CMTimeValue(stamp ?? start), timescale: 1_024))
             }
         }
     }

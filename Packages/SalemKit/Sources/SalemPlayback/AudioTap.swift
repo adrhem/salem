@@ -88,7 +88,10 @@ public final class AudioTap: Sendable {
         let index = written.load(ordering: .relaxed)  // this thread is the only writer
         let position = Int((start.seconds * Double(rate)).rounded())
         let expected = anchorPosition.load(ordering: .relaxed) + index - anchorIndex.load(ordering: .relaxed)
-        if abs(position - expected) > 1 {  // the first block, or a seek
+        // The first block, or a seek. Not every stray stamp: a block's time can be off its frame count by several ms
+        // (±7 ms seen on an iPhone after the screen was locked), and re-anchoring on each would leave nothing to read
+        // before the anchor. Off by up to 20 ms, the drawing is still in time.
+        if abs(position - expected) > rate / 50 {
             anchorIndex.store(index, ordering: .relaxed)
             anchorPosition.store(position, ordering: .relaxed)
         }
