@@ -23,7 +23,16 @@ public final class AudioTap: Sendable {
     /// Set by the tap's prepare callback; 0 until then, or when the format isn't 32-bit float.
     private let sampleRate = Atomic<Int>(0)
 
+    /// Visualizers on screen. With none, the callback copies nothing (plan D24: it costs only while seen); one that
+    /// appears draws flat until the tap decodes past the position again (~0.1–0.4 s).
+    private static let readers = Atomic<Int>(0)
+
     init() {}
+
+    /// A visualizer appeared (`true`) or went away (`false`).
+    public static func reading(_ on: Bool) {
+        readers.add(on ? 1 : -1, ordering: .relaxed)
+    }
 
     deinit { ring.deallocate() }
 
@@ -72,6 +81,7 @@ public final class AudioTap: Sendable {
 
     /// Real-time thread: copies `frames` frames starting at `start` in the track, averaged across channels.
     func write(_ buffers: UnsafeMutableAudioBufferListPointer, frames: Int, at start: CMTime) {
+        guard Self.readers.load(ordering: .relaxed) > 0 else { return }
         let rate = sampleRate.load(ordering: .acquiring)
         guard rate > 0, frames > 0, start.isNumeric else { return }
         let index = written.load(ordering: .relaxed)  // this thread is the only writer
@@ -121,10 +131,13 @@ public final class AudioTap: Sendable {
         return (first..<last).map { ring[$0 & mask] }
     }
 
-    /// The oscilloscope's trace at `time`: `count` samples starting where the wave first rises through zero, within
-    /// the `count` before them, so a steady tone stands still instead of sliding (a scope's trigger); nil as `samples`.
-    public func trace(endingAt time: TimeInterval, count: Int) -> ArraySlice<Float>? {
-        samples(endingAt: time, count: 2 * count).map { Self.triggered($0, count: count) }
+    /// The oscilloscope's trace at `time`: `duration` seconds of samples starting where the wave first rises through
+    /// zero, within the `duration` before them, so a steady tone stands still instead of sliding (a scope's trigger);
+    /// nil as `samples`.
+    public func trace(endingAt time: TimeInterval, duration: TimeInterval) -> ArraySlice<Float>? {
+        let count = Int(duration * Double(sampleRate.load(ordering: .relaxed)))
+        guard count > 0 else { return nil }
+        return samples(endingAt: time, count: 2 * count).map { Self.triggered($0, count: count) }
     }
 
     /// `count` samples of `samples` (twice as many) from the first rise through zero in their first half, or the last

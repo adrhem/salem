@@ -407,7 +407,7 @@ Ordered by dependency. Every step ends with something verifiable and a proposed 
 
 ### Phase 9: Visualizer (D24)
 - [x] **Spike, on an iPhone, no UI beyond a debug readout:** a read-only tap on every item's mix. Measure: a gapless album with ReplayGain on still plays without a gap or click (this also closes Phase 7's last check); the tap receives audio on the speaker, wired and Bluetooth headphones, AirPlay and CarPlay; the time it reports matches `currentTime()` once the output's latency is accounted for; setting or clearing the mix on the playing item doesn't glitch; CPU with the tap on. Results go into D24.
-- [ ] `SalemPlayback`: the tap and its lock-free ring buffer of samples stamped with their time in the track; on only while something reads it.
+- [x] `SalemPlayback`: the tap and its lock-free ring buffer of samples stamped with their time in the track; on only while something reads it (`AudioTap.reading`).
 - [x] The analysis (`vDSP` FFT, log bands, falling peaks), with tests on generated tones: `Spectrum`.
 - [ ] Oscilloscope with `TimelineView` + `Canvas` (triggered on a rising zero, frozen while paused), as a page beside the cover, also picked in its context menu; Reduce Motion keeps the cover.
 - [ ] Spectrum, as another page.

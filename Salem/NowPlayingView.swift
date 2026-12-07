@@ -513,41 +513,6 @@ struct MiniPlayer: View {
     }
 }
 
-/// The waveform at the player's position, drawn every frame on the GPU (plan D24), in the accent color with a glow: ~21
-/// ms at 48 kHz, held still on a steady tone by the trace's trigger. Frozen while paused; a flat line while there are no
-/// samples at the position (just after a seek).
-struct Oscilloscope: View {
-    let engine: AVQueuePlayerEngine
-    let isPlaying: Bool
-    @AppStorage(Accent.key) private var accent = Accent.red
-
-    var body: some View {
-        TimelineView(.animation(paused: !isPlaying)) { _ in
-            let trace = engine.tap?.trace(endingAt: engine.elapsed, count: 1_024)
-            Canvas { context, size in
-                var path = Path()
-                path.move(to: CGPoint(x: 0, y: size.height / 2))
-                if let trace, trace.count > 1 {
-                    let step = size.width / CGFloat(trace.count - 1)
-                    for (index, sample) in trace.enumerated() {
-                        let y = size.height / 2 * (1 - CGFloat(max(-1, min(1, sample))))
-                        path.addLine(to: CGPoint(x: CGFloat(index) * step, y: y))
-                    }
-                } else {
-                    path.addLine(to: CGPoint(x: size.width, y: size.height / 2))
-                }
-                context.addFilter(.shadow(color: accent.color, radius: 6))
-                context.stroke(path, with: .color(accent.color), lineWidth: 2)
-            }
-            .padding(.vertical)
-        }
-        .aspectRatio(1, contentMode: .fit)
-        .background(.black, in: .rect(cornerRadius: 12))
-        .accessibilityElement()
-        .accessibilityLabel("Oscilloscope")
-    }
-}
-
 /// A cover from the artwork store, decoded off the main thread: downscaled to `thumbnail` points when given, else
 /// prepared for display at its stored size (at most 1,500 px, plan D16). Decoded when it appears and dropped when it
 /// disappears, so a long grid holds only the covers near the screen.

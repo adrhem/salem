@@ -73,6 +73,8 @@ struct AVQueuePlayerEngineTests {
     /// The tap keeps what was decoded, at its place in the track (D24): the samples ending at 0.1 s are there, those
     /// past the end aren't.
     @Test func tapKeepsTheSamplesByTime() async throws {
+        AudioTap.reading(true)  // as a visualizer on screen
+        defer { AudioTap.reading(false) }
         let url = try silence(named: "tap", level: 0.5)
         let item = AVQueuePlayerEngine.item(url, volume: 1)
         _ = try await read(url, mix: try #require(item.audioMix))
@@ -98,6 +100,8 @@ struct AVQueuePlayerEngineTests {
     /// start: 600 blocks of 1,000 frames (more than the ring's 2^19), each frame's mono worth its own index, come back
     /// in order across the wrap. The player's blocks split like this after a seek.
     @Test func tapWrapsAcrossTheRingsEnd() {
+        AudioTap.reading(true)
+        defer { AudioTap.reading(false) }
         let tap = AudioTap()
         tap.prepare(
             AudioStreamBasicDescription(
