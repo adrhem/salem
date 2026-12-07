@@ -29,7 +29,7 @@ struct RootView: View {
         }
         // "New Playlist…" from any "Add to Playlist" menu; Now Playing, a sheet over this, has its own.
         .newPlaylistAlert(isActive: !showsNowPlaying)
-        .fetchFailureBanner()
+        .noticeBanner()
         .tint(accent.color)
     }
 }
@@ -59,10 +59,10 @@ enum Accent: String, CaseIterable {
 }
 
 extension View {
-    /// Says for a few seconds, at the top, why a track couldn't be downloaded to play (plan D25). Once per screen that
-    /// can show it: Now Playing, a sheet, covers the tabs.
-    func fetchFailureBanner() -> some View {
-        modifier(FetchFailureBanner())
+    /// Says for a few seconds, at the top, why a track asked for couldn't play (plan D25): its download failed, or
+    /// it's out of reach. Once per screen that can show it: Now Playing, a sheet, covers the tabs.
+    func noticeBanner() -> some View {
+        modifier(NoticeBanner())
     }
 
     /// The name alert for "New Playlist…" in an "Add to Playlist" menu, once per screen that can show one: an alert
@@ -97,9 +97,9 @@ private struct NewPlaylistAlert: ViewModifier {
     }
 }
 
-private struct FetchFailureBanner: ViewModifier {
+private struct NoticeBanner: ViewModifier {
     @Environment(AppDelegate.self) private var app
-    @State private var shown: PlaybackController.FetchFailure?
+    @State private var shown: PlaybackController.Notice?
 
     func body(content: Content) -> some View {
         content
@@ -107,8 +107,10 @@ private struct FetchFailureBanner: ViewModifier {
                 if let shown {
                     Label {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(Self.title(shown)).font(.subheadline.weight(.semibold))
-                            Text(shown.reason).font(.subheadline).foregroundStyle(.secondary)
+                            Text(shown.title).font(.subheadline.weight(.semibold))
+                            if !shown.detail.isEmpty {
+                                Text(shown.detail).font(.subheadline).foregroundStyle(.secondary)
+                            }
                         }
                     } icon: {
                         Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
@@ -124,19 +126,13 @@ private struct FetchFailureBanner: ViewModifier {
                 }
             }
             .animation(.spring, value: shown)
-            .onChange(of: app.player?.fetchFailure) { _, failure in
-                shown = failure
-                if let failure {
-                    AccessibilityNotification.Announcement("\(Self.title(failure)). \(failure.reason)").post()
-                }
+            .onChange(of: app.player?.notice) { _, notice in
+                shown = notice
+                if let notice { AccessibilityNotification.Announcement("\(notice.title). \(notice.detail)").post() }
             }
             .task(id: shown?.id) {
                 guard shown != nil, (try? await Task.sleep(for: .seconds(4))) != nil else { return }
                 shown = nil
             }
-    }
-
-    private static func title(_ failure: PlaybackController.FetchFailure) -> String {
-        failure.title.map { "Couldn't play \u{201C}\($0)\u{201D}" } ?? "Couldn't play the track"
     }
 }

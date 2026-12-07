@@ -175,6 +175,34 @@ struct SyncCenterTests {
         #expect(calls.all == ["A stop"])
     }
 
+    /// Plan D25: tracks only on their server can't be downloaded offline, on cellular with Wi-Fi only, or from a
+    /// server a download couldn't reach, until the network changes.
+    @Test func whenTracksCanBeDownloaded() async throws {
+        let a = try await add("A")
+        let track = Blob.provisionalID(sourceID: a.id!, path: "Music/1.m4a")
+        try await library.database.writer.write { db in
+            try Blob(id: track, size: 1, fileExtension: "m4a", stored: false).insert(db)
+            try SyncEntry(sourceID: a.id!, path: "Music/1.m4a", size: 1, modified: .now, blobID: track).insert(db)
+        }
+        var changes = 0
+        center.onAvailabilityChanged = { changes += 1 }
+        center.networkChanged(available: false, expensive: false)
+        #expect(center.downloadBlocked(track) == "No network connection.")
+        center.networkChanged(available: true, expensive: true)
+        #expect(center.downloadBlocked(track) == "Download on Wi-Fi Only is on.")
+        center.wifiOnly = false
+        #expect(center.downloadBlocked(track) == nil)
+
+        servers["A"]!.put("Music/1.m4a", Data("x".utf8))
+        servers["A"]!.failDownload("Music/1.m4a", with: [RemoteSourceError.unreachable])
+        await #expect(throws: RemoteSourceError.unreachable) { try await center.download(track) }
+        #expect(center.downloadBlocked(track) == RemoteSourceError.unreachable.localizedDescription)
+        center.networkChanged(available: true, expensive: false)
+        #expect(center.downloadBlocked(track) == nil)
+        // Offline; online but only cellular; Wi-Fi only off; the server out of reach; Wi-Fi, and the server back.
+        #expect(changes == 7)
+    }
+
     /// Waits for `condition`, up to a second.
     func until(_ condition: () -> Bool) async throws {
         for _ in 0..<100 where !condition() { try await Task.sleep(for: .milliseconds(10)) }

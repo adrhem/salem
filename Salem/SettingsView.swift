@@ -83,11 +83,13 @@ struct PlaybackSettings: View {
 /// Settings › Sync.
 struct SyncSettings: View {
     @AppStorage(AppDelegate.wifiOnlyKey) private var wifiOnly = true
+    @Environment(AppDelegate.self) private var app
 
     var body: some View {
         Form {
             Section {
                 Toggle("Download on Wi-Fi Only", isOn: $wifiOnly)
+                    .onChange(of: wifiOnly) { app.sync?.wifiOnly = wifiOnly }  // tracks on demand in or out of reach
             } footer: {
                 Text("Won't use cellular or Personal Hotspot.")
             }

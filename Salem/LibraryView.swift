@@ -841,7 +841,7 @@ struct TrackList: View {
                     TrackRow(
                         title: entry.title, artist: subtitle(entry), duration: entry.track.duration,
                         isCurrent: app.player?.queue?.current == entry.track.blobID,
-                        played: played.contains(entry.track.blobID))
+                        played: played.contains(entry.track.blobID), available: app.canPlay(entry.track.blobID))
                 }
                 .tint(.primary)
                 .contextMenu {
@@ -990,7 +990,8 @@ struct SongRow: View {
             TrackRow(
                 title: track.title ?? "Untitled",
                 artist: [track.artist, track.album].compactMap(\.self).joined(separator: " · "),
-                duration: track.duration, isCurrent: app.player?.queue?.current == track.blobID)
+                duration: track.duration, isCurrent: app.player?.queue?.current == track.blobID,
+                available: app.canPlay(track.blobID))
         }
         .tint(.primary)
         .contextMenu { AddToPlaylistMenu(addition: .tracks([track.blobID])) }

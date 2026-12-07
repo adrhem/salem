@@ -108,7 +108,7 @@ struct NowPlayingView: View {
             }
         }
         .newPlaylistAlert()  // "New Playlist…" from the menu above: this sheet covers RootView's
-        .fetchFailureBanner()
+        .noticeBanner()
     }
 
     /// Closes Now Playing and opens `destination` in the Library tab.
@@ -296,7 +296,9 @@ struct UpNextView: View {
     }
 
     private func row(_ track: Track, isCurrent: Bool) -> some View {
-        TrackRow(title: track.title ?? "Untitled", artist: track.artist, duration: track.duration, isCurrent: isCurrent)
+        TrackRow(
+            title: track.title ?? "Untitled", artist: track.artist, duration: track.duration, isCurrent: isCurrent,
+            available: app.canPlay(track.blobID))
     }
 
     /// "Shuffled · Repeat All", "Least Played First · Repeat All"

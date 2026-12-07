@@ -30,13 +30,26 @@ public final class SyncCenter {
     public private(set) var states: [SourceID: State] = [:]
     public private(set) var outcomes: [SourceID: Outcome] = [:]
     /// The only connection is cellular data or a hotspot: with `wifiOnly`, servers wait for Wi-Fi.
-    public private(set) var isOnlyExpensiveNetwork = false
+    public private(set) var isOnlyExpensiveNetwork = false {
+        didSet { if isOnlyExpensiveNetwork != oldValue { onAvailabilityChanged?() } }
+    }
+    /// No connection at all.
+    public private(set) var isOffline = false { didSet { if isOffline != oldValue { onAvailabilityChanged?() } } }
+    /// Servers a download to play couldn't reach (plan D25), or a sync: until the network changes or a sync reaches
+    /// them, their tracks not on this device are out of reach.
+    public private(set) var unreachable: Set<SourceID> = [] {
+        didSet { if unreachable != oldValue { onAvailabilityChanged?() } }
+    }
     /// Servers the user paused: nothing syncs them until they're resumed.
     public private(set) var paused: Set<SourceID>
 
     public let library: LibraryScanner
-    /// Whether downloads keep off cellular data and hotspots: then a connection that's only those doesn't retry.
-    @ObservationIgnored public var wifiOnly: () -> Bool = { true }
+    /// Whether downloads keep off cellular data and hotspots: then a connection that's only those doesn't retry, and
+    /// tracks not on this device are out of reach. The app's setting: set it as it changes.
+    public var wifiOnly = true { didSet { if wifiOnly != oldValue { onAvailabilityChanged?() } } }
+    /// Whenever tracks not on this device come in or out of reach (`downloadBlocked`): the player chooses again what
+    /// plays next.
+    @ObservationIgnored public var onAvailabilityChanged: (() -> Void)?
     /// Each time `paused` changes, so the app can keep it for the next launch.
     @ObservationIgnored public var onPausedChanged: (Set<SourceID>) -> Void = { _ in }
     /// After a job that added or removed files: views reload, the queue playing follows.
@@ -110,10 +123,13 @@ public final class SyncCenter {
         }
     }
 
-    /// The network changed: servers stopped for lack of a connection sync again once there's one they may use.
+    /// The network changed: servers stopped for lack of a connection sync again once there's one they may use, and
+    /// any server may be in reach again (another Wi-Fi network, say).
     public func networkChanged(available: Bool, expensive: Bool) {
         isOnlyExpensiveNetwork = available && expensive
-        guard available, !(expensive && wifiOnly()) else { return }
+        isOffline = !available
+        unreachable = []
+        guard available, !(expensive && wifiOnly) else { return }
         let unreachable = outcomes.compactMap { id, outcome in
             if case .finished(let report) = outcome, report.stopped == .unreachable { id } else { nil }
         }
@@ -172,19 +188,36 @@ public final class SyncCenter {
         return try await task.value
     }
 
+    /// Why `track`, not on this device, can't be downloaded now (plan D25): no connection, Download on Wi-Fi Only, or
+    /// its server out of reach. Nil when it can.
+    public func downloadBlocked(_ track: TrackID) -> String? {
+        if isOffline { return OnDemandError.offline.localizedDescription }
+        if isOnlyExpensiveNetwork && wifiOnly { return OnDemandError.wifiOnly.localizedDescription }
+        // ponytail: only a provisional ID names its server; an evicted track counts as in reach. Exact: its paths'.
+        if let source = Blob.location(ofProvisional: track)?.sourceID, unreachable.contains(source) {
+            return RemoteSourceError.unreachable.localizedDescription
+        }
+        return nil
+    }
+
     // MARK: Internals
 
     private func fetchNow(_ track: TrackID) async throws -> TrackID {
-        if isOnlyExpensiveNetwork && wifiOnly() { throw OnDemandError.wifiOnly }
+        if let blocked = downloadBlocked(track) { throw OnDemandError.blocked(blocked) }
         guard let entry = try library.database.serverEntry(of: track),
             let source = try await library.database.source(entry.sourceID)
         else { throw OnDemandError.notOnAServer }
         let runner = SyncRunner(
             remote: try (makePlayingRemote ?? makeRemote)(source), sourceID: entry.sourceID, roots: [], kept: [],
             library: library)
-        let id = try await runner.fetch(entry)
-        Task { await onLibraryChanged?() }
-        return id
+        do {
+            let id = try await runner.fetch(entry)
+            Task { await onLibraryChanged?() }
+            return id
+        } catch RemoteSourceError.unreachable {
+            unreachable.insert(entry.sourceID)
+            throw RemoteSourceError.unreachable
+        }
     }
 
     /// Cancels `source`'s job and its downloads still running in the background. The job is forgotten at once, so a
@@ -240,12 +273,14 @@ public final class SyncCenter {
                 try await library.database.markSynced(id, at: now())
             }
             outcome = .finished(report)
+            if report.stopped == .unreachable { unreachable.insert(id) } else { unreachable.remove(id) }
             if report.added + report.removed > 0 { await onLibraryChanged?() }
         } catch is CancellationError {
             log.info("\(source.name): cancelled")
             return
         } catch let error as RemoteSourceError {
             outcome = .finished(SyncRunner.Report(stopped: error == .unauthorized ? .unauthorized : .unreachable))
+            if error == .unreachable { unreachable.insert(id) }
         } catch {
             outcome = .failed(String(describing: error))
         }
@@ -256,15 +291,20 @@ public final class SyncCenter {
 
 /// Why a track can't be downloaded to play, besides the server's own errors.
 public enum OnDemandError: LocalizedError {
+    case offline
     /// Download on Wi-Fi Only is on and the only connection is cellular data or a hotspot.
     case wifiOnly
     /// No server holds it anymore.
     case notOnAServer
+    /// Out of reach now, as `downloadBlocked` says.
+    case blocked(String)
 
     public var errorDescription: String? {
         switch self {
+        case .offline: "No network connection."
         case .wifiOnly: "Download on Wi-Fi Only is on."
         case .notOnAServer: "It's no longer on the server."
+        case .blocked(let reason): reason
         }
     }
 }

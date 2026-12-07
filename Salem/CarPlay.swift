@@ -111,6 +111,7 @@ final class CarPlayScene: UIResponder, CPTemplateApplicationSceneDelegate,
             tracks[id].map { track in
                 let row = CPListItem(text: track.title ?? "Untitled", detailText: track.artist)
                 if let artworkID = track.artworkID { setCover(artworkID, on: row) }
+                row.isEnabled = AppDelegate.shared?.canPlay(id) ?? true  // out of reach (plan D25): skipped
                 row.handler = { [weak self] _, completion in
                     AppDelegate.shared?.player?.jump(to: id)
                     self?.interface?.popTemplate(animated: true, completion: nil)

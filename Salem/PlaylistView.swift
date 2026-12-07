@@ -113,7 +113,9 @@ struct AlbumView: View {
                         TrackRow(
                             number: track.trackNumber, title: track.title ?? "Untitled",
                             artist: track.artist == album?.artist ? nil : track.artist, duration: track.duration,
-                            isCurrent: app.player?.queue?.current == track.blobID, played: played.contains(track.blobID)
+                            isCurrent: app.player?.queue?.current == track.blobID,
+                            played: played.contains(track.blobID),
+                            available: app.canPlay(track.blobID)
                         )
                     }
                     .tint(.primary)
@@ -205,7 +207,7 @@ struct CustomPlaylistView: View {
                             TrackRow(
                                 title: track.title ?? "Untitled", artist: track.artist, duration: track.duration,
                                 isCurrent: app.player?.queue?.current == track.blobID,
-                                played: played.contains(track.blobID))
+                                played: played.contains(track.blobID), available: app.canPlay(track.blobID))
                         }
                         .tint(.primary)
                         .contextMenu {
@@ -429,6 +431,8 @@ struct TrackRow: View {
     let isCurrent: Bool
     /// Played earlier in this cycle, in a list shown in play order: dimmed.
     var played = false
+    /// False for a track not on this device that can't be downloaded now (plan D25): dimmed, and skipped.
+    var available = true
     @AppStorage(Accent.key) private var accent = Accent.red
 
     var body: some View {
@@ -452,7 +456,8 @@ struct TrackRow: View {
                 .foregroundStyle(.secondary)
         }
         .lineLimit(1)
-        .accessibilityValue(isCurrent ? "Playing" : played ? "Played" : "")
+        .opacity(available ? 1 : 0.4)
+        .accessibilityValue(isCurrent ? "Playing" : !available ? "Not downloaded" : played ? "Played" : "")
     }
 }
 
@@ -508,7 +513,7 @@ struct MostPlayedView: View {
                             artist: [row.track.artist, row.plays == 1 ? "1 play" : "\(row.plays) plays"]
                                 .compactMap(\.self).joined(separator: " · "),
                             duration: row.track.duration, isCurrent: app.player?.queue?.current == row.id,
-                            played: played.contains(row.id))
+                            played: played.contains(row.id), available: app.canPlay(row.id))
                     }
                     .tint(.primary)
                     .contextMenu {

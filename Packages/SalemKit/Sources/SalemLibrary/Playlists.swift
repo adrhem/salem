@@ -369,9 +369,13 @@ extension LibraryDatabase {
 
     /// What `provisional` is called now: its SHA-256 if its path was downloaded since (plan D25), else itself.
     public func currentID(of provisional: TrackID) throws -> TrackID? {
-        let rest = provisional.dropFirst()
-        guard let slash = rest.firstIndex(of: "/"), let sourceID = SourceID(rest[..<slash]) else { return nil }
-        return try trackID(sourceID: sourceID, path: String(rest[rest.index(after: slash)...]))
+        guard let (sourceID, path) = Blob.location(ofProvisional: provisional) else { return nil }
+        return try trackID(sourceID: sourceID, path: path)
+    }
+
+    /// The tracks only on their server (plan D25): those a view dims when they can't be downloaded.
+    public func notDownloaded() async throws -> Set<TrackID> {
+        try await writer.read { Set(try String.fetchAll($0, sql: "SELECT id FROM blob WHERE NOT stored")) }
     }
 
     /// Where a track not on this device can be downloaded from: a path of a server that holds it (plan D25).

@@ -455,7 +455,7 @@ extension PlaybackControllerTests {
         #expect(engine.playing == "a" && !engine.isPlaying)  // paused, not playing the track left
         try await until { fetcher.asked.contains("~b") }
         fetcher.finish("~b", failing: URLError(.timedOut))
-        try await until { controller.fetchFailure != nil }
+        try await until { controller.notice != nil }
         #expect(controller.fetching == nil && controller.queue?.current == "~b" && !engine.isPlaying)
     }
 
@@ -484,6 +484,32 @@ extension PlaybackControllerTests {
         controller.play(["a", "~1/b.flac"], in: album)
         controller.reconcile(with: ["a", "B"])
         #expect(controller.queue?.trackIDs == ["a", "B"] && engine.playing == "a" && engine.queued == "B")
+    }
+
+    /// Out of reach (offline, say): a track not on this device is skipped, going on and going back; asked for by
+    /// itself, it says why and nothing changes. Back in reach, it's next again.
+    @Test func tracksOutOfReachAreSkipped() async throws {
+        let (engine, controller, fetcher) = try onDemand()
+        controller.downloadBlocked = { _ in "No network connection." }
+        controller.play(["a", "~b", "d"], in: album)
+        #expect(engine.playing == "a" && engine.queued == "d")
+        controller.play(["a", "~b", "d"], in: album, startingAt: "~b")
+        #expect(controller.notice?.detail == "No network connection." && controller.queue?.current == "a")
+        controller.next()
+        controller.previous()
+        #expect(engine.playing == "a")
+
+        controller.downloadBlocked = { _ in nil }
+        controller.availabilityChanged()
+        #expect(engine.queued == nil)  // "~b" is next again, downloading ahead
+        try await until { fetcher.asked == ["~b"] }
+    }
+
+    @Test func nothingInReachSaysSo() throws {
+        let (engine, controller, _) = try onDemand()
+        controller.downloadBlocked = { _ in "Download on Wi-Fi Only is on." }
+        controller.play(["~b", "~c"], in: album)
+        #expect(controller.notice?.title == "Nothing Downloaded to Play" && engine.playing == nil)
     }
 
     /// A controller whose tracks starting with "~" are only on their server, downloaded through the fetcher.

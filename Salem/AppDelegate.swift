@@ -25,6 +25,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     private(set) var rulesRevision = 0
     /// The folders hidden from albums (plan D19), loaded at launch.
     private(set) var hiddenFromAlbums: Set<Folder> = []
+    /// The tracks only on their server (plan D25), loaded with the library: views dim those out of reach.
+    private(set) var notDownloaded: Set<TrackID> = []
     /// The playlists on the Playlists shelf (plan D20), loaded at launch.
     private(set) var listed: Set<PlaylistSource> = []
     /// The custom playlists, the latest played first: what "Add to Playlist" offers.
@@ -101,6 +103,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             self.player = player
             Task {
                 hiddenFromAlbums = (try? await database.foldersHiddenFromAlbums()) ?? []
+                notDownloaded = (try? await database.notDownloaded()) ?? []
                 await reloadPlaylists()
             }
             if !isSynthetic { startSync(scanner, in: library) }
@@ -222,7 +225,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             guard let sync else { throw CancellationError() }
             return try await sync.download(track)
         }
-        sync.wifiOnly = { Self.wifiOnly }
+        player?.downloadBlocked = { [weak sync] in sync?.downloadBlocked($0) }
+        sync.wifiOnly = Self.wifiOnly
+        sync.onAvailabilityChanged = { [weak self] in self?.player?.availabilityChanged() }
         sync.onPausedChanged = { UserDefaults.standard.set(Array($0), forKey: Self.pausedKey) }
         sync.keepAlive = { cancel in
             let time = BackgroundTime("Library sync", onExpiry: cancel)
@@ -349,6 +354,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 
     /// Views reload, and the queue playing follows its folder or album.
     private func libraryChanged() async {
+        notDownloaded = (try? await scanner?.database.notDownloaded()) ?? notDownloaded
         libraryRevision += 1
         if let playlist = player?.playlist {
             await reconcilePlayer(with: playlist.source, playlist.rules)
@@ -359,6 +365,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     static let mostPlayedPeriodKey = "mostPlayed.period"
     static var mostPlayedPeriod: PlayPeriod {
         UserDefaults.standard.string(forKey: mostPlayedPeriodKey).flatMap(PlayPeriod.init) ?? .month
+    }
+
+    /// Whether `track` can play now: it's on this device, or it can be downloaded (plan D25). Views dim it otherwise.
+    func canPlay(_ track: TrackID) -> Bool {
+        !notDownloaded.contains(track) || (sync.map { $0.downloadBlocked(track) == nil } ?? false)
     }
 
     /// The Most Played the shelf and CarPlay show: the period playing, so its tile shows it playing, else `picked`.

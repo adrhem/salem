@@ -392,6 +392,14 @@ public struct Blob: Codable, Identifiable, Equatable, Sendable, FetchableRecord,
     public static func isProvisional(_ id: TrackID) -> Bool {
         id.hasPrefix("~")
     }
+
+    /// The source and path a provisional ID names; nil for any other.
+    public static func location(ofProvisional id: TrackID) -> (sourceID: SourceID, path: String)? {
+        guard isProvisional(id), let slash = id.firstIndex(of: "/"),
+            let sourceID = SourceID(id[id.index(after: id.startIndex)..<slash])
+        else { return nil }
+        return (sourceID, String(id[id.index(after: slash)...]))
+    }
 }
 
 /// The tags read from one blob. Deleted with its blob.

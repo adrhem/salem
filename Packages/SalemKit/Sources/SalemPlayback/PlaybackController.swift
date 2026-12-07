@@ -22,14 +22,15 @@ public final class PlaybackController {
     public private(set) var isPlaying = false
     /// The current track while it downloads to play (plan D25): it isn't on this device yet. Views show it loading.
     public private(set) var fetching: TrackID?
-    /// Why the last track that had to be downloaded to play couldn't be; the app shows it for a moment.
-    public private(set) var fetchFailure: FetchFailure?
+    /// Why the last track asked for couldn't play (plan D25): its download failed, or it's out of reach. The app shows
+    /// it for a moment.
+    public private(set) var notice: Notice?
 
-    public struct FetchFailure: Identifiable, Equatable, Sendable {
-        /// Each failure its own, so the same one twice shows twice.
+    public struct Notice: Identifiable, Equatable, Sendable {
+        /// Each notice its own, so the same one twice shows twice.
         public let id = UUID()
-        public let title: String?
-        public let reason: String
+        public let title: String
+        public let detail: String
     }
 
     /// Called after anything the system's Now Playing shows changed: the track, playing or paused, a seek, shuffle or
@@ -43,6 +44,9 @@ public final class PlaybackController {
     /// Downloads a track not on this device and returns its ID once stored, its SHA-256 (plan D25); nil when nothing
     /// can be downloaded (the synthetic library).
     @ObservationIgnored public var fetch: ((TrackID) async throws -> TrackID)?
+    /// Why a track not on this device can't be downloaded now (no connection, Wi-Fi only, its server out of reach);
+    /// nil when it can. Such a track is skipped; call `availabilityChanged()` when this changes.
+    @ObservationIgnored public var downloadBlocked: (TrackID) -> String? = { _ in nil }
 
     @ObservationIgnored private var upcoming: QueueState?
     /// False from a load until the engine played or jumped: until then its `elapsed` may not be the loaded second yet,
@@ -99,6 +103,7 @@ public final class PlaybackController {
     public func play(
         _ trackIDs: [TrackID], in source: PlaylistSource, startingAt track: TrackID? = nil, newCycle: Bool = false
     ) {
+        if let track, isOutOfReach(track) { return sayOutOfReach(track) }
         engine.settle()  // a track that just ended moves the queue being left on first, so it's saved where it plays
         save()
         guard let playlist = attempt({ try database.playlist(for: source, rules: defaultRules()) }),
@@ -140,6 +145,7 @@ public final class PlaybackController {
 
     /// Plays `track` from the current queue now (D10 `jump`: with shuffle, nothing unplayed is skipped).
     public func jump(to track: TrackID) {
+        if isOutOfReach(track) { return sayOutOfReach(track) }
         guard let state = liveQueue()?.jump(to: track, rules: rules) else { return }
         load(state, playing: true)
     }
@@ -182,8 +188,12 @@ public final class PlaybackController {
     /// device is downloaded first (plan D25).
     public func play() {
         guard queue != nil else { return }
-        if holdsCurrent { engine.play() } else if fetching == nil { fetchCurrent() }
-        fetchAhead()
+        if holdsCurrent {
+            engine.play()
+            fetchAhead()
+        } else if fetching == nil, let queue {
+            load(queue, playing: true)  // downloads it, or skips it if it's out of reach
+        }
     }
 
     /// Pauses, or stops waiting for the current track's download: it goes on, and Play picks it up.
@@ -220,7 +230,13 @@ public final class PlaybackController {
     /// or with no track before it, restarts the current one.
     public func previous() {
         guard let queue = liveQueue() else { return }
-        if elapsed <= 3, let back = queue.previous(rules: rules) {
+        var back = queue.previous(rules: rules)
+        // Past the tracks out of reach (plan D25), at most once around.
+        for _ in queue.order {
+            guard let state = back, let track = state.current, isOutOfReach(track) else { break }
+            back = state.previous(rules: rules)
+        }
+        if elapsed <= 3, let back, back.current.map(isOutOfReach) == false {
             load(back, playing: wantsToPlay)
         } else {
             countPlay()  // past half before the restart: that listen counts
@@ -301,6 +317,15 @@ public final class PlaybackController {
     /// (plan D25), or once Play is pressed.
     private func load(_ state: QueueState, in playlist: Playlist? = nil, playing: Bool) {
         // The rules of the playlist it plays in: `self.playlist` is still the one being left (or none, on a restore).
+        var state = state
+        if playing, let track = state.current, isOutOfReach(track) {
+            // Skipped (plan D25). Not when paused: a restore at launch offline keeps its place.
+            guard let next = after(state, rules: playlist?.rules ?? rules) else {
+                notice = Notice(title: "Nothing Downloaded to Play", detail: downloadBlocked(track) ?? "")
+                return
+            }
+            state = next
+        }
         guard let track = state.current else { return }
         let item = playable(track, rules: playlist?.rules ?? rules)
         guard item != nil || isOnServer(track) else { return }
@@ -325,9 +350,24 @@ public final class PlaybackController {
         onChange?()
     }
 
-    /// Whether `track` has no file here but can be downloaded (plan D25).
+    /// Whether `track` has no file here but can be downloaded now (plan D25).
     private func isOnServer(_ track: TrackID) -> Bool {
-        fetch != nil && (attempt { try database.blob(track) } ?? nil)?.stored == false
+        fetch != nil && (attempt { try database.blob(track) } ?? nil)?.stored == false && downloadBlocked(track) == nil
+    }
+
+    /// Whether `track` has no file here and can't be downloaded now (plan D25): it's skipped.
+    private func isOutOfReach(_ track: TrackID) -> Bool {
+        (attempt { try database.blob(track) } ?? nil)?.stored == false
+            && (fetch == nil || downloadBlocked(track) != nil)
+    }
+
+    private func sayOutOfReach(_ track: TrackID) {
+        notice = Notice(
+            title: "\u{201C}\(title(of: track))\u{201D} Isn't Downloaded", detail: downloadBlocked(track) ?? "")
+    }
+
+    private func title(of track: TrackID) -> String {
+        (attempt { try database.track(track) } ?? nil)?.title ?? "Untitled"
     }
 
     /// Downloads the current track, then plays it from where it was left. If it fails, it stays paused and says why;
@@ -335,7 +375,7 @@ public final class PlaybackController {
     private func fetchCurrent() {
         guard let fetch, let track = queue?.current else { return }
         fetching = track
-        fetchFailure = nil
+        notice = nil
         Task {
             do {
                 let id = try await fetch(track)
@@ -346,8 +386,9 @@ public final class PlaybackController {
                 log.error("Couldn't download track \(track): \(error)")
                 guard fetching == track else { return }
                 fetching = nil
-                let title = (attempt { try database.track(track) } ?? nil)?.title
-                fetchFailure = FetchFailure(title: title, reason: error.localizedDescription)
+                notice = Notice(
+                    title: "Couldn\u{2019}t Play \u{201C}\(title(of: track))\u{201D}",
+                    detail: error.localizedDescription)
             }
         }
     }
@@ -380,11 +421,31 @@ public final class PlaybackController {
         if holdsCurrent && upcoming?.current == new { engine.refreshUpcoming() }
     }
 
-    /// The queue after `state`'s current track. Play counts are read only when it ends a cycle, the one time a new
-    /// order is drawn.
+    /// The queue after `state`'s current track, past the tracks out of reach (plan D25); nil if none is left. Play
+    /// counts are read only when it ends a cycle, the one time a new order is drawn.
+    ///
+    /// ponytail: a database read per track skipped, on the main thread: a fraction of a second only if thousands in a
+    /// row are out of reach. Faster: the set of tracks not on this device, kept in memory.
     private func after(_ state: QueueState, rules: PlaybackRules) -> QueueState? {
-        let endsCycle = state.position + 1 >= state.order.count && rules.repeatMode != .one
-        return state.next(rules: rules, plays: endsCycle ? plays(for: rules) : [:], using: &rng)
+        var state = state
+        // Twice around at most: a new cycle may start partway.
+        for _ in 0...(2 * state.order.count) {
+            let endsCycle = state.position + 1 >= state.order.count && rules.repeatMode != .one
+            guard let next = state.next(rules: rules, plays: endsCycle ? plays(for: rules) : [:], using: &rng) else {
+                return nil
+            }
+            guard let track = next.current, isOutOfReach(track) else { return next }
+            state = next
+        }
+        return nil
+    }
+
+    /// Tracks not on this device came in or out of reach (plan D25): what plays next is chosen again.
+    public func availabilityChanged() {
+        guard let queue = liveQueue() else { return }
+        upcoming = after(queue, rules: rules)
+        if holdsCurrent { engine.refreshUpcoming() }
+        if isPlaying { fetchAhead() }
     }
 
     /// Each track's plays when `rules` shuffle the least played first (Phase 10); empty otherwise: an even shuffle.

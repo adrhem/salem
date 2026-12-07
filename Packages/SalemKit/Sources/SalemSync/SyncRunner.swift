@@ -126,7 +126,7 @@ public struct SyncRunner: Sendable {
         let local = FileManager.default.temporaryDirectory.appending(
             path: "\(UUID().uuidString).\((stored.path as NSString).pathExtension.lowercased())")
         defer { try? FileManager.default.removeItem(at: local) }
-        try await download(entry, to: local)
+        try await download(entry, to: local, attempts: 1)  // the music waits: no retries
         let file = LibraryScanner.File(
             url: local, path: entry.path, size: entry.size, modified: entry.modified, etag: entry.etag)
         if let failure = try await library.importAlone(file, sourceID: sourceID) {
@@ -238,7 +238,7 @@ public struct SyncRunner: Sendable {
 
     /// Downloads `entry` to `local` and checks its size, in up to 3 attempts 1 and 2 seconds apart (plan D8.7). A
     /// wrong password isn't tried again.
-    private func download(_ entry: RemoteEntry, to local: URL) async throws {
+    private func download(_ entry: RemoteEntry, to local: URL, attempts: Int = 3) async throws {
         for attempt in 1... {
             do {
                 try await remote.download(entry, to: local)
@@ -247,7 +247,8 @@ public struct SyncRunner: Sendable {
                 guard size == entry.size else { throw SizeMismatch(expected: entry.size, received: size ?? 0) }
                 return
             } catch {
-                guard attempt < 3, error as? RemoteSourceError != .unauthorized, !(error is CancellationError) else {
+                guard attempt < attempts, error as? RemoteSourceError != .unauthorized, !(error is CancellationError)
+                else {
                     throw error
                 }
                 try await sleep(.seconds(1 << (attempt - 1)))
