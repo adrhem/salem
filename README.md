@@ -34,6 +34,7 @@ A native, simple and stable music player for iOS, built for large local librarie
 
 - iOS 27 or later
 - Xcode 27 or later and [XcodeGen](https://github.com/yonaskolb/XcodeGen)
+- Xcode's Metal Toolchain, for the visualizer's shader: `xcodebuild -downloadComponent MetalToolchain` (~800 MB, once)
 
 ## Building
 

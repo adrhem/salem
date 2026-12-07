@@ -20,7 +20,7 @@ Music is synced from a server the user controls (WebDAV first; more backends suc
 
 ## Requirements
 
-- macOS with Xcode 27 or later (provides the iOS 27 SDK, simulators and `swift format`)
+- macOS with Xcode 27 or later (provides the iOS 27 SDK, simulators and `swift format`), plus its Metal Toolchain for the visualizer's shader: `xcodebuild -downloadComponent MetalToolchain` (~800 MB, once)
 - [XcodeGen](https://github.com/yonaskolb/XcodeGen): `brew install xcodegen`
 - Editor: any. For VS Code: the Swift extension (`swiftlang.swift-vscode`) plus [xcode-build-server](https://github.com/SolaWing/xcode-build-server) (`brew install xcode-build-server`) so SourceKit-LSP understands the app target. Its `buildServer.json` goes in `Salem/`, never the repo root (see README, Editor setup).
 

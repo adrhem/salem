@@ -1,16 +1,50 @@
 import SalemPlayback
 import SwiftUI
 
+/// The visualizers' settings (D15), changed in Settings → Visualizer: their keys, and their defaults.
+enum VisualizerStyle {
+    /// The oscilloscope's glow, 0 (none) to 1.
+    static let glowKey = "visualizer.oscilloscope.glow"
+    static let glow = 0.5
+    static let oscilloscopeScanlinesKey = "visualizer.oscilloscope.scanlines"
+    static let oscilloscopeScanlines = false
+    /// The oscilloscope's gain, 1 to 3.25.
+    static let waveSizeKey = "visualizer.waveSize"
+    static let waveSize = 1.5
+    static let waveSizes = 1...3.25
+    /// The oscilloscope's line, 1 to 4 points.
+    static let lineWidthKey = "visualizer.lineWidth"
+    static let lineWidth = 2.0
+    /// The spectrum's bars: 16, 32 or 48.
+    static let barsKey = "visualizer.bars"
+    static let bars = 32
+    static let segmentedKey = "visualizer.segmented"
+    static let segmented = true
+    static let spectrumScanlinesKey = "visualizer.spectrum.scanlines"
+    static let spectrumScanlines = true
+    /// How quiet a band can be and still show above a stub, in dB below full scale: 40 to 80.
+    static let sensitivityKey = "visualizer.sensitivity"
+    static let sensitivity = 60.0
+}
+
 /// What every visualizer shares (plan D24): a black square in the cover's place, redrawn every frame on the GPU with the
-/// playing item's samples at the player's position. Frozen while paused. The tap copies samples only while one is on
-/// screen. A new visualizer is a `draw` function.
+/// playing item's samples at the player's position, under the phosphor (Phosphor.metal) with the glow and scanlines
+/// each one asks for. Frozen while paused. The tap copies samples only while one is on screen. A new visualizer is a
+/// `draw` function.
 struct Visualizer: View {
     let engine: AVQueuePlayerEngine
     let isPlaying: Bool
     /// What VoiceOver reads, e.g. "Oscilloscope".
     let label: LocalizedStringKey
+    /// The phosphor's glow, 0 (none) to 1.
+    var glow = 0.0
+    var scanlines = false
     /// Draws one frame: the item's samples (nil before the first track) and the position, in seconds.
     let draw: (inout GraphicsContext, CGSize, AudioTap?, TimeInterval) -> Void
+    /// How far the glow reaches, in points: a visualizer keeps this much room at its edges.
+    static let glowRadius: CGFloat = 8
+    /// The scanlines' spacing, in points.
+    static let scanlinePeriod: CGFloat = 3
 
     var body: some View {
         TimelineView(.animation(paused: !isPlaying)) { _ in
@@ -18,6 +52,12 @@ struct Visualizer: View {
             let time = engine.elapsed
             Canvas { context, size in draw(&context, size, tap, time) }
         }
+        .layerEffect(
+            ShaderLibrary.phosphor(
+                .float(Self.glowRadius), .float(glow), .float(scanlines ? Self.scanlinePeriod : 0)),
+            maxSampleOffset: CGSize(width: Self.glowRadius, height: Self.glowRadius),
+            isEnabled: glow > 0 || scanlines
+        )
         .aspectRatio(1, contentMode: .fit)
         .background(.black, in: .rect(cornerRadius: 12))
         .onAppear { AudioTap.reading(true) }
@@ -27,84 +67,97 @@ struct Visualizer: View {
     }
 }
 
-/// The waveform at the player's position, in the accent color with a glow, held still on a steady tone by the trace's
-/// trigger; a flat line while there are no samples there (just after a seek, or as it appears).
+/// The waveform at the player's position, in the accent color, held still on a steady tone by the trace's trigger; a
+/// flat line while there are no samples there (just after a seek, or as it appears).
 struct Oscilloscope: View {
     let engine: AVQueuePlayerEngine
     let isPlaying: Bool
     /// Seconds of sound across the width: ~21 ms shows a few periods of a voice or a bass line.
     var duration: TimeInterval = 0.021
-    /// How much the wave is magnified. It saturates softly toward the edges (`tanh`), so it never leaves the square.
-    var gain: Float = 2
-    var lineWidth: CGFloat = 2
-    /// The glow's radius, in points.
-    var glow: CGFloat = 6
     @AppStorage(Accent.key) private var accent = Accent.red
+    /// How much the wave is magnified. It saturates softly toward the edges (`tanh`), so it never leaves the square.
+    @AppStorage(VisualizerStyle.waveSizeKey) private var gain = VisualizerStyle.waveSize
+    @AppStorage(VisualizerStyle.lineWidthKey) private var lineWidth = VisualizerStyle.lineWidth
+    @AppStorage(VisualizerStyle.glowKey) private var glow = VisualizerStyle.glow
+    @AppStorage(VisualizerStyle.oscilloscopeScanlinesKey) private var scanlines =
+        VisualizerStyle.oscilloscopeScanlines
 
     var body: some View {
-        Visualizer(engine: engine, isPlaying: isPlaying, label: "Oscilloscope") { context, size, tap, time in
+        Visualizer(engine: engine, isPlaying: isPlaying, label: "Oscilloscope", glow: glow, scanlines: scanlines) {
+            context, size, tap, time in
             let trace = tap?.trace(endingAt: time, duration: duration) ?? []
             let middle = size.height / 2
-            let height = middle - glow - lineWidth  // room for the glow at the top and the bottom
+            let height = middle - Visualizer.glowRadius - lineWidth  // room for the glow at the top and the bottom
             var path = Path()
             path.move(to: CGPoint(x: 0, y: middle))
             if trace.count > 1 {
                 let step = size.width / CGFloat(trace.count - 1)
                 for (index, sample) in trace.enumerated() {
                     path.addLine(
-                        to: CGPoint(x: CGFloat(index) * step, y: middle - height * CGFloat(tanh(gain * sample))))
+                        to: CGPoint(x: CGFloat(index) * step, y: middle - height * CGFloat(tanh(Float(gain) * sample))))
                 }
             } else {
                 path.addLine(to: CGPoint(x: size.width, y: middle))
             }
-            context.addFilter(.shadow(color: accent.color, radius: glow))
             context.stroke(path, with: .color(accent.color), lineWidth: lineWidth)
         }
     }
 }
 
-/// The spectrum, as bars of rounded segments from the bass to the treble that rise at once and fall slowly, lit as the
-/// meters of old hi-fi: green, then yellow, red at the top. Not the accent: here the color says how loud. Low while
-/// there are no samples at the player's position.
+/// The spectrum, as bars from the bass to the treble that rise at once and fall slowly, lit as the meters of old
+/// hi-fi: green, then yellow, red at the top. Not the accent: here the color says how loud. Segmented, the bars are
+/// stacks of rounded segments that light whole. Low while there are no samples at the player's position.
 struct SpectrumAnalyzer: View {
     let engine: AVQueuePlayerEngine
     let isPlaying: Bool
-    /// The levels drawn, in dB: a band at the bottom shows a stub, one at the top the full height.
-    var range: ClosedRange<Float> = -60 ... -10
-    /// How many segments make a bar's full height: they light whole, as on a fluorescent or LED meter.
+    /// The level at a bar's full height, in dB; the bottom is the sensitivity below 0 dB.
+    var top: Float = -10
+    /// How many segments make a bar's full height.
     var segments = 24
     /// The space between bars, and between segments, as a share of each one's slot.
     var gap: CGFloat = 0.25
+    @AppStorage(VisualizerStyle.barsKey) private var bands = VisualizerStyle.bars
+    @AppStorage(VisualizerStyle.segmentedKey) private var segmented = VisualizerStyle.segmented
+    @AppStorage(VisualizerStyle.sensitivityKey) private var sensitivity = VisualizerStyle.sensitivity
+    @AppStorage(VisualizerStyle.spectrumScanlinesKey) private var scanlines = VisualizerStyle.spectrumScanlines
     // ponytail: at 2,048 samples a bin is ~23 Hz wide, so the lowest bars share a bin and move together; a longer FFT
     // for the bass would split them.
-    @State private var spectrum = Spectrum(bands: 32)
+    @State private var spectrum = Spectrum(bands: VisualizerStyle.bars)
     /// Green in the lower third, yellow by the middle, red in the top fifth.
     private static let colors = Gradient(stops: [
         .init(color: .green, location: 0.3), .init(color: .yellow, location: 0.55), .init(color: .red, location: 0.8),
     ])
 
     var body: some View {
-        Visualizer(engine: engine, isPlaying: isPlaying, label: "Spectrum") { context, size, tap, time in
+        Visualizer(engine: engine, isPlaying: isPlaying, label: "Spectrum", scanlines: scanlines) {
+            context, size, tap, time in
             let rate = tap?.sampleRate ?? 0
             let samples =
                 tap?.samples(endingAt: time, count: Spectrum.size) ?? [Float](repeating: 0, count: Spectrum.size)
             // The bars fall by the track's clock, which stands still while paused, as the drawing does.
             let levels = spectrum.levels(of: samples, sampleRate: rate > 0 ? rate : 48_000, at: time)
-            let inset = size.width / 16
+            let inset = max(size.width / 16, Visualizer.glowRadius)  // room for the glow
             let slot = (size.width - 2 * inset) / CGFloat(levels.count)
             let bottom = size.height - inset
             let pitch = (bottom - inset) / CGFloat(segments)
-            let segment = CGSize(width: slot * (1 - gap), height: pitch * (1 - gap))
+            let floor = -Float(sensitivity)
             // The lit segments only, in one path: a single fill, cheaper than masking the bars every frame.
             var bars = Path()
             for (index, level) in levels.enumerated() {
-                let share = min(max((level - range.lowerBound) / (range.upperBound - range.lowerBound), 0), 1)
+                let share = min(max((level - floor) / (top - floor), 0), 1)
                 let x = inset + (CGFloat(index) + gap / 2) * slot
-                for lit in 0..<max(Int((share * Float(segments)).rounded()), 1) {  // at least a stub
-                    let y = bottom - CGFloat(lit + 1) * pitch + pitch * gap / 2
-                    bars.addRoundedRect(
-                        in: CGRect(origin: CGPoint(x: x, y: y), size: segment),
-                        cornerSize: CGSize(width: segment.height / 2, height: segment.height / 2))
+                let width = slot * (1 - gap)
+                if segmented {
+                    let segment = CGSize(width: width, height: pitch * (1 - gap))
+                    for lit in 0..<max(Int((share * Float(segments)).rounded()), 1) {  // at least a stub
+                        let y = bottom - CGFloat(lit + 1) * pitch + pitch * gap / 2
+                        bars.addRoundedRect(
+                            in: CGRect(origin: CGPoint(x: x, y: y), size: segment),
+                            cornerSize: CGSize(width: segment.height / 2, height: segment.height / 2))
+                    }
+                } else {
+                    let height = max(CGFloat(share) * (bottom - inset), 2)
+                    bars.addRect(CGRect(x: x, y: bottom - height, width: width, height: height))
                 }
             }
             // One gradient over the whole height, so a bar turns yellow, then red, only as it gets that high.
@@ -112,6 +165,76 @@ struct SpectrumAnalyzer: View {
                 bars,
                 with: .linearGradient(
                     Self.colors, startPoint: CGPoint(x: 0, y: bottom), endPoint: CGPoint(x: 0, y: inset)))
+        }
+        .onChange(of: bands, initial: true) { if spectrum.bandCount != bands { spectrum = Spectrum(bands: bands) } }
+    }
+}
+
+/// Settings → Visualizer: each visualizer lives over its own settings, so a change shows as it's made, even on a small
+/// screen scrolled down to the spectrum's.
+struct VisualizerSettings: View {
+    @Environment(AppDelegate.self) private var app
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(VisualizerStyle.glowKey) private var glow = VisualizerStyle.glow
+    @AppStorage(VisualizerStyle.oscilloscopeScanlinesKey) private var oscilloscopeScanlines =
+        VisualizerStyle.oscilloscopeScanlines
+    @AppStorage(VisualizerStyle.spectrumScanlinesKey) private var spectrumScanlines = VisualizerStyle.spectrumScanlines
+    @AppStorage(VisualizerStyle.waveSizeKey) private var waveSize = VisualizerStyle.waveSize
+    @AppStorage(VisualizerStyle.lineWidthKey) private var lineWidth = VisualizerStyle.lineWidth
+    @AppStorage(VisualizerStyle.barsKey) private var bars = VisualizerStyle.bars
+    @AppStorage(VisualizerStyle.segmentedKey) private var segmented = VisualizerStyle.segmented
+    @AppStorage(VisualizerStyle.sensitivityKey) private var sensitivity = VisualizerStyle.sensitivity
+
+    var body: some View {
+        // The engine to preview with, unless there's nothing to draw.
+        let engine = app.engine.flatMap { reduceMotion || $0.isOnAirPlay ? nil : $0 }
+        let isPlaying = app.player?.isPlaying ?? false
+        Form {
+            if let hint = hint(isPlaying: isPlaying) {
+                Section {
+                } footer: {
+                    Text(hint)
+                }
+            }
+            Section("Oscilloscope") {
+                if let engine { preview(Oscilloscope(engine: engine, isPlaying: isPlaying)) }
+                slider("Wave Size", value: $waveSize, in: VisualizerStyle.waveSizes)
+                slider("Line Width", value: $lineWidth, in: 1...4)
+                slider("Glow", value: $glow, in: 0...1)
+                Toggle("Scanlines", isOn: $oscilloscopeScanlines)
+            }
+            Section("Spectrum") {
+                if let engine { preview(SpectrumAnalyzer(engine: engine, isPlaying: isPlaying)) }
+                Picker("Bars", selection: $bars) {
+                    ForEach([16, 32, 48], id: \.self) { Text("\($0)") }
+                }
+                Toggle("Segmented Bars", isOn: $segmented)
+                Toggle("Scanlines", isOn: $spectrumScanlines)
+                slider("Sensitivity", value: $sensitivity, in: 40...80)
+            }
+        }
+        .navigationTitle("Visualizer")
+    }
+
+    /// Why the previews are missing or still.
+    private func hint(isPlaying: Bool) -> LocalizedStringKey? {
+        if reduceMotion { return "Off with Reduce Motion." }
+        if app.engine?.isOnAirPlay == true { return "Off over AirPlay." }
+        return isPlaying ? nil : "Play something to see it."
+    }
+
+    /// A visualizer, small enough to leave room for its settings under it.
+    private func preview(_ visualizer: some View) -> some View {
+        visualizer.frame(height: 200).frame(maxWidth: .infinity)
+    }
+
+    /// A slider under its label, so a long label (in any language) leaves the slider its width.
+    private func slider(
+        _ title: LocalizedStringKey, value: Binding<Double>, in range: ClosedRange<Double>
+    ) -> some View {
+        VStack(alignment: .leading) {
+            Text(title).accessibilityHidden(true)  // the slider reads it
+            Slider(value: value, in: range) { Text(title) }
         }
     }
 }
