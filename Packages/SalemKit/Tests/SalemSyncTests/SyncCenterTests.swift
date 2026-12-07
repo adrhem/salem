@@ -220,7 +220,9 @@ struct SyncCenterTests {
             }
         }
         center.freeSpace = { nil }
-        center.keepInCache = { ["playing"] }
+        // As the player still knows it: by its provisional ID, the download just stored as "playing".
+        let provisional = Blob.provisionalID(sourceID: source, path: "Music/playing.m4a")
+        center.keepInCache = { [provisional] }
         await center.trimCache()
         #expect(center.cacheUsed == 200)
 

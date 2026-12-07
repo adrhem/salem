@@ -168,7 +168,7 @@ extension TrackMetadata {
                     short == 1 && header.count == 16
                     ? header[8..<16].reduce(Int64(0)) { $0 << 8 | Int64($1) }
                     : short == 0 ? size - offset : short
-                guard length >= 8, offset + length <= size else { break }
+                guard length >= 8, length <= size - offset else { break }  // a corrupt size can't overflow
                 if header[4..<8].elementsEqual("moov".utf8) { moov = try await bytes(offset..<offset + length) }
                 if moov == nil { offset += length }
             }
@@ -234,8 +234,9 @@ enum MP4Box {
         while at + 8 <= data.endIndex {
             let size = Int(uInt(data, at, 4))
             let type = String(decoding: data[at + 4..<at + 8], as: UTF8.self)
-            let (header, length) = size == 1 && at + 16 <= data.endIndex ? (16, Int(uInt(data, at + 8, 8))) : (8, size)
-            guard length >= header, at + length <= data.endIndex else { break }
+            let (header, length) =
+                size == 1 && at + 16 <= data.endIndex ? (16, Int(exactly: uInt(data, at + 8, 8)) ?? -1) : (8, size)
+            guard length >= header, length <= data.endIndex - at else { break }  // a corrupt size can't overflow
             boxes.append((type, data[at + header..<at + length]))
             at += length
         }

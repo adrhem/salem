@@ -105,6 +105,17 @@ struct TrackMetadataTests {
         }
     }
 
+    /// A box whose 64-bit size is past the file, or past the largest `Int`: skipped, not a crash (it's the server's).
+    @Test func aCorruptBoxSizeDoesntCrash() async throws {
+        for size in [[0x7F] + [UInt8](repeating: 0xFF, count: 7), [UInt8](repeating: 0xFF, count: 8)] {
+            let box = Data([0, 0, 0, 1]) + Data("free".utf8) + Data(size) + Data(count: 16)
+            #expect(MP4Box.children(of: box).isEmpty)
+            _ = try? await TrackMetadata.reading(fileExtension: "m4a", size: Int64(box.count)) {
+                box.subdata(in: Int($0.lowerBound)..<Int($0.upperBound))
+            }
+        }
+    }
+
     func fixture(_ name: String, _ fileExtension: String) throws -> URL {
         try #require(Bundle.module.url(forResource: "Fixtures/\(name)", withExtension: fileExtension))
     }

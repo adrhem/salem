@@ -112,6 +112,7 @@ public final class PlaybackController {
     public func play(
         _ trackIDs: [TrackID], in source: PlaylistSource, startingAt track: TrackID? = nil, newCycle: Bool = false
     ) {
+        let track = track.map(latest)  // from a view loaded before a sync downloaded it
         if let track, isOutOfReach(track) { return sayOutOfReach(track) }
         engine.settle()  // a track that just ended moves the queue being left on first, so it's saved where it plays
         save()
@@ -327,6 +328,7 @@ public final class PlaybackController {
     private func load(_ state: QueueState, in playlist: Playlist? = nil, playing: Bool) {
         // The rules of the playlist it plays in: `self.playlist` is still the one being left (or none, on a restore).
         var state = state
+        if let track = state.current, case let id = latest(track), id != track { state = state.renaming(track, to: id) }
         if playing, let track = state.current, isOutOfReach(track) {
             // Skipped (plan D25). Not when paused: a restore at launch offline keeps its place.
             guard let next = after(state, rules: playlist?.rules ?? rules) else {
@@ -337,7 +339,8 @@ public final class PlaybackController {
         }
         guard let track = state.current else { return }
         let item = playable(track, rules: playlist?.rules ?? rules)
-        guard item != nil || isOnServer(track) else { return }
+        // Not on this device (plan D25): downloaded as it plays. Paused, kept even out of reach: a restore offline.
+        guard item != nil || (attempt { try database.blob(track) } ?? nil)?.stored == false else { return }
         countPlay()  // the track being left, if it played past half since the last 5-second check
         if let playlist { self.playlist = playlist }
         queue = state
@@ -431,6 +434,16 @@ public final class PlaybackController {
         if holdsCurrent && upcoming?.current == new { engine.refreshUpcoming() }
     }
 
+    /// `track`'s ID now: a provisional one a sync downloaded meanwhile (plan D25) is renamed here as it was in the
+    /// database, as it comes up, not only once the sync ends (`reconcile`).
+    private func latest(_ track: TrackID) -> TrackID {
+        guard Blob.isProvisional(track), (attempt { try database.blob(track) } ?? nil) == nil,
+            let id = attempt({ try database.currentID(of: track) }) ?? nil
+        else { return track }
+        promoted(track, to: id)
+        return id
+    }
+
     /// The queue after `state`'s current track, past the tracks out of reach (plan D25); nil if none is left. Play
     /// counts are read only when it ends a cycle, the one time a new order is drawn.
     ///
@@ -441,10 +454,12 @@ public final class PlaybackController {
         // Twice around at most: a new cycle may start partway.
         for _ in 0...(2 * state.order.count) {
             let endsCycle = state.position + 1 >= state.order.count && rules.repeatMode != .one
-            guard let next = state.next(rules: rules, plays: endsCycle ? plays(for: rules) : [:], using: &rng) else {
+            guard var next = state.next(rules: rules, plays: endsCycle ? plays(for: rules) : [:], using: &rng) else {
                 return nil
             }
-            guard let track = next.current, isOutOfReach(track) else { return next }
+            guard var track = next.current else { return next }
+            if case let id = latest(track), id != track { (next, track) = (next.renaming(track, to: id), id) }
+            guard isOutOfReach(track) else { return next }
             state = next
         }
         return nil

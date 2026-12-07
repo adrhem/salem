@@ -32,7 +32,8 @@ public struct LibraryScanner: Sendable {
 
         func begin() { state.withLock { $0 = ($0.running + 1, $0.started + 1) } }
         func end() { state.withLock { $0.running -= 1 } }
-        var started: Int { state.withLock { $0.started } }
+        /// How many started, if none is running: one running may commit its row after the sweep read them.
+        var startedIfIdle: Int? { state.withLock { $0.running == 0 ? $0.started : nil } }
 
         /// Runs `body` if no import is running and none started since `started`, holding off any that starts.
         func ifNoneSince(_ started: Int, _ body: () -> Void) {
@@ -373,12 +374,12 @@ public struct LibraryScanner: Sendable {
     /// Deletes blobs no path points to, then the files on disk that no stored blob or track refers to: those blobs'
     /// files, the cache's evicted ones (plan D25), covers no track uses, and leftovers from a crash between a file move
     /// and its database commit (plan D8). The files
-    /// wait for the next sweep while an import runs, or if one started since the rows were read: its file may be in
-    /// place before its row.
-    public func sweep() async throws {
-        let started = imports.started
+    /// wait for the next sweep if an import ran as the rows were read, or started since: its file may be in place
+    /// before its row. With `deletingBlobs` false, only files go: a sync running may point a path at a blob again.
+    public func sweep(deletingBlobs: Bool = true) async throws {
+        let started = imports.startedIfIdle
         let (blobFiles, artworkFiles) = try await database.writer.write { db in
-            _ = try Blob.filter(sql: "id NOT IN (SELECT blobID FROM syncEntry)").deleteAll(db)
+            if deletingBlobs { _ = try Blob.filter(sql: "id NOT IN (SELECT blobID FROM syncEntry)").deleteAll(db) }
             let blobFiles = Set(
                 try Blob.filter(Column("stored") == true).fetchAll(db).map { "\($0.id).\($0.fileExtension)" })
             let artworkFiles = Set(
@@ -386,6 +387,7 @@ public struct LibraryScanner: Sendable {
                     .flatMap(ArtworkStore.fileNames))
             return (blobFiles, artworkFiles)
         }
+        guard let started else { return }
         imports.ifNoneSince(started) {
             for (directory, keep) in [(blobs.directory, blobFiles), (artwork.directory, artworkFiles)] {
                 let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []

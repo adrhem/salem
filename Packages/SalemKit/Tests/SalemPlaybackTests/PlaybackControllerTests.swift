@@ -472,6 +472,18 @@ extension PlaybackControllerTests {
         try await until { engine.playing == "B" && engine.isPlaying }
     }
 
+    /// Left while its current track downloaded, then relaunched offline: it comes back paused on that track.
+    @Test func aTrackNotDownloadedIsRestoredEvenOutOfReach() async throws {
+        let (_, controller, _) = try onDemand()
+        controller.play(["~b", "a"], in: album)
+        #expect(controller.fetching == "~b")
+        let (engine, relaunched, fetcher) = try onDemand(inserting: false)
+        relaunched.downloadBlocked = { _ in "No network connection." }
+        relaunched.restore()
+        #expect(relaunched.queue?.current == "~b" && relaunched.notice == nil && engine.playing == nil)
+        #expect(relaunched.playlist != nil && fetcher.asked.isEmpty)
+    }
+
     /// A sync that downloaded a track of the queue renamed it in the saved one: the queue here follows, the music goes
     /// on, and the engine queues it.
     @Test func aTrackDownloadedBySyncKeepsItsPlaceInTheQueue() async throws {
@@ -483,8 +495,12 @@ extension PlaybackControllerTests {
             try SyncEntry(sourceID: source.id!, path: "b.flac", size: 1, modified: .now, blobID: "B").insert(db)
         }
         controller.play(["a", "~1/b.flac"], in: album)
+        // Renamed as it comes up, while the sync still runs, not only once it ends (`reconcile`).
+        #expect(controller.queue?.trackIDs == ["a", "B"] && engine.playing == "a" && engine.queued == "B")
         controller.reconcile(with: ["a", "B"])
         #expect(controller.queue?.trackIDs == ["a", "B"] && engine.playing == "a" && engine.queued == "B")
+        controller.play(["a", "B"], in: album, startingAt: "~1/b.flac")  // from a row loaded before
+        #expect(engine.playing == "B")
     }
 
     /// Out of reach (offline, say): a track not on this device is skipped, going on and going back; asked for by
@@ -513,10 +529,13 @@ extension PlaybackControllerTests {
         #expect(controller.notice?.title == "Nothing Downloaded to Play" && engine.playing == nil)
     }
 
-    /// A controller whose tracks starting with "~" are only on their server, downloaded through the fetcher.
-    private func onDemand() throws -> (FakeEngine, PlaybackController, Fetcher) {
-        try database.writer.write { db in
-            for id in ["~b", "~c"] { try Blob(id: id, size: 1, fileExtension: "flac", stored: false).insert(db) }
+    /// A controller whose tracks "~b" and "~c" are only on their server, downloaded through the fetcher; inserted
+    /// unless `inserting` is false (a second controller on the same database).
+    private func onDemand(inserting: Bool = true) throws -> (FakeEngine, PlaybackController, Fetcher) {
+        if inserting {
+            try database.writer.write { db in
+                for id in ["~b", "~c"] { try Blob(id: id, size: 1, fileExtension: "flac", stored: false).insert(db) }
+            }
         }
         let engine = FakeEngine()
         let fetcher = Fetcher()

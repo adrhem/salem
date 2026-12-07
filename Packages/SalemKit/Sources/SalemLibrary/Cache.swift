@@ -77,12 +77,13 @@ extension LibraryScanner {
     public static let keepFree: Int64 = 2_000_000_000
 
     /// Evicts `tracks` from the cache: their files go, in this sweep or the next (one waits while an import runs);
-    /// their rows stay, so they're downloaded again as they play.
+    /// their rows stay, so they're downloaded again as they play. Outside the queue of sync jobs, it deletes no row:
+    /// a sync drops a renamed file's path before pointing its new one at the blob, which keeps its plays.
     public func evict(_ tracks: [TrackID]) async throws {
         guard !tracks.isEmpty else { return }
         try await database.writer.write { db in
             _ = try Blob.filter(ids: tracks).updateAll(db, Column("stored").set(to: false))
         }
-        try await sweep()
+        try await sweep(deletingBlobs: false)
     }
 }

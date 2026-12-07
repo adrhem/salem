@@ -219,9 +219,12 @@ public final class SyncCenter {
             await previous?.value
             do {
                 var cached = try await library.cachedTracks()
+                // By their IDs now: the player renames a track just downloaded only once its download returns.
+                let keep = try keepInCache().union(keeping).map { track in
+                    Blob.isProvisional(track) ? try library.database.currentID(of: track) ?? track : track
+                }
                 let evicted = LibraryScanner.evictions(
-                    from: cached, limit: limit ?? cacheLimit, free: freeSpace() ?? .max,
-                    keeping: keepInCache().union(keeping))
+                    from: cached, limit: limit ?? cacheLimit, free: freeSpace() ?? .max, keeping: Set(keep))
                 try await library.evict(evicted)
                 cached.removeAll { Set(evicted).contains($0.id) }
                 cacheUsed = cached.reduce(0) { $0 + $1.size }

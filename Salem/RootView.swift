@@ -30,7 +30,7 @@ struct RootView: View {
         }
         // "New Playlist…" from any "Add to Playlist" menu; Now Playing, a sheet over this, has its own.
         .newPlaylistAlert(isActive: !showsNowPlaying)
-        .noticeBanner()
+        .noticeBanner(isActive: !showsNowPlaying)  // Now Playing, a sheet over this, has its own
         .onChange(of: app.showsSyncSettings) { _, shows in
             if shows { (app.tab, showsNowPlaying) = (.settings, false) }
         }
@@ -65,8 +65,8 @@ enum Accent: String, CaseIterable {
 extension View {
     /// Says for a few seconds, at the top, why a track asked for couldn't play (plan D25): its download failed, or
     /// it's out of reach. Once per screen that can show it: Now Playing, a sheet, covers the tabs.
-    func noticeBanner() -> some View {
-        modifier(NoticeBanner())
+    func noticeBanner(isActive: Bool = true) -> some View {
+        modifier(NoticeBanner(isActive: isActive))
     }
 
     /// The name alert for "New Playlist…" in an "Add to Playlist" menu, once per screen that can show one: an alert
@@ -102,6 +102,7 @@ private struct NewPlaylistAlert: ViewModifier {
 }
 
 private struct NoticeBanner: ViewModifier {
+    let isActive: Bool
     @Environment(AppDelegate.self) private var app
     @State private var shown: PlaybackController.Notice?
 
@@ -139,6 +140,7 @@ private struct NoticeBanner: ViewModifier {
             }
             .animation(.spring, value: shown)
             .onChange(of: app.player?.notice) { _, notice in
+                guard isActive else { return }  // shown, and announced, once
                 shown = notice
                 if let notice { AccessibilityNotification.Announcement("\(notice.title). \(notice.detail)").post() }
             }

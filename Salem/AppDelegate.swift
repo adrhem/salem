@@ -101,7 +101,6 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             player.defaultRules = { .appDefaults }
             player.usesReplayGain = { Self.replayGain }
             systemControls = SystemControls(controller: player, database: database, artwork: artwork)
-            player.restore()
             self.player = player
             Task {
                 hiddenFromAlbums = (try? await database.foldersHiddenFromAlbums()) ?? []
@@ -109,6 +108,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
                 await reloadPlaylists()
             }
             if !isSynthetic { startSync(scanner, in: library) }
+            player.restore()  // after `startSync`: what plays next depends on what can be downloaded (plan D25)
         } catch {
             log.fault("Couldn't open the library: \(error)")
         }

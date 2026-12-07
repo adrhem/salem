@@ -183,7 +183,11 @@ struct LibraryScannerTests {
         let free = LibraryScanner.keepFree - 150
         #expect(LibraryScanner.evictions(from: mine, limit: 300, free: free, keeping: []) == ["old", "new"])
 
+        // A sync running dropped a renamed file's path and points its new one at it next: evicting leaves it.
+        try await scanner.database.writer.write { try Blob(id: "renamed", size: 100, fileExtension: "m4a").insert($0) }
+        try scanner.database.recordPlay(of: "renamed", at: .now)
         try await scanner.evict(["old"])
+        #expect(try scanner.database.plays(of: "renamed") == 1)
         #expect(try await scanner.database.writer.read { try Blob.fetchOne($0, id: "old") }?.stored == false)
         #expect(
             !FileManager.default.fileExists(
@@ -393,15 +397,16 @@ struct LibraryScannerTests {
 
     /// The sweep deletes files only with no import running and none started since it read the rows: a track
     /// downloaded to play is imported beside a sync (plan D25).
-    @Test func theSweepWaitsForImports() {
+    @Test func theSweepWaitsForImports() throws {
         let imports = LibraryScanner.Imports()
         var swept = 0
-        let started = imports.started
+        let started = try #require(imports.startedIfIdle)
         imports.begin()
+        #expect(imports.startedIfIdle == nil)  // running as the rows are read: it may commit after
         imports.ifNoneSince(started) { swept += 1 }  // running
         imports.end()
         imports.ifNoneSince(started) { swept += 1 }  // started since
-        imports.ifNoneSince(imports.started) { swept += 1 }
+        imports.ifNoneSince(try #require(imports.startedIfIdle)) { swept += 1 }
         #expect(swept == 1)
     }
 }
