@@ -127,6 +127,65 @@ extension TrackMetadata {
         self.init(duration: try await asset.load(.duration).seconds, tags: tags, cover: cover, format: format)
     }
 
+    /// A file's tags, cover and format from a few ranges of it, without its audio (plan D25): what the library shows of
+    /// a track not downloaded. `read` returns the bytes of a range within `size`; `prefix` bytes are read first.
+    ///
+    /// A FLAC's metadata blocks come first: its start is read, twice as much each time, until they end. An M4A's
+    /// `moov` box may come before or after the audio: the top-level boxes are walked by their headers to it, then it's
+    /// read whole and parsed by `init(m4a:)` from a sparse file holding only the start and the `moov`.
+    public static func reading(
+        fileExtension: String, size: Int64, prefix: Int64 = 65_536,
+        _ read: (Range<Int64>) async throws -> Data
+    ) async throws -> TrackMetadata {
+        var start = Data(try await read(0..<min(prefix, size)))
+        switch fileExtension.lowercased() {
+        case "flac":
+            while true {
+                do {
+                    return TrackMetadata(flac: try FLACMetadata(start), fileSize: Int(size))
+                } catch FLACError.truncated where start.count < size {
+                    let end = Int64(start.count)
+                    start += try await read(end..<min(end * 2, size))
+                }
+            }
+        case "m4a":
+            // The bytes in `range`, from the start when it holds them.
+            func bytes(_ range: Range<Int64>) async throws -> Data {
+                range.upperBound <= start.count
+                    ? start.subdata(in: Int(range.lowerBound)..<Int(range.upperBound)) : Data(try await read(range))
+            }
+            var offset: Int64 = 0
+            var moov: Data?
+            while moov == nil, offset + 8 <= size {
+                // A box header: a 32-bit size and the type; size 1 means a 64-bit size follows, 0 to the end.
+                let header = Array(try await bytes(offset..<min(offset + 16, size)))
+                let short = header[0..<4].reduce(Int64(0)) { $0 << 8 | Int64($1) }
+                let length =
+                    short == 1 && header.count == 16
+                    ? header[8..<16].reduce(Int64(0)) { $0 << 8 | Int64($1) }
+                    : short == 0 ? size - offset : short
+                guard length >= 8, offset + length <= size else { break }
+                if header[4..<8].elementsEqual("moov".utf8) { moov = try await bytes(offset..<offset + length) }
+                if moov == nil { offset += length }
+            }
+            guard let moov else { throw CocoaError(.fileReadCorruptFile) }
+            let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).m4a")
+            defer { try? FileManager.default.removeItem(at: url) }
+            FileManager.default.createFile(atPath: url.path, contents: nil)
+            let file = try FileHandle(forWritingTo: url)
+            defer { try? file.close() }
+            try file.truncate(atOffset: UInt64(size))  // sparse: only the bytes written below take space
+            try file.seek(toOffset: 0)  // truncating left it at the end
+            try file.write(contentsOf: start)
+            try file.seek(toOffset: UInt64(offset))
+            try file.write(contentsOf: moov)
+            try file.synchronize()
+            return try await TrackMetadata(m4a: url)
+        default:
+            throw CocoaError(.fileReadUnsupportedScheme)
+        }
+    }
+
     /// iTunes atoms (as AVFoundation identifiers) and their usual Vorbis comment names.
     private static let vorbisNames = [
         "itsk/%A9nam": "TITLE", "itsk/%A9ART": "ARTIST", "itsk/aART": "ALBUMARTIST", "itsk/%A9alb": "ALBUM",

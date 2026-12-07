@@ -62,6 +62,34 @@ struct TrackMetadataTests {
                 .year == 1973)
     }
 
+    /// From ranges of the file (plan D25), the same as from the whole file. A FLAC's start grows until its metadata
+    /// ends; an M4A with its `moov` after the audio (as the fixture's) reads the boxes' headers and the `moov`, not
+    /// the audio.
+    @Test func fromRangesOfTheFile() async throws {
+        for (name, fileExtension) in [("tagged", "flac"), ("stereo24", "flac"), ("tagged", "m4a")] {
+            let url = try fixture(name, fileExtension)
+            let file = try Data(contentsOf: url)
+            var reads: [Range<Int64>] = []
+            let metadata = try await TrackMetadata.reading(
+                fileExtension: fileExtension, size: Int64(file.count), prefix: 64
+            ) { range in
+                reads.append(range)
+                return file.subdata(in: Int(range.lowerBound)..<Int(range.upperBound))
+            }
+            let whole =
+                fileExtension == "flac"
+                ? TrackMetadata(flac: try FLACMetadata(file), fileSize: file.count)
+                : try await TrackMetadata(m4a: url)
+            #expect(metadata == whole, "\(name).\(fileExtension)")
+            if fileExtension == "m4a" {
+                // ftyp, free and the mdat header are in the start; the next read is the moov's header at 1,889.
+                #expect(reads.dropFirst().allSatisfy { $0.lowerBound >= 1_889 })
+            } else {
+                #expect(reads.count > 1)  // more than the 64 bytes first read
+            }
+        }
+    }
+
     func fixture(_ name: String, _ fileExtension: String) throws -> URL {
         try #require(Bundle.module.url(forResource: "Fixtures/\(name)", withExtension: fileExtension))
     }

@@ -247,4 +247,10 @@ final class FakeRemote: RemoteSource {
         }
         try data.write(to: local)
     }
+
+    func read(_ entry: RemoteEntry, range: Range<Int64>) async throws -> Data {
+        record("\(name) read \(entry.path)")
+        guard let file = state.withLock({ $0.files[entry.path] }) else { throw URLError(.fileDoesNotExist) }
+        return file.data.subdata(in: Int(range.lowerBound)..<Int(range.upperBound))
+    }
 }

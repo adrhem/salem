@@ -4,7 +4,7 @@ import SalemCore
 
 // SalemSourceWebDAV: the WebDAV RemoteSource backend.
 
-/// A WebDAV server (plan D7), read only: `PROPFIND` to list a folder, `GET` to download a file.
+/// A WebDAV server (plan D7), read only: `PROPFIND` to list a folder, `GET` to download a file or read part of it.
 ///
 /// Basic auth goes in every request from the first one, instead of waiting for a `401` challenge: a background
 /// download can't answer a challenge while the app is suspended. HTTPS keeps it private. Plain `http` is allowed only
@@ -55,6 +55,23 @@ public struct WebDAVSource: RemoteSource {
             try await Self.reaching { try await downloads.download(request, key: key(for: entry), to: local) }
         } catch let error as HTTPStatusError {
             try Self.check(error.status, expected: 200)
+        }
+    }
+
+    /// A `GET` with a `Range` header, in the foreground: a few bytes for a track's tags (plan D25). A server that
+    /// ignores the header answers `200` with the whole file, which is dropped as soon as its status is seen.
+    public func read(_ entry: RemoteEntry, range: Range<Int64>) async throws -> Data {
+        var request = try request(entry.path, directory: false)
+        request.setValue("bytes=\(range.lowerBound)-\(range.upperBound - 1)", forHTTPHeaderField: "Range")
+        return try await Self.reaching {
+            let (bytes, response) = try await session.bytes(for: request)
+            let status = (response as? HTTPURLResponse)?.statusCode
+            if status == 200 { throw WebDAVError.noRanges }
+            try Self.check(status, expected: 206)
+            var data = Data(capacity: range.count)
+            for try await byte in bytes { data.append(byte) }
+            guard data.count == range.count else { throw WebDAVError.invalidResponse }
+            return data
         }
     }
 
@@ -172,6 +189,8 @@ public enum WebDAVError: Error, Equatable {
     case status(Int)
     /// Not HTTP, or not a WebDAV listing.
     case invalidResponse
+    /// It sends whole files only: tags can't be read without downloading.
+    case noRanges
 }
 
 extension WebDAVError: LocalizedError {
@@ -183,6 +202,7 @@ extension WebDAVError: LocalizedError {
         case .status(let status) where status >= 500: "The server had an error (\(status))."
         case .status(let status): "The server answered with error \(status)."
         case .invalidResponse: "That address isn't a WebDAV server."
+        case .noRanges: "The server can't send part of a file."
         }
     }
 }
