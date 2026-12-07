@@ -1,6 +1,6 @@
 # Salem: plan and decisions
 
-Status: **Phases 0 (scaffolding), 1 (engine spike + queue logic), 2 (local playback), 3 (library and playlists) and 4 (WebDAV sync) done: the MVP is complete. Phase 5 (custom playlists) done. Phase 6 (CarPlay) built: the system's Now Playing is verified, and Salem's CarPlay screens wait for Apple's entitlement (D11). Phase 7 (ReplayGain) done. Phase 10 (shuffle by plays) built.** The short version of each decision lives in the Decision log in [AGENTS.md](../AGENTS.md); this file keeps the reasoning.
+Status: **Phases 0 (scaffolding), 1 (engine spike + queue logic), 2 (local playback), 3 (library and playlists) and 4 (WebDAV sync) done: the MVP is complete. Phase 5 (custom playlists) done. Phase 6 (CarPlay) built: the system's Now Playing is verified, and Salem's CarPlay screens wait for Apple's entitlement (D11). Phase 7 (ReplayGain) done. Phase 8 (shuffle by plays) done. Phase 9 (visualizer) done. Next: Phase 10 (listen without downloading), Phase 11 (more sync sources), then Phase 12 (release, waiting for the app icon).** The short version of each decision lives in the Decision log in [AGENTS.md](../AGENTS.md); this file keeps the reasoning.
 
 Reference toolchain: Xcode 27.2, Swift 6.4, iOS 27.2.
 
@@ -10,7 +10,7 @@ Reference toolchain: Xcode 27.2, Swift 6.4, iOS 27.2.
 
 - **Goal:** a native, simple and stable player for libraries of thousands of FLAC/M4A tracks with good tags and embedded covers, organized around playlists.
 - **MVP** (Phases 0–4): background playback with system controls, playlists (folder-based) with per-playlist rules, a persistent queue with a correct shuffle, a library browser with search, and incremental sync from a WebDAV server.
-- **After the MVP:** custom playlists, CarPlay, ReplayGain, high-resolution covers, more sync backends, App Store release. Optional and unscheduled: MP3 and WAV/AIFF, freeing space by evicting playlists, streaming without downloading.
+- **After the MVP:** custom playlists, CarPlay, ReplayGain, shuffle by plays, a GPU visualizer, listening without downloading (an on-play cache), more sync sources, App Store release. Optional and unscheduled: MP3 and WAV/AIFF, inbox mode.
 
 ---
 
@@ -216,6 +216,7 @@ Rules are edited in a per-playlist settings screen (Phase 3). New playlists star
 - Mode: album gain when the playlist plays in order, so an album keeps its quiet and loud songs; track gain when shuffled. Each falls back to the other when missing. Turning shuffle on or off applies from the next track: a jump in the middle of one would be heard.
 - **Attenuation only, no preamp:** a negative gain lowers the track through a per-item `AVAudioMix`; a positive one plays at full volume. Raising a quiet track would need headroom (a preamp lowering everything) or a limiter, and Salem puts fidelity first. Modern masters ask for −7 to −10 dB, so positive gains are rare, mostly older or quieter masters. Peaks aren't read: attenuating can't clip.
 - The mix is set on audio track 1 without loading the asset: Salem's FLAC-in-MP4 has that one track, and M4A files from iTunes and ffmpeg keep the cover as an atom, not a track. Audio in another track plays at full volume (`ponytail:` in `AVQueuePlayerEngine`; upgrade: store the audio track's ID at import).
+- **Not over AirPlay:** the receiver plays the file itself (external playback) and skips the item's mix, so tracks play at full volume there (checked in Phase 9). Playing on the iPhone and sending the audio instead (`allowsExternalPlayback = false`) made the sound break up on a Mac receiver (D24).
 - **One app-wide setting** (Settings › Playback, on by default), applied at once to the playing track to compare. Not a per-playlist rule: rules are copied when a playlist is created (D15), so turning it off later would mean editing every album and folder. The format details in Now Playing show the gain applied.
 - Tagging a library changes each file's SHA-256: Salem downloads it again, its play count restarts (D17), and custom playlists keep the old entry, unavailable, without the retagged file. Best done before the first sync.
 
@@ -267,11 +268,11 @@ Rules are edited in a per-playlist settings screen (Phase 3). New playlists star
 
 - Up Next (from Now Playing) lists what plays after the current track in this cycle, in order, with the playlist's shuffle and repeat. A tap plays a track now (D10 jump). Tracks can be reordered and removed there, and "Play Next" on a track of the playing playlist moves it to right after the current one.
 - Edits stay inside the playlist's own queue and keep each cycle a full permutation (D10): a removed track counts as played this cycle, and a track played already that is played next leaves its earlier slot. They're saved with the queue and last until the cycle ends: the next cycle is the natural order again, or a new shuffle. A change to the playlist's tracks (a sync, a reorder) reconciles the queue and, without shuffle, drops them too.
-- Not a separate queue: playing tracks from outside the playlist next, as Apple Music's queue does, would need state of its own across the engine, "previous", play counts and restoring at launch. That's Phase 11.
+- Not a separate queue: playing tracks from outside the playlist next, as Apple Music's queue does, would need state of its own across the engine, "previous", play counts and restoring at launch. Up Next within the cycle is enough.
 - Up Next also lists the History: what played earlier in this cycle, above the current track, where the sheet opens. A tap plays one again; Play Next brings it back after the current one, leaving its earlier slot. Tracks removed from Up Next show there first, so Play Next undoes a removal.
 - A shuffled playlist's screen lists its tracks in the order they play, when that order is known: the playlist is playing, or it resumes its saved queue (a new cycle on return would draw another). Played tracks are dimmed. A folder then lists every track it plays, subfolders included, each with its subfolder under the title; a custom playlist only removes in Edit, since its own order isn't what's shown (reordering the cycle is Up Next's). Its 2×2 cover is the first four covers of its cycle, so it changes with each shuffle.
 
-### D22. Least played first ✅ (Phase 10)
+### D22. Least played first ✅ (Phase 8)
 
 - A per-playlist rule under Shuffle (and its default in Settings), off unless turned on: each new random order favors the tracks played least. Every cycle is still a full permutation (D10), so over time every track plays as often; the rule only decides what comes first, which matters in a long playlist that's rarely finished and with a new cycle on return.
 - The weighting is Efraimidis–Spirakis: each track draws `u^(1/w)` and the order goes by it, highest first, with `w = 1 / (1 + its plays above the least played's)`. A track never played comes before one played 9 more times in ~91% of orders. Counted relative to the least played, a playlist played evenly shuffles evenly. Without the rule, Fisher–Yates as before.
@@ -281,13 +282,33 @@ Rules are edited in a per-playlist settings screen (Phase 3). New playlists star
 - Applies to each new order: turning the rule on or off while shuffled draws one at once, as turning Shuffle on does (from the current track; Up Next's edits go). Tracks added by a sync join the cycle at random (D10) and are weighted from the next order.
 - Pure and testable: `QueueState` takes the counts; the controller reads them only when a new order is drawn. Tests check full permutations with the counts, and the effect over 2,000 seeded orders.
 
-### D23. Most Played ✅ (Phase 10)
+### D23. Most Played ✅ (Phase 8)
 
 - An automatic playlist, first on the Playlists shelf as soon as anything was played; the one exception to D20, since it can't be added by hand. Its screen picks the period: Last 7 Days, Last 30 Days or All Time, remembered (D15). The shelf and CarPlay show the period playing, else the one picked last.
 - Rolling windows, so a week doesn't start empty each Monday. The periods count the dated plays (`play`, migration v6); All Time counts every play (`trackPlay`), those from before dates were kept included.
 - The 100 tracks played most, then the latest played on a tie: that ranking is its natural order. Each row shows its rank and its plays. A fixed number, no setting.
 - One playlist per period (`PlaylistSource.mostPlayed(period:)`), each with its own rules and queue, so switching periods doesn't touch what plays. The ranking is read when the screen opens and when the playlist is played again; its queue follows it as a folder's follows a sync (D10 reconcile), not on every play, which would move it all the time.
 - It feeds itself: listening to it adds plays to its tracks. They're real listens, so that's expected.
+
+### D24. Visualizer ✅ (Phase 9)
+
+- A spectrum and an oscilloscope drawn on the GPU in Now Playing, in place of the cover. The cover and each visualizer are pages: swiped sideways, with dots that show there's more, or picked in the cover's context menu; the page is remembered (D15). Not a bottom-bar button: that bar holds ways out (AGENTS.md, Now Playing layout), and the visualizer is another face of the cover. Swiping doesn't skip tracks, as some players do: the dots say these are pages. Not in CarPlay: its templates take no custom views. With Reduce Motion the cover stays.
+- **Samples:** a read-only `MTAudioProcessingTap` on each item's `AVAudioMix`, the same mix ReplayGain sets (D12). It reads the decoded audio and changes nothing, so fidelity and gapless playback are untouched (checked in the spike). Its callback runs on a real-time thread: it copies into a ring buffer through `Atomic` (the standard library's `Synchronization`), with no allocation and no lock.
+- **In sync with what's heard:** each block is stored with its time in the track, and every frame draws the samples at the player's `currentTime()`. The output's latency (Bluetooth) is then the player's to account for, not ours.
+- **Not over AirPlay:** there the player hands the item to the receiver (external playback), which plays the file itself, so the tap gets nothing; the visualizer shows the cover and the playing mark an animated symbol while the audio session routes to AirPlay (the player's `isExternalPlaybackActive` is about video and stays false). Playing locally and sending the audio instead (`allowsExternalPlayback = false`) was tried and dropped: the system decodes ~30 s ahead in bursts, and the sound broke up on a Mac receiver. The receiver shows no cover either (a remuxed FLAC carries none, D2); handing it over in `AVPlayerItem.externalMetadata` didn't show it on a Mac, for FLAC or M4A with an embedded cover, so it was dropped too.
+- **Spike results (iPhone 16 Pro Max, debug build, 48 kHz):** the tap decodes ahead of what's heard by 0.13–0.21 s on the speaker (iOS reports 0.015 s of output latency) and 0.36–0.46 s on Bluetooth (0.23 s): a sawtooth, as it decodes in blocks of ~0.1 s, never behind. A level meter from the samples at `currentTime()` follows the music by eye on both. The callback costs ~0.05% of real time with the mono mixdown in `vDSP` (a plain Swift loop cost ~8% in a debug build). A gapless album with ReplayGain on plays without a gap, and turning ReplayGain on or off mid-song (the tap kept) makes no click. On a wired USB DAC the tap is as on the speaker. When a route change pauses playback (Bluetooth off), the samples at the position come back on play. CarPlay waits for the entitlement (D11).
+- **Analysis:** a Hann window and a real FFT with Accelerate (`vDSP`) on 2,048 samples (~43 ms at 48 kHz); log-spaced bands from 40 Hz to 16 kHz in dB, each at its loudest bin, so a pure tone reads its own level. Bands rise at once and fall 40 dB a second. A tilt of 4.5 dB an octave around 1 kHz lifts the treble: music has less energy up high, and without it the top bands barely moved. Tested with generated tones.
+- **Drawing:** `TimelineView` + `Canvas` (Metal underneath), at 60 frames a second unless Settings says otherwise (measured on an iPhone 16 Pro Max at 60: ~30% GPU busy, the glow ~5 points of it; 120 doubles the work), under a Metal shader of our own (`[[stitchable]]`, `.layerEffect`, Phosphor.metal): a glow in each point's own color and optional CRT scanlines, in one pass. It needs Xcode's Metal Toolchain, a separate download (README, CI). No trails: they need the previous frame, so an `MTKView` of our own instead of `Canvas`. Our own designs, in the spirit of the classic desktop players, never their skins or presets.
+- **The playing mark follows the music too:** four bars from the same analysis (four bands, 20 frames a second) in place of an animated symbol, in track rows and on tiles.
+- **Block times stray:** on an iPhone, after the screen had been locked, each block's time was off its frame count by up to ~7 ms (−195 and +317 samples at 44.1 kHz, ~12 times a second), and stayed so after relaunching the app. The tap moves its anchor only past 20 ms (a seek), so it doesn't lose what it just wrote; off by that little, the drawing is still in time.
+- **Costs little while not seen:** the tap returns at once while no visualizer or playing mark is shown, and nothing draws. "Shown" as SwiftUI counts it (`onAppear`/`onDisappear`): a playing mark under the Now Playing sheet, or any of them with the screen locked, still counts, so the tap keeps copying there (~0.05% of the CPU); drawing stops with the screen locked.
+
+### D25. Listen without downloading: an on-play cache ✅ (direction; Phase 10 settles the details)
+
+- A source's tracks can be in the library without being stored. Playing one downloads it whole, remuxes it (D2) and plays it; the next tracks in the queue are fetched ahead. Seeks stay exact and albums gapless.
+- Played tracks stay in a cache whose size the user sets, as YouTube Music does. When it's full, the playlists played least recently go first; the one playing and what's queued next never do. Folders synced to keep (D8) are never evicted.
+- **No real streaming:** it would need a server that serves chunks, or our muxer writing fragmented MP4 as bytes arrive and seeking by byte ranges, and Salem has no server of its own. Dropped.
+- The hard part is identity: D8 knows a file by its SHA-256, which isn't known until it's downloaded. Phase 10 starts there.
 
 ## 3. Phases
 
@@ -356,7 +377,7 @@ Ordered by dependency. Every step ends with something verifiable and a proposed 
 - [x] Up Next (D21): reorder, remove and Play Next within the playing playlist's cycle, saved with its queue until the cycle ends.
 - [x] Now Playing layout (AGENTS.md): title, artist (a link to their albums) and album; the format beside the scrubber, its source and path in the details; shuffle and repeat in the transport row; Up Next, AirPlay and a menu (Add to Playlist, Go to Album, Go to Artist) in a bottom bar. No volume slider.
 - [x] Search lists at most 10 of each kind.
-- Moved out: shuffle by plays (Phase 10) and a queue of tracks from anywhere (Phase 11).
+- Moved out: shuffle by plays (Phase 8).
 - **Verify:** a custom playlist keeps its order across restarts and syncs; an Up Next edit survives adding a track to a playlist and changing the rules, and ends with the cycle; deleting the playing playlist stops playback.
 
 ### Phase 6: CarPlay
@@ -374,17 +395,11 @@ Ordered by dependency. Every step ends with something verifiable and a proposed 
 - [x] The controller picks album gain in order and track gain shuffled.
 - [x] A ReplayGain toggle in Settings › Playback, applied at once; a ReplayGain row in the format details.
 - [x] Each track's format is logged next to the audio route, to see in a car whether iOS resamples (wireless CarPlay ran at 48 kHz with 96 and 192 kHz files).
-- [ ] A gapless album with ReplayGain on, listened through on a device: every item now carries an `AVAudioMix`, and one may follow a track without (untagged).
+- [x] A gapless album with ReplayGain on, listened through on a device: every item now carries an `AVAudioMix`, and one may follow a track without (untagged). No gap (checked in Phase 9's spike).
 - **Verify:** on an iPhone, albums tagged by rsgain: the format details show the album's gain (−10.06 dB on a modern master) and turning the setting off makes it louder at once. Done.
 
 
-### Phase 8: High-resolution covers
-- Cover Art Archive via the `MUSICBRAINZ_ALBUMID` tag when present, or a MusicBrainz search otherwise. 1 request/s limit and a descriptive `User-Agent` (app name + repo URL).
-
-### Phase 9: More sync backends
-- SMB first (AMSMB2, D7 LGPL plan).
-
-### Phase 10: Shuffle by plays
+### Phase 8: Shuffle by plays
 - [x] History in Up Next, and a shuffled playlist's screen in the order it plays (D21).
 - [x] Each play kept with its date (migration v6).
 - [x] Least Played First (D22): a rule under Shuffle and its default in Settings.
@@ -392,10 +407,44 @@ Ordered by dependency. Every step ends with something verifiable and a proposed 
 - [x] A shuffled playlist's 2×2 cover follows its cycle.
 - [x] Find in a playlist: a search button in the top bar (before Rules and ···) of a folder, album, custom playlist or Most Played. It matches title, artist, album and, in a folder, the subfolder, across every track the folder plays; the list keeps its order, and a custom playlist doesn't reorder while searched.
 
-### Phase 11: A queue from anywhere
-- Up Next beyond the playing playlist (D21 keeps it to one cycle): Play Next and Play Later for tracks, albums and playlists from anywhere, as a second queue played before the playlist goes on. Proposal first: how it's saved and restored, how it shows in Up Next and CarPlay, and what happens when it runs out.
+### Phase 9: Visualizer (D24)
+- [x] **Spike, on an iPhone, no UI beyond a debug readout:** a read-only tap on every item's mix. Measure: a gapless album with ReplayGain on still plays without a gap or click (this also closes Phase 7's last check); the tap receives audio on the speaker, wired and Bluetooth headphones, AirPlay and CarPlay; the time it reports matches `currentTime()` once the output's latency is accounted for; setting or clearing the mix on the playing item doesn't glitch; CPU with the tap on. Results go into D24.
+- [x] `SalemPlayback`: the tap and its lock-free ring buffer of samples stamped with their time in the track; on only while something reads it (`AudioTap.reading`).
+- [x] The analysis (`vDSP` FFT, log bands, falling peaks), with tests on generated tones: `Spectrum`.
+- [x] Oscilloscope with `TimelineView` + `Canvas` (triggered on a rising zero, frozen while paused), as a page beside the cover, also picked in its context menu; Reduce Motion keeps the cover.
+- [x] The playing mark (`PlayingIndicator`): four spectrum bars instead of an animated symbol.
+- [x] Spectrum, as another page: 32 bars of rounded segments lit green, yellow and red by height, as old hi-fi meters.
+- [x] Over AirPlay (no samples), the visualizer's pages show the cover and the playing mark is an animated symbol.
+- [x] A Metal shader (glow, scanlines) and Settings → Visualizer: a live preview of each visualizer over its settings (both: frame rate, 30 or 60 fps, 60 by default, or 120 where the screen can; oscilloscope: wave size, line width, glow, scanlines; spectrum: bars, segmented bars, scanlines, sensitivity). Trails left out (see Drawing).
+- **Verify:** on an iPhone, the bars follow the music in time on the speaker and on Bluetooth headphones; a gapless album stays gapless; battery and frame rate stay steady with the screen on; with the screen locked, playback uses no more than on `main` (every item now carries the tap's mix). Checked on an iPhone 16 Pro Max, 45 s locked on the same album: the app and the system's audio processes together 16.3% of a core against 14.9% on `main`, one run each, so within noise or close to it.
 
-### Phase 12: Release
+### Phase 10: Listen without downloading (D25)
+- Proposal first, with a spike on identity: how a track that isn't stored is known (source, path, size, date, ETag) and how its plays, custom playlists and Most Played follow it once its SHA-256 is known.
+- The library without the files: tags and covers from the start of each file through HTTP `Range` (FLAC's metadata blocks come first; an M4A's `moov` may be at the end, a second range). The `RemoteSource` contract grows a ranged read.
+- Per selected folder, keep it downloaded (D8 as today) or leave it on demand.
+- Play on demand: download, remux, play; fetch the next two queued tracks ahead, in the background session. Offline, tracks not cached are dimmed and skipped.
+- The cache: a size in Settings › Sync (a menu picker), evicting the playlists played least recently; a playlist can be pinned. A blob is freed only when nothing kept references it (D8 reference counting). This replaces the "free space by evicting playlists" idea.
+- **Verify:** on an iPhone over Wi-Fi, a folder on demand appears in the library with its covers before anything downloads; an album plays from the first tap, gapless, with exact seeks; filling the cache evicts the oldest playlist and never the one playing.
+
+### Phase 11: More sync sources (proposal to decide)
+Not decided yet: options to read before the phase starts. Every backend stays MIT-compatible: no SDKs, plain `URLSession` and system frameworks.
+
+1. **A Files folder (recommended first).** The user picks a folder in the system picker (`UIDocumentPickerViewController`) and Salem keeps a security-scoped bookmark to it. That one backend reaches whatever Files reaches: iCloud Drive, the File Provider extensions of Dropbox, Google Drive, OneDrive and Synology, USB drives, and **SMB through iOS's own client** (Files › Connect to Server). No dependency, no OAuth, no API keys, and it replaces the AMSMB2 plan (D7) and its LGPL. Limits: files are copied only while Salem runs (or in a `BGProcessingTask` the system grants), and how well it works depends on each provider's extension (reading a file through `NSFileCoordinator` downloads it whole). Spike: a Synology or Samba share through Connect to Server, and iCloud Drive with files not downloaded.
+2. **Backends of our own**, where background downloads and the on-play cache (D25) matter:
+
+| Backend | How | Cost or friction |
+|---|---|---|
+| S3-compatible (MinIO, Garage, Backblaze B2, Cloudflare R2) | HTTPS, SigV4 signing with CryptoKit; presigned URLs download in the background | None; fits a homelab |
+| Subsonic API (Navidrome, Gonic, Airsonic) | REST; the server already indexes tags and covers, so the library needs no header reads | None; common among self-hosters |
+| Dropbox | REST with OAuth PKCE (`ASWebAuthenticationSession`); a 4-hour temporary link downloads in the background | Dropbox's free production review |
+| OneDrive | Microsoft Graph; `/content` redirects to a pre-authenticated URL | Free app registration |
+| Google Drive | REST v3 | **Recurring cost:** reading the whole Drive (`drive.readonly`) is a restricted scope and needs a yearly security assessment (CASA) by a paid lab. Through the Files folder it costs nothing |
+| SMB directly | SMBClient (pure Swift, MIT) | Only if Connect to Server falls short |
+
+3. **Money (to decide).** MIT allows selling the app; the name "Salem" is protected as a trademark, not by the license, and building from source stays free. Option: WebDAV, the Files folder and SMB free; a one-time "Salem Pro" in-app purchase for the cloud backends of our own (background downloads and the cache). One-time rather than a subscription: there's no server of ours to pay for.
+
+### Phase 12: Release (last; waiting for the app icon)
+- The app icon, from an artist: an Icon Composer `.icon` file, built from separate layers (a background and one to three foreground layers, SVG or 1024 px PNG) so the Liquid Glass, dark, clear and tinted variants work.
 - Privacy manifest (`PrivacyInfo.xcprivacy`) listing the required-reason APIs in use when the phase starts (so far: `UserDefaults`, file dates in the scanner and the downloads, free disk space before a sync; GRDB ships its own), licenses screen, `THIRD_PARTY_NOTICES.md`, optional CI on GitHub Actions.
 - `make archive` and `make upload`, with `Config/ExportOptions.plist` (`app-store-connect`, automatic signing, build number managed by App Store Connect). The export runs with a system-only `PATH`: Homebrew's rsync breaks it with "Copy failed".
 - `MARKETING_VERSION` 1.0.0, the same string as the App Store Connect version (a new record starts at "1.0").
@@ -405,20 +454,18 @@ Ordered by dependency. Every step ends with something verifiable and a proposed 
 - TestFlight, then submission.
 
 ### Optional, after the MVP (unscheduled)
-Ideas worth keeping, not commitments. Each one starts with a proposal (options, tradeoffs) before any code. Lightness is the constraint behind all three: Salem must stay usable on the smallest iOS 27 iPhones (iPhone 11, iPhone SE 2nd gen, 64 GB).
+Ideas worth keeping, not commitments. Each one starts with a proposal (options, tradeoffs) before any code. Lightness is the constraint behind all of them: Salem must stay usable on the smallest iOS 27 iPhones (iPhone 11, iPhone SE 2nd gen, 64 GB).
 
 - **More formats.**
   - **MP3:** AVFoundation plays it and reads ID3 tags, but VBR files (e.g. LAME V0) may seek approximately, and gapless depends on the encoder delay and padding being read. A mini-spike with the D2 tools (seek tap, split tones) decides. If seeking fails, remuxing into MP4 (as D2 does for FLAC) is the first thing to try.
   - **WAV/AIFF:** they play natively and seek exactly, but take about twice FLAC's space, and WAV tags are poorly standardized. Option: encode them losslessly to ALAC at sync time. Unlike a remux, this is a re-encode: CPU per file, verified by comparing the decoded audio. The server file's SHA-256 stays the identity.
   - Out of scope: Ogg Vorbis, which iOS doesn't play natively.
 - **Import and remove originals ("inbox" mode).** Files copied into Documents are imported, verified and then deleted, so a local FLAC isn't stored twice; tracks stay in the library until removed in the app. Needs a way to delete tracks in the app and a setting to choose between mirror and inbox. Synced files already keep only the stored copy (D8).
-- **Free space by evicting playlists.** When a new playlist (folder, album, artist, custom) doesn't fit, offer to remove the local copies of the playlists played least recently. The user confirms, and a playlist can be pinned so it's never offered. A blob is freed only when no kept playlist references it (D8 reference counting). An evicted playlist stays in the library as "not downloaded" and downloads again on demand. The server copy is never touched. Needs a per-playlist last-played date from an injected clock.
 - **Rules at a glance.** A playlist's rules (shuffle, repeat, resume, subfolders) shown where the playlist is, so they're seen without opening Rules. Proposal first: where they go (the playlist's header, Now Playing), how they read in a glance, and whether a tap opens Rules.
 - **Search: Show All.** Search lists at most 10 of each kind (artists, albums, playlists, folders, songs); a "Show All" per section would open the full list of that kind.
 - **Duplicate as Playlist.** A folder on the Playlists shelf can't take tracks: its songs are the server's, and Salem never writes there. "Duplicate as Playlist" would copy its tracks, in its order, into a new custom playlist that can be edited; the folder stays as it is.
 - **Clear listening history.** In Settings, as a browser does: the last hour, today, or all time. It deletes the dated plays (`play`, migration v6); all time also zeroes the counts (`trackPlay`), so "Ever" matches. It's for privacy, not space: a play takes ~170 bytes, ~6 MB a year at 100 plays a day.
 - **Sort names.** Read the sort tags (`ALBUMARTISTSORT`, `ARTISTSORT`, `ALBUMSORT`; M4A `soaa`, `soar`, `soal`) and sort and index by them when present, so "The Beatles" goes under B. Without them, a rule that ignores a leading "The" is the fallback to consider. Non-Latin names could be indexed by a transliteration instead of one shared group.
-- **Listen without downloading.** Stream from WebDAV first, then SMB once its backend exists (Phase 9). Spike first. The D2 remux needs the whole file, so a remote native FLAC would take the inaccurate seek path that D2 measured. Options to compare: progressive download into a cache with the remux at the end, accepting approximate seeks while streaming; serving MP4 from the server; an `AVAssetResourceLoaderDelegate` serving byte ranges (also the way to stream over SMB, which AVFoundation can't open). The cache shares its size limit with playlist eviction.
 
 ---
 

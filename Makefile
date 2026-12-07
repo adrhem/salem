@@ -16,10 +16,13 @@ DEVICE_APP = build/Build/Products/Debug-iphoneos/Salem.app
 BUNDLE_ID = /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier'
 
 .DEFAULT_GOAL := help
-.PHONY: help generate test bench build test-sim run run-synthetic sim-music fixtures device device-synthetic device-music hooks format lint check lsp clean
+.PHONY: help metal generate test bench build test-sim run run-synthetic sim-music fixtures device device-synthetic device-music hooks format lint check lsp clean
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-12s %s\n", $$1, $$2}'
+
+metal: ## Install Xcode's Metal Toolchain if missing (~800 MB, once): the visualizer's shader needs it
+	xcodebuild -showComponent MetalToolchain | grep -q 'Status: installed' || xcodebuild -downloadComponent MetalToolchain
 
 generate: ## Regenerate Salem.xcodeproj from project.yml
 	xcodegen --quiet

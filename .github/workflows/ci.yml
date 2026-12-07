@@ -34,6 +34,11 @@ jobs:
           unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
 
+      # The visualizer's shader (Salem/Phosphor.metal) needs the Metal Toolchain, a separate Xcode component. Downloaded
+      # only if the image doesn't have it.
+      - name: Install the Metal Toolchain
+        run: make metal
+
       # A fresh runner's first simulator boot takes minutes, long enough for xcodebuild's test runner to give up
       # ("The test runner hung before establishing connection"). Boot it first and wait. The image has an
       # "iPhone 18 Pro" per iOS runtime, so pick the one matching the SDK, the same one xcodebuild uses.

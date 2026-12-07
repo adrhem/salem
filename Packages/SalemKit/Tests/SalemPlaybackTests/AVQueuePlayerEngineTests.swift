@@ -3,8 +3,9 @@ import Testing
 
 @testable import SalemPlayback
 
-/// The real engine, muted, on two short generated files: the queue must advance once per track and then end.
-@MainActor
+/// The real engine, muted, on two short generated files: the queue must advance once per track and then end. Serialized:
+/// the tap's tests share its count of readers, which is global.
+@MainActor @Suite(.serialized)
 struct AVQueuePlayerEngineTests {
     @Test func advancesFromCurrentItemThenEnds() async throws {
         let first = try silence(named: "first")
@@ -65,9 +66,108 @@ struct AVQueuePlayerEngineTests {
     /// reader, which applies the mix as the player does, on a constant level that ALAC keeps exactly.
     @Test func attenuatesTheAudioTrack() async throws {
         let url = try silence(named: "level", level: 0.5)
-        #expect(AVQueuePlayerEngine.item(url, volume: 1).audioMix == nil)
-        let mix = try #require(AVQueuePlayerEngine.item(url, volume: 0.5).audioMix)
+        let samples = try await read(url, mix: try #require(AVQueuePlayerEngine.item(url, volume: 0.5).audioMix))
+        #expect(samples.count == 8_820)
+        #expect(samples.allSatisfy { abs($0 - 0.25) < 0.001 })
+    }
 
+    /// The tap keeps what was decoded, at its place in the track (D24): the samples ending at 0.1 s are there, those
+    /// past the end aren't.
+    @Test func tapKeepsTheSamplesByTime() async throws {
+        AudioTap.reading(true)  // as a visualizer on screen
+        defer { AudioTap.reading(false) }
+        let url = try silence(named: "tap", level: 0.5)
+        let item = AVQueuePlayerEngine.item(url, volume: 1)
+        _ = try await read(url, mix: try #require(item.audioMix))
+        let tap = try #require(AudioTap.of(item))
+        let samples = try #require(tap.samples(endingAt: 0.1, count: 1_024))
+        #expect(samples.count == 1_024)
+        #expect(samples.allSatisfy { abs($0 - 0.5) < 0.001 })
+        #expect(tap.samples(endingAt: 0.3, count: 1_024) == nil)
+    }
+
+    /// The oscilloscope's trace starts where the wave rises through zero, so a steady tone stands still: read 37
+    /// samples later (a period is 100), it's the same trace. Silence, with no rise, gives the latest samples.
+    @Test func traceStartsOnARisingZero() {
+        let wave = (0..<2_100).map { sin(2 * Float.pi * Float($0) / 100 + 1) }
+        let first = AudioTap.triggered(Array(wave[0..<2_048]), count: 1_024)
+        let later = AudioTap.triggered(Array(wave[37..<2_085]), count: 1_024)
+        #expect(first.first.map { abs($0) < 0.07 } == true)
+        #expect(zip(first, later).allSatisfy { abs($0 - $1) < 0.001 })
+        #expect(AudioTap.triggered([Float](repeating: 0, count: 2_048), count: 1_024).startIndex == 1_024)
+    }
+
+    /// The tap mixes interleaved stereo down to mono, and a block that doesn't fit before the ring's end goes on at its
+    /// start: 600 blocks of 1,000 frames (more than the ring's 2^19), each frame's mono worth its own index, come back
+    /// in order across the wrap. The player's blocks split like this after a seek.
+    @Test func tapWrapsAcrossTheRingsEnd() {
+        AudioTap.reading(true)
+        defer { AudioTap.reading(false) }
+        let tap = stereoTap()
+        for start in stride(from: 0, to: 600_000, by: 1_000) { feed(tap, at: start) }
+        let wrap = AudioTap.capacity
+        #expect(
+            tap.samples(endingAt: Double(wrap + 500) / 1_024, count: 1_000)
+                == (wrap - 500..<wrap + 500).map(Float.init))
+    }
+
+    /// With no reader the tap skips what's decoded; when one comes back, it starts again from there, and what it kept
+    /// from before isn't passed off as the samples just before: those are missing until decoded.
+    @Test func tapGivesNothingFromBeforeAPause() {
+        let tap = stereoTap()
+        AudioTap.reading(true)
+        for start in stride(from: 0, to: 10_000, by: 1_000) { feed(tap, at: start) }
+        AudioTap.reading(false)
+        for start in stride(from: 10_000, to: 60_000, by: 1_000) { feed(tap, at: start) }  // skipped
+        AudioTap.reading(true)
+        defer { AudioTap.reading(false) }
+        for start in stride(from: 60_000, to: 62_000, by: 1_000) { feed(tap, at: start) }
+        #expect(tap.samples(endingAt: 60_500.0 / 1_024, count: 1_000) == nil)  // starts at 59,500: not kept
+        #expect(tap.samples(endingAt: 61_500.0 / 1_024, count: 1_000) == (60_500..<61_500).map(Float.init))
+    }
+
+    /// Block times off their frame count by a few ms, as an iPhone's can be, don't move the anchor: the samples just
+    /// decoded stay readable. Here ±8 samples at 1,024 Hz (~8 ms), alternating.
+    @Test func tapIgnoresStrayBlockTimes() {
+        AudioTap.reading(true)
+        defer { AudioTap.reading(false) }
+        let tap = stereoTap()
+        for (block, start) in stride(from: 0, to: 10_000, by: 1_000).enumerated() {
+            feed(tap, at: start, stampedAt: start + (block == 0 ? 0 : block.isMultiple(of: 2) ? 8 : -8))
+        }
+        #expect(tap.samples(endingAt: 9_500.0 / 1_024, count: 1_000) == (8_500..<9_500).map(Float.init))
+    }
+
+    /// A tap prepared for interleaved stereo at 1,024 Hz, as the player's would be.
+    func stereoTap() -> AudioTap {
+        let tap = AudioTap()
+        tap.prepare(
+            AudioStreamBasicDescription(
+                mSampleRate: 1_024, mFormatID: kAudioFormatLinearPCM, mFormatFlags: kAudioFormatFlagIsFloat,
+                mBytesPerPacket: 8, mFramesPerPacket: 1, mBytesPerFrame: 8, mChannelsPerFrame: 2, mBitsPerChannel: 32,
+                mReserved: 0))
+        return tap
+    }
+
+    /// Writes 1,000 frames that start at `start` in the track, each one's mono worth its own position, in a block
+    /// stamped with `stamp` (by default, `start`).
+    func feed(_ tap: AudioTap, at start: Int, stampedAt stamp: Int? = nil) {
+        var block = [Float](repeating: 0, count: 2_000)
+        for frame in 0..<1_000 { block[2 * frame] = Float(2 * (start + frame)) }  // right channel: 0
+        block.withUnsafeMutableBytes { bytes in
+            var list = AudioBufferList(
+                mNumberBuffers: 1,
+                mBuffers: AudioBuffer(mNumberChannels: 2, mDataByteSize: UInt32(bytes.count), mData: bytes.baseAddress))
+            withUnsafeMutablePointer(to: &list) {
+                tap.write(
+                    UnsafeMutableAudioBufferListPointer($0), frames: 1_000,
+                    at: CMTime(value: CMTimeValue(stamp ?? start), timescale: 1_024))
+            }
+        }
+    }
+
+    /// Decodes `url` through an asset reader, which applies a mix (volume and tap) as the player does.
+    func read(_ url: URL, mix: AVAudioMix) async throws -> [Float] {
         let asset = AVURLAsset(url: url)
         let reader = try AVAssetReader(asset: asset)
         let output = AVAssetReaderAudioMixOutput(
@@ -85,8 +185,7 @@ struct AVQueuePlayerEngineTests {
             CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: chunk.count * 4, destination: &chunk)
             samples += chunk
         }
-        #expect(samples.count == 8_820)
-        #expect(samples.allSatisfy { abs($0 - 0.25) < 0.001 })
+        return samples
     }
 
     /// 0.2 s of ALAC at a constant `level` (silence by default) in a temporary .m4a.

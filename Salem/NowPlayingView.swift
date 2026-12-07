@@ -13,6 +13,9 @@ struct NowPlayingView: View {
     @AppStorage(AppDelegate.replayGainKey) private var replayGain = true
     @State private var showsCover = false
     @State private var showsUpNext = false
+    /// The cover or the visualizer in its place (plan D24), remembered (D15).
+    @AppStorage("nowPlaying.page") private var page = Page.cover
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dismiss) private var dismiss
     /// The playing track's album and its artist (plan D14); nil when it forms none, or none is tagged.
     @State private var album: AlbumID?
@@ -22,18 +25,8 @@ struct NowPlayingView: View {
         Group {
             if let player = app.player, let id = player.queue?.current, let track = app.track(id) {
                 VStack(spacing: 20) {
-                    Button {
-                        showsCover = true
-                    } label: {
-                        Cover(url: app.coverURL(of: track))
-                            .clipShape(.rect(cornerRadius: 12))
-                            .shadow(radius: 16, y: 8)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(track.artworkID == nil)
-                    .accessibilityLabel("Show Cover")
-                    .coverViewer(app.coverURL(of: track), isPresented: $showsCover)
-                    .frame(maxHeight: .infinity)  // what's left: smaller on an SE, never pushing the controls out
+                    artwork(track, isPlaying: player.isPlaying)
+                        .frame(maxHeight: .infinity)  // what's left: smaller on an SE, never pushing the controls out
                     VStack(spacing: 2) {
                         Text(track.title ?? "Untitled").font(.title3.bold())
                         if let name = track.artist {
@@ -125,6 +118,52 @@ struct NowPlayingView: View {
     private func go(to destination: some Hashable) {
         app.show(destination)
         dismiss()
+    }
+
+    enum Page: String {
+        case cover, oscilloscope, spectrum
+    }
+
+    /// The cover, or the visualizer in its place: pages swiped sideways, with dots, or picked in the context menu
+    /// (plan D24). Reduce Motion keeps the cover alone, and so does AirPlay, where there are no samples to draw.
+    @ViewBuilder private func artwork(_ track: Track, isPlaying: Bool) -> some View {
+        let showsPages = !reduceMotion && app.engine.map { !$0.isOnAirPlay } ?? false
+        let cover = Button {
+            showsCover = true
+        } label: {
+            Cover(url: app.coverURL(of: track))
+                .clipShape(.rect(cornerRadius: 12))
+                .shadow(radius: 16, y: 8)
+        }
+        .buttonStyle(.plain)
+        .disabled(track.artworkID == nil)
+        .coverActions(app.coverURL(of: track)) { if showsPages { pagePicker } }
+        .accessibilityLabel("Show Cover")
+        .coverViewer(app.coverURL(of: track), isPresented: $showsCover)
+        if showsPages, let engine = app.engine {
+            TabView(selection: $page) {
+                cover.tag(Page.cover)
+                Oscilloscope(engine: engine, isPlaying: isPlaying)
+                    .contextMenu { pagePicker }
+                    .tag(Page.oscilloscope)
+                SpectrumAnalyzer(engine: engine, isPlaying: isPlaying)
+                    .contextMenu { pagePicker }
+                    .tag(Page.spectrum)
+            }
+            .tabViewStyle(.page)
+            .indexViewStyle(.page(backgroundDisplayMode: .always))
+        } else {
+            cover
+        }
+    }
+
+    private var pagePicker: some View {
+        Picker("Show", selection: $page) {
+            Label("Cover", systemImage: "photo").tag(Page.cover)
+            Label("Oscilloscope", systemImage: "waveform.path").tag(Page.oscilloscope)
+            Label("Spectrum", systemImage: "chart.bar.fill").tag(Page.spectrum)
+        }
+        .pickerStyle(.inline)
     }
 }
 

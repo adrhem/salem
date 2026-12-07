@@ -1,4 +1,5 @@
 import AVFoundation
+import MediaToolbox
 
 /// What an engine reports to its owner.
 public enum PlaybackEvent: Equatable, Sendable {
@@ -45,16 +46,22 @@ public protocol PlaybackEngine: AnyObject {
 }
 
 /// `PlaybackEngine` on AVQueuePlayer, with exact seeks: FLAC is stored as FLAC-in-MP4, so they're sample-exact (D2).
-@MainActor
+/// Observable for `isOnAirPlay` only.
+@MainActor @Observable
 public final class AVQueuePlayerEngine: PlaybackEngine {
-    public var onEvent: ((PlaybackEvent) -> Void)?
-    public var upcoming: (() -> (url: URL, volume: Float)?)?
+    @ObservationIgnored public var onEvent: ((PlaybackEvent) -> Void)?
+    @ObservationIgnored public var upcoming: (() -> (url: URL, volume: Float)?)?
+    /// True while the audio goes out over AirPlay: the receiver plays the file itself and no samples reach the tap, so
+    /// the visualizer shows the cover (D24). From the audio session's route: the player's `isExternalPlaybackActive`
+    /// is about video, and stays false for audio.
+    public private(set) var isOnAirPlay = false
 
-    let player = AVQueuePlayer()
-    private var current: AVPlayerItem?
-    private var next: AVPlayerItem?
-    private var observations: [NSKeyValueObservation] = []
-    private var timeJumps: (any NSObjectProtocol)?
+    @ObservationIgnored let player = AVQueuePlayer()
+    @ObservationIgnored private var current: AVPlayerItem?
+    @ObservationIgnored private var next: AVPlayerItem?
+    @ObservationIgnored private var observations: [NSKeyValueObservation] = []
+    @ObservationIgnored private var timeJumps: (any NSObjectProtocol)?
+    @ObservationIgnored private var routeChanges: (any NSObjectProtocol)?
 
     public init() {
         // KVO may call back on any thread: hop to the main actor. Each handler re-reads the player's state instead of
@@ -76,10 +83,25 @@ public final class AVQueuePlayerEngine: PlaybackEngine {
                 self.onEvent?(.timeJumped)
             }
         }
+        #if os(iOS)
+            isOnAirPlay = Self.routeIsAirPlay
+            routeChanges = NotificationCenter.default.addObserver(
+                forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.isOnAirPlay = Self.routeIsAirPlay }  // delivered on the main queue
+            }
+        #endif
     }
+
+    #if os(iOS)
+        private static var routeIsAirPlay: Bool {
+            AVAudioSession.sharedInstance().currentRoute.outputs.contains { $0.portType == .airPlay }
+        }
+    #endif
 
     isolated deinit {
         timeJumps.map(NotificationCenter.default.removeObserver)
+        routeChanges.map(NotificationCenter.default.removeObserver)
     }
 
     public var isPlaying: Bool { player.rate != 0 }
@@ -109,7 +131,13 @@ public final class AVQueuePlayerEngine: PlaybackEngine {
 
     public func settle() { syncCurrentItem() }
 
-    public func setVolume(_ volume: Float) { current?.audioMix = Self.mix(volume) }
+    public func setVolume(_ volume: Float) {
+        // The same tap, so the visualizer keeps the samples it has.
+        current?.audioMix = Self.mix(volume, tap: current?.audioMix?.inputParameters.first?.audioTapProcessor)
+    }
+
+    /// The playing item's samples, for the visualizer (D24).
+    public var tap: AudioTap? { AudioTap.of(current) }
 
     public func play() { player.play() }
 
@@ -133,15 +161,16 @@ public final class AVQueuePlayerEngine: PlaybackEngine {
         return item
     }
 
-    /// An audio mix that plays at `volume`, nil for full volume. It only attenuates (AVFoundation clamps it to 0…1).
-    static func mix(_ volume: Float) -> AVAudioMix? {
-        guard volume < 1 else { return nil }
+    /// An audio mix that plays at `volume` and feeds `tap` (a new one by default) for the visualizer (D24). It only
+    /// attenuates (AVFoundation clamps the volume to 0…1).
+    static func mix(_ volume: Float, tap: MTAudioProcessingTap? = AudioTap.processor()) -> AVAudioMix {
         // ponytail: the audio is assumed to be track 1, as the track's ID isn't known without loading the asset. True
         // of Salem's FLAC-in-MP4 (one track) and of M4A files from iTunes and ffmpeg (a cover is an atom, not a
         // track); audio in another track plays at full volume. Upgrade: store the audio track's ID at import.
         let parameters = AVMutableAudioMixInputParameters()
         parameters.trackID = 1
-        parameters.setVolume(volume, at: .zero)
+        if volume < 1 { parameters.setVolume(volume, at: .zero) }
+        parameters.audioTapProcessor = tap
         let mix = AVMutableAudioMix()
         mix.inputParameters = [parameters]
         return mix

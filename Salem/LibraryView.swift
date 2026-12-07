@@ -1,5 +1,6 @@
 import SalemCore
 import SalemLibrary
+import SalemPlayback
 import SwiftUI
 
 /// The Library tab: playlists played, albums and folders, and search over all of it. Every playlist screen is reached
@@ -577,17 +578,49 @@ struct PlayOrPlaying: View {
     }
 }
 
-/// Marks what's playing: animated while it plays. The accent is read directly, not from `.tint`: track rows are
-/// buttons tinted `.primary` so their text isn't all in the accent.
+/// Marks what's playing: four bars that follow the music, from the bass to the treble (the visualizer's spectrum, plan
+/// D24, 20 times a second: a small mark needs no more). Still while paused. With Reduce Motion, or over AirPlay with no
+/// samples, an animated symbol instead, as the visualizer gives way to the cover there.
+/// The accent is read directly, not from `.tint`: track rows are buttons tinted `.primary` so their text isn't all in
+/// the accent.
 struct PlayingIndicator: View {
     @Environment(AppDelegate.self) private var app
     @AppStorage(Accent.key) private var accent = Accent.red
+    @ScaledMetric private var side: CGFloat = 17
+    @State private var spectrum = Spectrum(bands: 4)
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Image(systemName: "waveform")
-            .foregroundStyle(accent.color)
-            .symbolEffect(.variableColor.iterative, isActive: app.player?.isPlaying ?? false)
-            .accessibilityLabel("Now playing")
+        if reduceMotion || app.engine?.isOnAirPlay == true {
+            Image(systemName: "waveform")
+                .foregroundStyle(accent.color)
+                .symbolEffect(.variableColor.iterative, isActive: app.player?.isPlaying ?? false)
+                .accessibilityLabel("Now playing")
+        } else {
+            bars
+        }
+    }
+
+    private var bars: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 20, paused: !(app.player?.isPlaying ?? false))) { timeline in
+            let levels = spectrum.levels(
+                from: app.engine?.tap, at: app.engine?.elapsed ?? 0, now: timeline.date.timeIntervalSinceReferenceDate)
+            Canvas { context, size in
+                let unit = size.width / CGFloat(levels.count * 3 - 1)  // bars two units wide, one apart
+                for (index, level) in levels.enumerated() {
+                    // A stub at −60 dB or below, the full height at −10 dB.
+                    let height = size.height * CGFloat(min(max((level + 60) / 50, 0.15), 1))
+                    let bar = CGRect(
+                        x: CGFloat(index * 3) * unit, y: size.height - height, width: 2 * unit, height: height)
+                    context.fill(Path(roundedRect: bar, cornerRadius: unit), with: .color(accent.color))
+                }
+            }
+        }
+        .frame(width: side, height: side)
+        .onAppear { AudioTap.reading(true) }
+        .onDisappear { AudioTap.reading(false) }
+        .accessibilityElement()
+        .accessibilityLabel("Now playing")
     }
 }
 

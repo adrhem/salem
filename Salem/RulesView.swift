@@ -103,7 +103,7 @@ struct RulesSheet: View {
     }
 }
 
-/// App-wide settings: the rules every playlist starts with, ReplayGain, sync, and the accent color.
+/// App-wide settings: the rules every playlist starts with, ReplayGain, sync, the accent color, and the visualizer.
 struct SettingsView: View {
     @AppStorage(PlaybackRules.DefaultsKey.shuffle) private var shuffle = PlaybackRules().shuffle
     @AppStorage(PlaybackRules.DefaultsKey.repeatMode) private var repeatMode = PlaybackRules().repeatMode
@@ -154,6 +154,9 @@ struct SettingsView: View {
                     Text("Accent Color")
                     AccentPicker(accent: $accent)
                 }
+            }
+            Section {
+                NavigationLink("Visualizer") { VisualizerSettings() }
             }
         }
         .navigationTitle("Settings")

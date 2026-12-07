@@ -2,7 +2,7 @@
 
 A native, simple and stable music player for iOS, built for large local libraries and organized around playlists.
 
-> **Status:** the MVP is done (Phases 0–4): local playback, the library and WebDAV sync. Phase 5 added custom playlists and Up Next. Phase 6 builds CarPlay: the system's Now Playing works in any car, and Salem's own CarPlay screens wait for Apple's CarPlay entitlement. Phase 7 added ReplayGain. See [docs/plan.md](docs/plan.md).
+> **Status:** the MVP is done (Phases 0–4): local playback, the library and WebDAV sync. Phase 5 added custom playlists and Up Next. Phase 6 builds CarPlay: the system's Now Playing works in any car, and Salem's own CarPlay screens wait for Apple's CarPlay entitlement. Phase 7 added ReplayGain, Phase 8 shuffle by plays, and Phase 9 a visualizer. Next: listening without downloading and more sync sources, then the release. See [docs/plan.md](docs/plan.md).
 
 ## What works today
 
@@ -11,7 +11,7 @@ A native, simple and stable music player for iOS, built for large local librarie
 - **Playlists:** every folder (subfolders included, so an artist's folder plays every album) and every album is a playlist with its own rules: shuffle, repeat, and whether coming back resumes or starts a new cycle. New playlists start from defaults set in Settings. A folder that holds playlists can be hidden from Albums. Custom playlists are made in the app: add albums, folders or songs, reorder and remove them.
 - **Sync:** add a WebDAV server, choose its folders, and Salem downloads them in the background and keeps them up to date: new and changed files are downloaded, deleted ones removed. A file in two folders is stored once. Pause a server, download on Wi-Fi only, and see progress and skipped files in Sources.
 - **Queue:** a correct shuffle (every cycle a fresh order that never starts with the track just played), and each playlist's queue and position are remembered, across restarts too. Up Next shows what plays next in the cycle, to reorder, remove or play next.
-- **Now Playing:** the format and quality beside the scrubber, AirPlay, Up Next, and Go to Album or Artist.
+- **Now Playing:** the format and quality beside the scrubber, AirPlay, Up Next, and Go to Album or Artist. Swipe the cover for an oscilloscope or a spectrum in sync with what you hear, styled in Settings; the playing mark in lists follows the music too.
 - **CarPlay:** in the car's Now Playing, play, pause, previous, next, scrubbing, shuffle and repeat. Salem's own screens (Playlists, Recent and Albums tabs; Up Next in Now Playing) are built and need Apple's CarPlay entitlement to show.
 
 ## Goals
@@ -22,7 +22,7 @@ A native, simple and stable music player for iOS, built for large local librarie
 - A correct shuffle: every shuffle + repeat cycle gets a fresh order, and a new cycle never starts with the track that just played.
 - Queue and position survive app restarts, including launches from CarPlay.
 - CarPlay: browse playlists, recently played and albums; Now Playing with shuffle, repeat and Up Next.
-- Later: high-resolution covers from the Cover Art Archive, more sync backends (SMB, ...).
+- Later: listening without downloading first, more sync backends (SMB, ...).
 
 ## Principles
 
@@ -34,6 +34,7 @@ A native, simple and stable music player for iOS, built for large local librarie
 
 - iOS 27 or later
 - Xcode 27 or later and [XcodeGen](https://github.com/yonaskolb/XcodeGen)
+- Xcode's Metal Toolchain, for the visualizer's shader: `make metal` (~800 MB, once)
 
 ## Building
 
