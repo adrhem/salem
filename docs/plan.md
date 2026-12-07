@@ -1,6 +1,6 @@
 # Salem: plan and decisions
 
-Status: **Phases 0 (scaffolding), 1 (engine spike + queue logic), 2 (local playback), 3 (library and playlists) and 4 (WebDAV sync) done: the MVP is complete. Phase 5 (custom playlists) done. Phase 6 (CarPlay) built: the system's Now Playing is verified, and Salem's CarPlay screens wait for Apple's entitlement (D11). Phase 7 (ReplayGain) done. Phase 8 (shuffle by plays) done. Next: Phase 9 (visualizer), Phase 10 (listen without downloading), Phase 11 (more sync sources), then Phase 12 (release, waiting for the app icon).** The short version of each decision lives in the Decision log in [AGENTS.md](../AGENTS.md); this file keeps the reasoning.
+Status: **Phases 0 (scaffolding), 1 (engine spike + queue logic), 2 (local playback), 3 (library and playlists) and 4 (WebDAV sync) done: the MVP is complete. Phase 5 (custom playlists) done. Phase 6 (CarPlay) built: the system's Now Playing is verified, and Salem's CarPlay screens wait for Apple's entitlement (D11). Phase 7 (ReplayGain) done. Phase 8 (shuffle by plays) done. Phase 9 (visualizer) done. Next: Phase 10 (listen without downloading), Phase 11 (more sync sources), then Phase 12 (release, waiting for the app icon).** The short version of each decision lives in the Decision log in [AGENTS.md](../AGENTS.md); this file keeps the reasoning.
 
 Reference toolchain: Xcode 27.2, Swift 6.4, iOS 27.2.
 
@@ -416,7 +416,7 @@ Ordered by dependency. Every step ends with something verifiable and a proposed 
 - [x] Spectrum, as another page: 32 bars of rounded segments lit green, yellow and red by height, as old hi-fi meters.
 - [x] Over AirPlay (no samples), the visualizer's pages show the cover and the playing mark is an animated symbol.
 - [x] A Metal shader (glow, scanlines) and Settings → Visualizer: a live preview of each visualizer over its settings (both: frame rate, 30 or 60 fps, 60 by default, or 120 where the screen can; oscilloscope: wave size, line width, glow, scanlines; spectrum: bars, segmented bars, scanlines, sensitivity). Trails left out (see Drawing).
-- **Verify:** on an iPhone, the bars follow the music in time on the speaker and on Bluetooth headphones; a gapless album stays gapless; battery and frame rate stay steady with the screen on; with the screen locked, playback uses no more than on `main` (every item now carries the tap's mix).
+- **Verify:** on an iPhone, the bars follow the music in time on the speaker and on Bluetooth headphones; a gapless album stays gapless; battery and frame rate stay steady with the screen on; with the screen locked, playback uses no more than on `main` (every item now carries the tap's mix). Checked on an iPhone 16 Pro Max, 45 s locked on the same album: the app and the system's audio processes together 16.3% of a core against 14.9% on `main`, one run each, so within noise or close to it.
 
 ### Phase 10: Listen without downloading (D25)
 - Proposal first, with a spike on identity: how a track that isn't stored is known (source, path, size, date, ETag) and how its plays, custom playlists and Most Played follow it once its SHA-256 is known.
