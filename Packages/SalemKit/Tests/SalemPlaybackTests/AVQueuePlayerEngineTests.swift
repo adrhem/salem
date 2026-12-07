@@ -177,14 +177,15 @@ struct AVQueuePlayerEngineTests {
                 AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false,
             ])
         output.audioMix = mix
-        reader.add(output)
-        reader.startReading()
+        let provider = reader.outputProvider(for: output)
+        try reader.start()
         var samples: [Float] = []
-        while let buffer = output.copyNextSampleBuffer(), let block = CMSampleBufferGetDataBuffer(buffer) {
-            var chunk = [Float](repeating: 0, count: CMBlockBufferGetDataLength(block) / 4)
-            CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: chunk.count * 4, destination: &chunk)
-            samples += chunk
+        while let buffer = try await provider.next() {
+            let data = try buffer.withUnsafeSampleBuffer { try $0.dataBuffer?.dataBytes() } ?? Data()
+            samples += data.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
         }
+        // A reader that failed ends like one that finished (as in RemuxVerifier).
+        if reader.status == .failed { throw reader.error ?? CancellationError() }
         return samples
     }
 
