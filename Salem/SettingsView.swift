@@ -86,6 +86,7 @@ struct PlaybackSettings: View {
 struct SyncSettings: View {
     @AppStorage(AppDelegate.wifiOnlyKey) private var wifiOnly = true
     @AppStorage(AppDelegate.cacheSizeKey) private var cacheSize = 10
+    @State private var clearing = false
     @Environment(AppDelegate.self) private var app
 
     var body: some View {
@@ -102,6 +103,15 @@ struct SyncSettings: View {
                 }
                 .onChange(of: cacheSize) { app.sync?.cacheLimit = AppDelegate.cacheLimit }
                 LabeledContent("In Cache", value: (app.sync?.cacheUsed ?? 0).formatted(.byteCount(style: .file)))
+                Button("Clear Cache", role: .destructive) { clearing = true }
+                    .tint(.red)  // red whatever the accent
+                    .disabled((app.sync?.cacheUsed ?? 0) == 0)
+                    .confirmationDialog(
+                        "Tracks download again as they play. The one playing and the next two stay.",
+                        isPresented: $clearing, titleVisibility: .visible
+                    ) {
+                        Button("Clear Cache", role: .destructive) { Task { await app.sync?.clearCache() } }
+                    }
             } footer: {
                 Text("Folders kept downloaded don't count.")
             }

@@ -106,15 +106,15 @@ struct AlbumView: View {
                 }
             }
             Section {
-                ForEach(queue?.inPlayOrder(found, id: \.blobID) ?? found, id: \.blobID) { track in
+                ForEach(queue?.inPlayOrder(found, id: { app.playerID($0.blobID) }) ?? found, id: \.blobID) { track in
                     Button {
                         Task { await app.play(.album(id: id), startingAt: track.blobID) }
                     } label: {
                         TrackRow(
                             number: track.trackNumber, title: track.title ?? "Untitled",
                             artist: track.artist == album?.artist ? nil : track.artist, duration: track.duration,
-                            isCurrent: app.player?.queue?.current == track.blobID,
-                            played: played.contains(track.blobID),
+                            isCurrent: app.isCurrent(track.blobID),
+                            played: played.contains(app.playerID(track.blobID)),
                             available: app.canPlay(track.blobID)
                         )
                     }
@@ -188,7 +188,7 @@ struct CustomPlaylistView: View {
         let searching = !query.allSatisfy(\.isWhitespace)
         // A track not on this iPhone has nothing to match: hidden while searching.
         let found = (entries ?? []).filter { !searching || $0.track?.isFound(by: query) == true }
-        let shown = queue.map { $0.inPlayOrder(found, id: \.id) } ?? found
+        let shown = queue.map { $0.inPlayOrder(found) { app.playerID($0.id) } } ?? found
         List {
             if !searching {  // searching: only the tracks found
                 Section {
@@ -206,8 +206,9 @@ struct CustomPlaylistView: View {
                         } label: {
                             TrackRow(
                                 title: track.title ?? "Untitled", artist: track.artist, duration: track.duration,
-                                isCurrent: app.player?.queue?.current == track.blobID,
-                                played: played.contains(track.blobID), available: app.canPlay(track.blobID))
+                                isCurrent: app.isCurrent(track.blobID),
+                                played: played.contains(app.playerID(track.blobID)),
+                                available: app.canPlay(track.blobID))
                         }
                         .tint(.primary)
                         .contextMenu {

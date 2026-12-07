@@ -831,7 +831,7 @@ struct TrackList: View {
     @Environment(AppDelegate.self) private var app
 
     var body: some View {
-        let shown = queue.map { $0.inPlayOrder(entries, id: \.track.blobID) } ?? entries
+        let shown = queue.map { $0.inPlayOrder(entries) { app.playerID($0.track.blobID) } } ?? entries
         let played = Set(queue?.played ?? [])
         Section {
             ForEach(shown) { entry in
@@ -840,8 +840,9 @@ struct TrackList: View {
                 } label: {
                     TrackRow(
                         title: entry.title, artist: subtitle(entry), duration: entry.track.duration,
-                        isCurrent: app.player?.queue?.current == entry.track.blobID,
-                        played: played.contains(entry.track.blobID), available: app.canPlay(entry.track.blobID))
+                        isCurrent: app.isCurrent(entry.track.blobID),
+                        played: played.contains(app.playerID(entry.track.blobID)),
+                        available: app.canPlay(entry.track.blobID))
                 }
                 .tint(.primary)
                 .contextMenu {
@@ -990,7 +991,7 @@ struct SongRow: View {
             TrackRow(
                 title: track.title ?? "Untitled",
                 artist: [track.artist, track.album].compactMap(\.self).joined(separator: " · "),
-                duration: track.duration, isCurrent: app.player?.queue?.current == track.blobID,
+                duration: track.duration, isCurrent: app.isCurrent(track.blobID),
                 available: app.canPlay(track.blobID))
         }
         .tint(.primary)

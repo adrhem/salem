@@ -26,6 +26,10 @@ public final class PlaybackController {
     /// it for a moment.
     public private(set) var notice: Notice?
 
+    /// The tracks renamed this session as they were downloaded (plan D25), old ID to new: views loaded before a rename
+    /// still know a track by its old ID, until they reload.
+    @ObservationIgnored public private(set) var renamed: [TrackID: TrackID] = [:]
+
     /// The track playing and the next two (plan D25): the cache must keep them, as the engine may have them loaded.
     public var playingSoon: Set<TrackID> {
         Set([queue?.current, upcoming?.current, upcoming?.upNext.first].compactMap { $0 })
@@ -420,6 +424,7 @@ public final class PlaybackController {
     /// saved, which the import renamed. Queued next, the engine can have it now.
     private func promoted(_ old: TrackID, to new: TrackID) {
         guard old != new else { return }
+        renamed[old] = new
         queue = queue?.renaming(old, to: new)
         upcoming = upcoming?.renaming(old, to: new)
         if fetching == old { fetching = new }

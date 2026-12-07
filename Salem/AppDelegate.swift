@@ -371,6 +371,17 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         UserDefaults.standard.string(forKey: mostPlayedPeriodKey).flatMap(PlayPeriod.init) ?? .month
     }
 
+    /// The ID the player knows `track` by: one just downloaded is renamed there before views reload (plan D25), so
+    /// they compare their tracks to the queue through it.
+    func playerID(_ track: TrackID) -> TrackID {
+        player?.renamed[track] ?? track
+    }
+
+    /// Whether `track`, by the ID a view knows it by, is the player's current track.
+    func isCurrent(_ track: TrackID) -> Bool {
+        player?.queue?.current == playerID(track)
+    }
+
     /// Whether `track` can play now: it's on this device, or it can be downloaded (plan D25). Views dim it otherwise.
     func canPlay(_ track: TrackID) -> Bool {
         !notDownloaded.contains(track) || (sync.map { $0.downloadBlocked(track) == nil } ?? false)

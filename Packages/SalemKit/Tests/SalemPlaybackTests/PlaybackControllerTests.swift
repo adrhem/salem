@@ -440,6 +440,7 @@ extension PlaybackControllerTests {
         fetcher.finish("~b")
         try await until { engine.playing == "B" }
         #expect(controller.fetching == nil && controller.queue?.current == "B" && controller.isPlaying)
+        #expect(controller.renamed == ["~b": "B"])  // views loaded before know it as "~b"
         #expect(engine.queued == nil)  // "~c" is still downloading
         fetcher.finish("~c")
         try await until { engine.queued == "C" }

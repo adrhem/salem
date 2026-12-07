@@ -228,6 +228,10 @@ struct SyncCenterTests {
         await center.trimCache()
         #expect(center.cacheUsed == 100)
         #expect(try await library.cachedTracks().map(\.id) == ["playing"])
+
+        center.keepInCache = { [] }
+        await center.clearCache()
+        #expect(center.cacheUsed == 0)
     }
 
     /// Waits for `condition`, up to a second.

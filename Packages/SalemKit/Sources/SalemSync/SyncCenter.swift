@@ -204,18 +204,24 @@ public final class SyncCenter {
         return try await task.value
     }
 
-    /// Evicts tracks until the cache fits in `cacheLimit` (plan D25) and leaves `LibraryScanner.keepFree` bytes free on
+    /// Evicts every track of the cache it can: all but the one playing and the next two (plan D25).
+    public func clearCache() async {
+        await trimCache(to: 0)
+    }
+
+    /// Evicts tracks until the cache fits in `limit`, else `cacheLimit` (plan D25), and leaves `LibraryScanner.keepFree` bytes free on
     /// the device, never those of `keepInCache` or `keeping`, and
     /// updates `cacheUsed`. One trim at a time, each from what the last one left. Views reload after an eviction,
     /// unless `reloading` is false: the caller reloads them anyway.
-    public func trimCache(keeping: Set<TrackID> = [], reloading: Bool = true) async {
+    public func trimCache(to limit: Int64? = nil, keeping: Set<TrackID> = [], reloading: Bool = true) async {
         let previous = trim
         let task = Task {
             await previous?.value
             do {
                 var cached = try await library.cachedTracks()
                 let evicted = LibraryScanner.evictions(
-                    from: cached, limit: cacheLimit, free: freeSpace() ?? .max, keeping: keepInCache().union(keeping))
+                    from: cached, limit: limit ?? cacheLimit, free: freeSpace() ?? .max,
+                    keeping: keepInCache().union(keeping))
                 try await library.evict(evicted)
                 cached.removeAll { Set(evicted).contains($0.id) }
                 cacheUsed = cached.reduce(0) { $0 + $1.size }
