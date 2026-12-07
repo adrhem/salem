@@ -412,7 +412,7 @@ Ordered by dependency. Every step ends with something verifiable and a proposed 
 - [x] The analysis (`vDSP` FFT, log bands, falling peaks), with tests on generated tones: `Spectrum`.
 - [x] Oscilloscope with `TimelineView` + `Canvas` (triggered on a rising zero, frozen while paused), as a page beside the cover, also picked in its context menu; Reduce Motion keeps the cover.
 - [x] The playing mark (`PlayingIndicator`): four spectrum bars instead of an animated symbol.
-- [x] Spectrum, as another page: 32 bars lit green, yellow and red by height, as old hi-fi level meters.
+- [x] Spectrum, as another page: 32 bars of rounded segments lit green, yellow and red by height, as old hi-fi meters.
 - [ ] Over AirPlay (no samples), the visualizer's pages show the cover.
 - [ ] A Metal shader style (glow, trails), measured on the smallest iOS 27 iPhone.
 - **Verify:** on an iPhone, the bars follow the music in time on the speaker and on Bluetooth headphones; a gapless album stays gapless; battery and frame rate stay steady with the screen on.
