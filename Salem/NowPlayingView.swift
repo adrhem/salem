@@ -448,7 +448,7 @@ struct ProgressBar<Center: View>: View {
                     Spacer()
                     center()
                     Spacer()
-                    Text("-" + format(duration - time))
+                    Text(duration > 0 ? "-" + format(duration - time) : "–:––")  // unknown until downloaded
                 }
                 .font(.caption)
                 .monospacedDigit()

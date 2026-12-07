@@ -133,6 +133,10 @@ extension TrackMetadata {
     /// A FLAC's metadata blocks come first: its start is read, twice as much each time, until they end. An M4A's
     /// `moov` box may come before or after the audio: the top-level boxes are walked by their headers to it, then it's
     /// read whole and parsed by `init(m4a:)` from a sparse file holding only the start and the `moov`.
+    ///
+    /// A fragmented M4A (as DASH downloads are) keeps its samples' durations in the fragments along the file, so
+    /// AVFoundation would count only those in the start. Its length comes from the `sidx` after the `moov`, the index of
+    /// the fragments; without one, it's 0: unknown until the file is downloaded.
     public static func reading(
         fileExtension: String, size: Int64, prefix: Int64 = 65_536,
         _ read: (Range<Int64>) async throws -> Data
@@ -169,6 +173,18 @@ extension TrackMetadata {
                 if moov == nil { offset += length }
             }
             guard let moov else { throw CocoaError(.fileReadCorruptFile) }
+            let moovEnd = offset + Int64(moov.count)
+            var fragmentedLength: Double?
+            if MP4Box.children(of: moov.dropFirst(8)).contains(where: { $0.type == "mvex" }) {
+                // The box after the `moov`, if it's an index of the fragments.
+                let header = moovEnd + 8 <= size ? Array(try await bytes(moovEnd..<moovEnd + 8)) : []
+                let length = header.count == 8 ? header[0..<4].reduce(Int64(0)) { $0 << 8 | Int64($1) } : 0
+                if header.count == 8, header[4..<8].elementsEqual("sidx".utf8), length > 8, moovEnd + length <= size {
+                    fragmentedLength = MP4Box.indexedLength(sidx: try await bytes(moovEnd..<moovEnd + length)) ?? 0
+                } else {
+                    fragmentedLength = 0
+                }
+            }
             let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).m4a")
             defer { try? FileManager.default.removeItem(at: url) }
             FileManager.default.createFile(atPath: url.path, contents: nil)
@@ -180,7 +196,9 @@ extension TrackMetadata {
             try file.seek(toOffset: UInt64(offset))
             try file.write(contentsOf: moov)
             try file.synchronize()
-            return try await TrackMetadata(m4a: url)
+            var metadata = try await TrackMetadata(m4a: url)
+            if let fragmentedLength { metadata.duration = fragmentedLength }
+            return metadata
         default:
             throw CocoaError(.fileReadUnsupportedScheme)
         }
@@ -204,6 +222,46 @@ extension TrackMetadata {
         let name = identifier.dropFirst("itlk/".count)
         let iTunes = "com.apple.iTunes."
         return (name.hasPrefix(iTunes) ? name.dropFirst(iTunes.count) : name).uppercased()
+    }
+}
+
+/// Reading MP4 boxes: a 32-bit big-endian size (1: a 64-bit one follows the type) and a four-letter type.
+enum MP4Box {
+    /// The boxes in `data`, a box's body: each one's type and body. Stops at one that doesn't fit.
+    static func children(of data: Data) -> [(type: String, body: Data)] {
+        var boxes: [(String, Data)] = []
+        var at = data.startIndex
+        while at + 8 <= data.endIndex {
+            let size = Int(uInt(data, at, 4))
+            let type = String(decoding: data[at + 4..<at + 8], as: UTF8.self)
+            let (header, length) = size == 1 && at + 16 <= data.endIndex ? (16, Int(uInt(data, at + 8, 8))) : (8, size)
+            guard length >= header, at + length <= data.endIndex else { break }
+            boxes.append((type, data[at + header..<at + length]))
+            at += length
+        }
+        return boxes
+    }
+
+    /// The length in seconds a `sidx` box (whole, with its header) indexes: its references' durations over its
+    /// timescale. Nil if it doesn't parse.
+    static func indexedLength(sidx box: Data) -> Double? {
+        let body = box.dropFirst(8)
+        guard let version = body.first else { return nil }
+        // Version and flags, reference ID, timescale, then the earliest time and first offset (4 bytes each, 8 in
+        // version 1), 2 reserved bytes and the reference count; then 12 bytes per reference, its duration second.
+        let timescale = body.count >= 12 ? uInt(body, body.startIndex + 8, 4) : 0
+        let countAt = body.startIndex + (version == 1 ? 30 : 22)
+        guard timescale > 0, countAt + 2 <= body.endIndex else { return nil }
+        let count = Int(uInt(body, countAt, 2))
+        let references = countAt + 2
+        guard references + count * 12 <= body.endIndex else { return nil }
+        let duration = (0..<count).reduce(UInt64(0)) { $0 + uInt(body, references + $1 * 12 + 4, 4) }
+        return Double(duration) / Double(timescale)
+    }
+
+    /// `count` bytes from `at`, big-endian.
+    private static func uInt(_ data: Data, _ at: Data.Index, _ count: Int) -> UInt64 {
+        data[at..<at + count].reduce(0) { $0 << 8 | UInt64($1) }
     }
 }
 

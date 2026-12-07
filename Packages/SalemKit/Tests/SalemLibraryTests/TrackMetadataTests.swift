@@ -90,6 +90,21 @@ struct TrackMetadataTests {
         }
     }
 
+    /// A fragmented M4A keeps its durations in fragments along the file: its length comes from its index (`sidx`), or
+    /// is unknown (0) without one, rather than the fragments in its start.
+    @Test func aFragmentedFileTakesItsLengthFromItsIndex() async throws {
+        for (name, expected) in [("fragmented", 1.0), ("unindexed", 0)] {
+            let url = try fixture(name, "m4a")
+            let file = try Data(contentsOf: url)
+            let metadata = try await TrackMetadata.reading(
+                fileExtension: "m4a", size: Int64(file.count), prefix: 2_000
+            ) { file.subdata(in: Int($0.lowerBound)..<Int($0.upperBound)) }
+            #expect(abs(metadata.duration - expected) < 0.05, "\(name): \(metadata.duration)")
+            let whole = try await TrackMetadata(m4a: url).duration
+            #expect(abs(whole - 1) < 0.05)  // downloaded, AVFoundation reads every fragment
+        }
+    }
+
     func fixture(_ name: String, _ fileExtension: String) throws -> URL {
         try #require(Bundle.module.url(forResource: "Fixtures/\(name)", withExtension: fileExtension))
     }

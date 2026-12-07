@@ -62,6 +62,7 @@ fixtures: ## Regenerate the tiny FLAC test fixtures (needs `brew install ffmpeg 
 # multiple values, UTF-8 and a lowercase key; the cover is a 2x2 PNG.
 # stereo24.flac: 24-bit stereo at 96 kHz (above MP4's 16-bit rate field), 5,760 samples in three frames.
 # tagged.m4a: ALAC with the usual iTunes atoms (track and disc as number/total) and a 2x2 PNG cover.
+# fragmented.m4a: 1 s of AAC in 0.2 s fragments, as DASH downloads are, with a sidx; unindexed.m4a: the same without.
 	@tmp="$$(mktemp -d)"; trap 'rm -rf "$$tmp"' EXIT; set -e; mkdir -p '$(FIXTURES)'; \
 	ffmpeg -v error -f lavfi -i 'sine=frequency=440:sample_rate=44100' -t 0.1 -ac 1 -c:a pcm_s16le -bitexact "$$tmp/tone.wav"; \
 	ffmpeg -v error -f lavfi -i 'color=red:size=2x2' -frames:v 1 "$$tmp/cover.png"; \
@@ -76,6 +77,11 @@ fixtures: ## Regenerate the tiny FLAC test fixtures (needs `brew install ffmpeg 
 		-disposition:v attached_pic -metadata 'title=Tíme ✓' -metadata artist=One -metadata album_artist=Various \
 		-metadata album=Fixtures -metadata track=4/10 -metadata disc=1/2 -metadata date=1973 -metadata genre=Rock \
 		-bitexact '$(FIXTURES)/tagged.m4a'; \
+	ffmpeg -v error -y -f lavfi -i 'sine=frequency=440:sample_rate=44100' -t 1 -ac 1 -c:a aac -b:a 64k \
+		-movflags +frag_keyframe+empty_moov+default_base_moof+global_sidx -frag_duration 200000 \
+		-bitexact '$(FIXTURES)/fragmented.m4a'; \
+	ffmpeg -v error -y -i '$(FIXTURES)/fragmented.m4a' -c copy -movflags +frag_keyframe+empty_moov+default_base_moof \
+		-frag_duration 200000 -bitexact '$(FIXTURES)/unindexed.m4a'; \
 	ls -l '$(FIXTURES)'
 
 device: generate ## Build, install and launch on a connected iPhone (DEVICE=<UDID>)

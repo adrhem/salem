@@ -148,8 +148,11 @@ struct AlbumView: View {
 
     /// "1973 · 10 tracks · 43 min"
     private func details(_ album: Album) -> String {
-        let length = Duration.seconds(album.duration)
-            .formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))
+        // Unknown until downloaded for some tracks on demand (plan D25): left out rather than "0 min".
+        let length =
+            album.duration > 0
+            ? Duration.seconds(album.duration).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))
+            : nil
         let tracks = album.trackCount == 1 ? "1 track" : "\(album.trackCount) tracks"
         return [album.year.map(String.init), tracks, length].compactMap(\.self).joined(separator: " · ")
     }
@@ -442,7 +445,9 @@ struct TrackRow: View {
                 }
             }
             Spacer()
-            Text(Duration.seconds(duration).formatted(.time(pattern: .minuteSecond)))
+            // 0: unknown until downloaded, for some tracks on demand (plan D25).
+            let length = duration > 0 ? Duration.seconds(duration).formatted(.time(pattern: .minuteSecond)) : nil
+            Text(length ?? "–:––").accessibilityLabel(length ?? "Unknown length")
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
         }
