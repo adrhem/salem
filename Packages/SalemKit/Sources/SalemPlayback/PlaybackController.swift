@@ -20,6 +20,17 @@ public final class PlaybackController {
     /// Nil until something is played.
     public private(set) var queue: QueueState?
     public private(set) var isPlaying = false
+    /// The current track while it downloads to play (plan D25): it isn't on this device yet. Views show it loading.
+    public private(set) var fetching: TrackID?
+    /// Why the last track that had to be downloaded to play couldn't be; the app shows it for a moment.
+    public private(set) var fetchFailure: FetchFailure?
+
+    public struct FetchFailure: Identifiable, Equatable, Sendable {
+        /// Each failure its own, so the same one twice shows twice.
+        public let id = UUID()
+        public let title: String?
+        public let reason: String
+    }
 
     /// Called after anything the system's Now Playing shows changed: the track, playing or paused, a seek, shuffle or
     /// repeat.
@@ -29,6 +40,9 @@ public final class PlaybackController {
     @ObservationIgnored public var defaultRules: () -> PlaybackRules = { PlaybackRules() }
     /// Whether tracks play at their ReplayGain (D12), the app's setting; call `replayGainChanged()` when it changes.
     @ObservationIgnored public var usesReplayGain: () -> Bool = { true }
+    /// Downloads a track not on this device and returns its ID once stored, its SHA-256 (plan D25); nil when nothing
+    /// can be downloaded (the synthetic library).
+    @ObservationIgnored public var fetch: ((TrackID) async throws -> TrackID)?
 
     @ObservationIgnored private var upcoming: QueueState?
     /// False from a load until the engine played or jumped: until then its `elapsed` may not be the loaded second yet,
@@ -38,6 +52,11 @@ public final class PlaybackController {
     @ObservationIgnored private var playCounted = false
     /// The current track's length, for the halfway mark; 0 when unknown, and then only its end counts.
     @ObservationIgnored private var currentDuration: TimeInterval = 0
+    /// Whether the engine holds the current track. Not while it downloads (plan D25): the engine still holds the one
+    /// left, paused, which must not play in its place.
+    @ObservationIgnored private var holdsCurrent = false
+    /// Tracks downloading ahead of the current one.
+    @ObservationIgnored private var fetchingAhead: Set<TrackID> = []
     @ObservationIgnored private let engine: any PlaybackEngine
     @ObservationIgnored private let database: LibraryDatabase
     @ObservationIgnored private let trackURL: (TrackID) -> URL?
@@ -71,7 +90,7 @@ public final class PlaybackController {
     public var rules: PlaybackRules { playlist?.rules ?? PlaybackRules() }
 
     /// Seconds into the current track. Not observed: a view that shows it refreshes on a timer.
-    public var elapsed: TimeInterval { engine.elapsed }
+    public var elapsed: TimeInterval { holdsCurrent ? engine.elapsed : queue?.elapsed ?? 0 }
 
     /// Plays the playlist of `source`, whose tracks are now `trackIDs` (natural order): from `track` if given, else
     /// where its `onReturn` rule says (where it was left, by default; from the top the first time). `newCycle` starts
@@ -127,13 +146,17 @@ public final class PlaybackController {
 
     /// After a rescan: the playing playlist's tracks are now `trackIDs`, in natural order (plan D10 reconcile). If the
     /// current track is gone, the next survivor takes its place at once; otherwise the music goes on and only what
-    /// comes after it changes.
+    /// comes after it changes. Tracks downloaded since (plan D25) take their SHA-256 first: they aren't gone.
     public func reconcile(with trackIDs: [TrackID]) {
+        let present = Set(trackIDs)
+        for old in Set(queue?.trackIDs ?? []) where Blob.isProvisional(old) && !present.contains(old) {
+            if let new = attempt({ try database.currentID(of: old) }) ?? nil { promoted(old, to: new) }
+        }
         guard let queue = liveQueue(), let id = playlist?.id else { return }
         let state = queue.reconcile(with: trackIDs, rules: rules, using: &rng)
-        guard state.current != nil else { return engine.pause() }  // nothing left to play
+        guard state.current != nil else { return pause() }  // nothing left to play
         if state.current != queue.current {
-            return load(state, playing: engine.isPlaying)
+            return load(state, playing: wantsToPlay)
         }
         requeue(state, of: id)
     }
@@ -155,18 +178,22 @@ public final class PlaybackController {
         editUpNext { $0.playingNext(track) }
     }
 
-    /// Plays what's loaded; nothing when nothing is (never played, or the playlist was deleted).
+    /// Plays what's loaded; nothing when nothing is (never played, or the playlist was deleted). A track not on this
+    /// device is downloaded first (plan D25).
     public func play() {
         guard queue != nil else { return }
-        engine.play()
+        if holdsCurrent { engine.play() } else if fetching == nil { fetchCurrent() }
+        fetchAhead()
     }
 
+    /// Pauses, or stops waiting for the current track's download: it goes on, and Play picks it up.
     public func pause() {
+        fetching = nil
         engine.pause()
     }
 
     public func togglePlayPause() {
-        engine.isPlaying ? engine.pause() : play()
+        wantsToPlay ? pause() : play()
     }
 
     /// The playlist of `source` was deleted, its saved queue with it. If it's the one playing, playback stops and
@@ -175,7 +202,7 @@ public final class PlaybackController {
         guard playlist?.source == source else { return }
         engine.pause()
         positionIsLive = false
-        (playlist, queue, upcoming) = (nil, nil, nil)
+        (playlist, queue, upcoming, fetching, holdsCurrent) = (nil, nil, nil, nil, false)
         engine.refreshUpcoming()
         onChange?()
     }
@@ -186,23 +213,28 @@ public final class PlaybackController {
         guard let queue = liveQueue() else { return }
         let state = rules.repeatMode == .one ? after(queue, rules: rules.repeat(.all)) : upcoming
         guard let state else { return stop() }
-        load(state, playing: engine.isPlaying)
+        load(state, playing: wantsToPlay)
     }
 
     /// Goes back one track in its first 3 seconds (D10 `previous`, which loops with repeat and no shuffle). After them,
     /// or with no track before it, restarts the current one.
     public func previous() {
         guard let queue = liveQueue() else { return }
-        if engine.elapsed <= 3, let back = queue.previous(rules: rules) {
-            load(back, playing: engine.isPlaying)
+        if elapsed <= 3, let back = queue.previous(rules: rules) {
+            load(back, playing: wantsToPlay)
         } else {
             countPlay()  // past half before the restart: that listen counts
-            engine.seek(to: 0)
+            seek(to: 0)
             playCounted = false  // and the restart is a new one
         }
     }
 
+    /// Before a track not on this device arrives (plan D25), where it will start.
     public func seek(to time: TimeInterval) {
+        guard holdsCurrent else {
+            queue?.elapsed = time
+            return
+        }
         engine.seek(to: time)
     }
 
@@ -261,22 +293,91 @@ public final class PlaybackController {
         return queue
     }
 
+    /// Playing, or waiting for the current track's download to play it.
+    private var wantsToPlay: Bool { engine.isPlaying || fetching != nil }
+
     /// Plays `state`, of `playlist` when it's another one. Changes nothing if its track can't be loaded, so the
-    /// queue of one playlist is never saved under another.
+    /// queue of one playlist is never saved under another. A track not on this device is downloaded first, to play
+    /// (plan D25), or once Play is pressed.
     private func load(_ state: QueueState, in playlist: Playlist? = nil, playing: Bool) {
         // The rules of the playlist it plays in: `self.playlist` is still the one being left (or none, on a restore).
-        guard let track = state.current, let item = playable(track, rules: playlist?.rules ?? rules) else { return }
+        guard let track = state.current else { return }
+        let item = playable(track, rules: playlist?.rules ?? rules)
+        guard item != nil || isOnServer(track) else { return }
         countPlay()  // the track being left, if it played past half since the last 5-second check
         if let playlist { self.playlist = playlist }
         queue = state
         trackChanged()
         upcoming = after(state, rules: rules)
         positionIsLive = false
-        engine.load(item.url, volume: item.volume, at: state.elapsed)
-        playing ? engine.play() : engine.pause()
+        fetching = nil
+        holdsCurrent = item != nil
+        if let item {
+            engine.load(item.url, volume: item.volume, at: state.elapsed)
+            playing ? engine.play() : engine.pause()
+        } else {
+            engine.pause()
+            if playing { fetchCurrent() }
+        }
         // The property, not the parameter: that one is nil for a skip, a jump or a rescan within the playlist.
         if let id = self.playlist?.id { persist(state, of: id) }
+        if playing { fetchAhead() }  // not for a restore at launch, which may never play
         onChange?()
+    }
+
+    /// Whether `track` has no file here but can be downloaded (plan D25).
+    private func isOnServer(_ track: TrackID) -> Bool {
+        fetch != nil && (attempt { try database.blob(track) } ?? nil)?.stored == false
+    }
+
+    /// Downloads the current track, then plays it from where it was left. If it fails, it stays paused and says why;
+    /// paused or skipped meanwhile, it's only kept for later.
+    private func fetchCurrent() {
+        guard let fetch, let track = queue?.current else { return }
+        fetching = track
+        fetchFailure = nil
+        Task {
+            do {
+                let id = try await fetch(track)
+                promoted(track, to: id)
+                guard fetching == id, let queue, queue.current == id else { return }
+                load(queue, playing: true)
+            } catch {
+                log.error("Couldn't download track \(track): \(error)")
+                guard fetching == track else { return }
+                fetching = nil
+                let title = (attempt { try database.track(track) } ?? nil)?.title
+                fetchFailure = FetchFailure(title: title, reason: error.localizedDescription)
+            }
+        }
+    }
+
+    /// Downloads the next two tracks if they aren't on this device, so they play without a wait, and gapless. Only
+    /// while something plays or is about to.
+    private func fetchAhead() {
+        guard let fetch, let upcoming else { return }
+        for track in ([upcoming.current].compactMap { $0 } + upcoming.upNext.prefix(1))
+        where !fetchingAhead.contains(track) && isOnServer(track) {
+            fetchingAhead.insert(track)
+            Task {
+                defer { fetchingAhead.remove(track) }
+                do {
+                    promoted(track, to: try await fetch(track))
+                } catch {
+                    log.error("Couldn't download track \(track) ahead: \(error)")
+                }
+            }
+        }
+    }
+
+    /// `old`, a track that was only on its server, is stored as `new` (plan D25): the queue here follows the one
+    /// saved, which the import renamed. Queued next, the engine can have it now.
+    private func promoted(_ old: TrackID, to new: TrackID) {
+        guard old != new else { return }
+        queue = queue?.renaming(old, to: new)
+        upcoming = upcoming?.renaming(old, to: new)
+        if fetching == old { fetching = new }
+        if holdsCurrent && upcoming?.current == new { engine.refreshUpcoming() }
     }
 
     /// The queue after `state`'s current track. Play counts are read only when it ends a cycle, the one time a new
@@ -378,8 +479,11 @@ public final class PlaybackController {
             upcoming = queue.flatMap { after($0, rules: rules) }
             positionIsLive = true
             if let queue, let id = playlist?.id { persist(queue, of: id) }
+            fetchAhead()
         case .ended:
             countPlay(ended: true)
+            // The next track wasn't on this device yet, so the engine had nothing queued (plan D25).
+            if let next = upcoming, let track = next.current, isOnServer(track) { return load(next, playing: true) }
             return stop()
         case .failed:
             log.error("Couldn't play track \(self.queue?.current ?? "?")")

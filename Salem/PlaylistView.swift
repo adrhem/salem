@@ -355,19 +355,28 @@ struct PlaylistHeader: View {
             Text(details).font(.footnote).foregroundStyle(.secondary)
             if canPlay {
                 HStack(spacing: 12) {
-                    // Pause while this playlist plays; Play (or Resume) otherwise.
-                    let playing = app.player?.playlist?.source == source && app.player?.isPlaying == true
+                    // Pause while this playlist plays, or its track downloads to play (plan D25); Play (or Resume)
+                    // otherwise.
+                    let here = app.player?.playlist?.source == source
+                    let loading = here && app.player?.fetching != nil
+                    let playing = here && app.player?.isPlaying == true || loading
                     Button {
                         if playing { app.player?.pause() } else { Task { await app.play(source) } }
                     } label: {
                         // White like the title: left alone, the symbol takes the button's own color and vanishes.
-                        Label(
-                            playing ? "Pause" : resumes ? "Resume" : "Play",
-                            systemImage: playing ? "pause.fill" : "play.fill"
-                        )
+                        Label {
+                            Text(playing ? "Pause" : resumes ? "Resume" : "Play")
+                        } icon: {
+                            if loading {
+                                ProgressView().tint(.white)
+                            } else {
+                                Image(systemName: playing ? "pause.fill" : "play.fill")
+                            }
+                        }
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity)
                     }
+                    .accessibilityValue(loading ? "Loading" : "")
                     .buttonStyle(.borderedProminent)
                     Button {
                         Task { await app.shuffle(source) }

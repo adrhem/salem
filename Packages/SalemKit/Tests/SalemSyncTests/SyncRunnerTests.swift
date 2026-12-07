@@ -144,6 +144,16 @@ struct SyncRunnerTests {
         #expect(try blobFiles() == 1)
     }
 
+    /// Played on demand: downloaded and stored alone, it takes its SHA-256.
+    @Test func aTrackOnDemandDownloadsToPlay() async throws {
+        server.put("Albums/A/1.m4a", try silence(frames: 4_410))
+        _ = try await runner(kept: []).sync()
+        let entry = try #require(try await library.database.syncEntries(of: sourceID).first)
+        let id = try await runner(kept: []).fetch(entry)
+        #expect(!Blob.isProvisional(id) && server.state.withLock { $0.downloads } == ["Albums/A/1.m4a"])
+        #expect(try library.database.blob(id)?.stored == true && blobFiles() == 1)
+    }
+
     /// No connection while reading tags stops the sync before any download, and nothing is remembered as failed.
     @Test func noConnectionWhileReadingTagsStopsTheSync() async throws {
         server.put("Albums/a.m4a", try silence(frames: 4_410))

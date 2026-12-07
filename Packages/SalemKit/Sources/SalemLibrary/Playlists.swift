@@ -357,6 +357,35 @@ extension LibraryDatabase {
     public func track(_ id: TrackID) throws -> Track? {
         try writer.read { try Track.fetchOne($0, key: id) }
     }
+
+    /// The track at `path` of a source now: its SHA-256 once downloaded, its provisional ID before (plan D25); nil if
+    /// the path left the library.
+    public func trackID(sourceID: SourceID, path: String) throws -> TrackID? {
+        try writer.read {
+            try String.fetchOne(
+                $0, sql: "SELECT blobID FROM syncEntry WHERE sourceID = ? AND path = ?", arguments: [sourceID, path])
+        }
+    }
+
+    /// What `provisional` is called now: its SHA-256 if its path was downloaded since (plan D25), else itself.
+    public func currentID(of provisional: TrackID) throws -> TrackID? {
+        let rest = provisional.dropFirst()
+        guard let slash = rest.firstIndex(of: "/"), let sourceID = SourceID(rest[..<slash]) else { return nil }
+        return try trackID(sourceID: sourceID, path: String(rest[rest.index(after: slash)...]))
+    }
+
+    /// Where a track not on this device can be downloaded from: a path of a server that holds it (plan D25).
+    public func serverEntry(of track: TrackID) throws -> SyncEntry? {
+        try writer.read {
+            try SyncEntry.fetchOne(
+                $0,
+                sql: """
+                    SELECT syncEntry.* FROM syncEntry JOIN source ON source.id = syncEntry.sourceID
+                    WHERE syncEntry.blobID = ? AND source.kind = 'webdav' LIMIT 1
+                    """,
+                arguments: [track])
+        }
+    }
 }
 
 // Custom playlists (Phase 5): made by hand, on the Playlists shelf from the start (plan D20). A track is added once; an

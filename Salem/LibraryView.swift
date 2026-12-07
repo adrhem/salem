@@ -559,7 +559,7 @@ struct PlayOrPlaying: View {
 
     var body: some View {
         Group {
-            if isCurrent, app.player?.isPlaying == true {
+            if isCurrent, app.player?.isPlaying == true || app.player?.fetching != nil {
                 Button {
                     app.player?.pause()
                 } label: {
@@ -591,7 +591,10 @@ struct PlayingIndicator: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        if reduceMotion || app.engine?.isOnAirPlay == true {
+        if app.player?.fetching != nil {
+            // Downloading to play (plan D25).
+            ProgressView().controlSize(.small).frame(width: side, height: side).accessibilityLabel("Loading")
+        } else if reduceMotion || app.engine?.isOnAirPlay == true {
             Image(systemName: "waveform")
                 .foregroundStyle(accent.color)
                 .symbolEffect(.variableColor.iterative, isActive: app.player?.isPlaying ?? false)

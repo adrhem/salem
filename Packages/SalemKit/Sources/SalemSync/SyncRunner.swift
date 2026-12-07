@@ -117,6 +117,27 @@ public struct SyncRunner: Sendable {
         return report
     }
 
+    /// Downloads and stores the file at `stored`, a track known only by its tags (plan D25: played on demand), and
+    /// returns its ID now: its SHA-256. Throws when the download fails or the file can't be stored; the latter is
+    /// remembered as a sync's failure is.
+    @concurrent
+    public func fetch(_ stored: SyncEntry) async throws -> TrackID {
+        let entry = RemoteEntry(path: stored.path, size: stored.size, modified: stored.modified, etag: stored.etag)
+        let local = FileManager.default.temporaryDirectory.appending(
+            path: "\(UUID().uuidString).\((stored.path as NSString).pathExtension.lowercased())")
+        defer { try? FileManager.default.removeItem(at: local) }
+        try await download(entry, to: local)
+        let file = LibraryScanner.File(
+            url: local, path: entry.path, size: entry.size, modified: entry.modified, etag: entry.etag)
+        if let failure = try await library.importAlone(file, sourceID: sourceID) {
+            throw NotStored(reason: failure.reason)
+        }
+        guard let id = try library.database.trackID(sourceID: sourceID, path: entry.path) else {
+            throw CocoaError(.fileNoSuchFile)  // removed by a sync meanwhile
+        }
+        return id
+    }
+
     /// Enters each of `entries` in the library by its tags and cover, read from the server without its audio (plan
     /// D25). A wrong password or no connection stops what's left.
     ///
@@ -241,6 +262,13 @@ public struct SyncRunner: Sendable {
         case nil: nil
         }
     }
+}
+
+/// A file downloaded to play that couldn't be stored: `reason` says why.
+struct NotStored: LocalizedError {
+    let reason: String
+
+    var errorDescription: String? { reason }
 }
 
 /// A download that ended with another size than the listing said: cut short, or changed meanwhile.

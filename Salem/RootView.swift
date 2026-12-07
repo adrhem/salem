@@ -1,3 +1,4 @@
+import SalemPlayback
 import SwiftUI
 
 /// The app's tabs, with the player docked above the tab bar while something is queued.
@@ -28,6 +29,7 @@ struct RootView: View {
         }
         // "New Playlist…" from any "Add to Playlist" menu; Now Playing, a sheet over this, has its own.
         .newPlaylistAlert(isActive: !showsNowPlaying)
+        .fetchFailureBanner()
         .tint(accent.color)
     }
 }
@@ -57,6 +59,12 @@ enum Accent: String, CaseIterable {
 }
 
 extension View {
+    /// Says for a few seconds, at the top, why a track couldn't be downloaded to play (plan D25). Once per screen that
+    /// can show it: Now Playing, a sheet, covers the tabs.
+    func fetchFailureBanner() -> some View {
+        modifier(FetchFailureBanner())
+    }
+
     /// The name alert for "New Playlist…" in an "Add to Playlist" menu, once per screen that can show one: an alert
     /// can't show over a sheet presented above its view.
     func newPlaylistAlert(isActive: Bool = true) -> some View {
@@ -86,5 +94,49 @@ private struct NewPlaylistAlert: ViewModifier {
             .onChange(of: app.addingToNewPlaylist) { _, new in
                 if let new { adding = new }
             }
+    }
+}
+
+private struct FetchFailureBanner: ViewModifier {
+    @Environment(AppDelegate.self) private var app
+    @State private var shown: PlaybackController.FetchFailure?
+
+    func body(content: Content) -> some View {
+        content
+            .overlay(alignment: .top) {
+                if let shown {
+                    Label {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(Self.title(shown)).font(.subheadline.weight(.semibold))
+                            Text(shown.reason).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .glassEffect(.regular, in: .rect(cornerRadius: 20))
+                    .padding(.horizontal)
+                    .onTapGesture { self.shown = nil }
+                    .accessibilityElement(children: .combine)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                }
+            }
+            .animation(.spring, value: shown)
+            .onChange(of: app.player?.fetchFailure) { _, failure in
+                shown = failure
+                if let failure {
+                    AccessibilityNotification.Announcement("\(Self.title(failure)). \(failure.reason)").post()
+                }
+            }
+            .task(id: shown?.id) {
+                guard shown != nil, (try? await Task.sleep(for: .seconds(4))) != nil else { return }
+                shown = nil
+            }
+    }
+
+    private static func title(_ failure: PlaybackController.FetchFailure) -> String {
+        failure.title.map { "Couldn't play \u{201C}\($0)\u{201D}" } ?? "Couldn't play the track"
     }
 }

@@ -426,6 +426,107 @@ extension PlaybackControllerTests {
         let id = try #require(try database.savedPlaylist(for: album)?.id)
         #expect(try database.savedQueue(of: id)?.current == "b")
     }
+
+    // MARK: Playing on demand (plan D25)
+
+    /// A track only on its server downloads, then plays; the next one downloads ahead, and the engine queues it once
+    /// it's here.
+    @Test func aTrackOnItsServerDownloadsThenPlays() async throws {
+        let (engine, controller, fetcher) = try onDemand()
+        controller.play(["a", "~b", "~c", "d"], in: album, startingAt: "~b")
+        #expect(controller.fetching == "~b" && controller.queue?.current == "~b" && engine.playing == nil)
+        try await until { Set(fetcher.asked) == ["~b", "~c"] }  // "d" is here
+
+        fetcher.finish("~b")
+        try await until { engine.playing == "B" }
+        #expect(controller.fetching == nil && controller.queue?.current == "B" && controller.isPlaying)
+        #expect(engine.queued == nil)  // "~c" is still downloading
+        fetcher.finish("~c")
+        try await until { engine.queued == "C" }
+        engine.finishTrack()
+        #expect(controller.queue?.current == "C")
+    }
+
+    /// A download that fails leaves the track paused, says why, and nothing plays in its place.
+    @Test func aDownloadThatFailsSaysWhy() async throws {
+        let (engine, controller, fetcher) = try onDemand()
+        controller.play(["a", "~b"], in: album)
+        controller.play(["a", "~b"], in: album, startingAt: "~b")
+        #expect(engine.playing == "a" && !engine.isPlaying)  // paused, not playing the track left
+        try await until { fetcher.asked.contains("~b") }
+        fetcher.finish("~b", failing: URLError(.timedOut))
+        try await until { controller.fetchFailure != nil }
+        #expect(controller.fetching == nil && controller.queue?.current == "~b" && !engine.isPlaying)
+    }
+
+    /// The next track not here yet: the engine has nothing queued, so at the end of the current one it downloads.
+    @Test func atTheEndTheNextTrackDownloadsIfItIsntHere() async throws {
+        let (engine, controller, fetcher) = try onDemand()
+        controller.play(["a", "~b"], in: album)
+        #expect(engine.queued == nil)
+        engine.finishTrack()
+        #expect(controller.queue?.current == "~b" && controller.fetching == "~b")
+        try await until { fetcher.asked.filter { $0 == "~b" }.count == 2 }  // ahead, then to play
+        fetcher.finish("~b")
+        try await until { engine.playing == "B" && engine.isPlaying }
+    }
+
+    /// A sync that downloaded a track of the queue renamed it in the saved one: the queue here follows, the music goes
+    /// on, and the engine queues it.
+    @Test func aTrackDownloadedBySyncKeepsItsPlaceInTheQueue() async throws {
+        let (engine, controller, _) = try onDemand()
+        try await database.writer.write { db in
+            var source = Source(kind: .webdav, name: "Server")
+            try source.insert(db)
+            try Blob(id: "B", size: 1, fileExtension: "m4a").insert(db)
+            try SyncEntry(sourceID: source.id!, path: "b.flac", size: 1, modified: .now, blobID: "B").insert(db)
+        }
+        controller.play(["a", "~1/b.flac"], in: album)
+        controller.reconcile(with: ["a", "B"])
+        #expect(controller.queue?.trackIDs == ["a", "B"] && engine.playing == "a" && engine.queued == "B")
+    }
+
+    /// A controller whose tracks starting with "~" are only on their server, downloaded through the fetcher.
+    private func onDemand() throws -> (FakeEngine, PlaybackController, Fetcher) {
+        try database.writer.write { db in
+            for id in ["~b", "~c"] { try Blob(id: id, size: 1, fileExtension: "flac", stored: false).insert(db) }
+        }
+        let engine = FakeEngine()
+        let fetcher = Fetcher()
+        let controller = PlaybackController(
+            engine: engine, database: database,
+            trackURL: { Blob.isProvisional($0) ? nil : URL(filePath: "/\($0).m4a") }, rng: SplitMix64(seed: 7))
+        controller.fetch = { try await fetcher.fetch($0) }
+        return (engine, controller, fetcher)
+    }
+
+    /// Waits for `condition`, up to a second.
+    private func until(_ condition: () -> Bool) async throws {
+        for _ in 0..<100 where !condition() { try await Task.sleep(for: .milliseconds(10)) }
+        try #require(condition())
+    }
+}
+
+/// Downloads that end when the test says: a track "~x" is stored as "X".
+@MainActor
+final class Fetcher {
+    private(set) var asked: [TrackID] = []
+    private var waiting: [TrackID: [CheckedContinuation<TrackID, any Error>]] = [:]
+
+    func fetch(_ id: TrackID) async throws -> TrackID {
+        asked.append(id)
+        return try await withCheckedThrowingContinuation { waiting[id, default: []].append($0) }
+    }
+
+    func finish(_ id: TrackID, failing error: (any Error)? = nil) {
+        for continuation in waiting.removeValue(forKey: id) ?? [] {
+            if let error {
+                continuation.resume(throwing: error)
+            } else {
+                continuation.resume(returning: id.dropFirst().uppercased())
+            }
+        }
+    }
 }
 
 /// Plays nothing: it records what it was told and reports as AVQueuePlayerEngine would.

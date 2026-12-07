@@ -46,12 +46,17 @@ public final class SyncCenter {
     /// between two files, so no import is left halfway to look like it stopped the app.
     @ObservationIgnored public var keepAlive: (_ cancel: @escaping () -> Void) -> (() -> Void) = { _ in {} }
     @ObservationIgnored var now: () -> Date = Date.init
+    /// The server behind a source for a track played on demand (plan D25); nil, `makeRemote`'s. The app's downloads
+    /// these in the foreground: a background session waits for a server out of reach, and the music can't.
+    @ObservationIgnored public var makePlayingRemote: ((Source) throws -> any RemoteSource)?
 
     @ObservationIgnored private let documents: URL
     @ObservationIgnored private let makeRemote: (Source) throws -> any RemoteSource
     @ObservationIgnored private var lane: Task<Void, Never>?
     /// Each source's job, queued or running, with a token to tell it from a later one.
     @ObservationIgnored private var jobs: [SourceID: (token: UUID, task: Task<Void, Never>)] = [:]
+    /// Tracks downloading to play, by the ID they were asked by.
+    @ObservationIgnored private var fetches: [TrackID: Task<TrackID, any Error>] = [:]
     @ObservationIgnored private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "Salem", category: "sync")
 
     /// - Parameters:
@@ -157,7 +162,30 @@ public final class SyncCenter {
         await job.value
     }
 
+    /// Downloads `track`, not on this device, to play it (plan D25), and returns its ID once stored: its SHA-256. Asked
+    /// again meanwhile (to play it, to have it ahead), waits for the same download. Outside the queue of jobs, as a
+    /// sync may take hours; the sweep leaves an import alone (`LibraryScanner`). Views reload after it.
+    public func download(_ track: TrackID) async throws -> TrackID {
+        let task = fetches[track] ?? Task { try await fetchNow(track) }
+        fetches[track] = task
+        defer { if fetches[track] == task { fetches[track] = nil } }
+        return try await task.value
+    }
+
     // MARK: Internals
+
+    private func fetchNow(_ track: TrackID) async throws -> TrackID {
+        if isOnlyExpensiveNetwork && wifiOnly() { throw OnDemandError.wifiOnly }
+        guard let entry = try library.database.serverEntry(of: track),
+            let source = try await library.database.source(entry.sourceID)
+        else { throw OnDemandError.notOnAServer }
+        let runner = SyncRunner(
+            remote: try (makePlayingRemote ?? makeRemote)(source), sourceID: entry.sourceID, roots: [], kept: [],
+            library: library)
+        let id = try await runner.fetch(entry)
+        Task { await onLibraryChanged?() }
+        return id
+    }
 
     /// Cancels `source`'s job and its downloads still running in the background. The job is forgotten at once, so a
     /// sync asked right after (resuming) queues a new one instead of waiting for this one to wind down.
@@ -223,5 +251,20 @@ public final class SyncCenter {
         }
         outcomes[id] = outcome
         log.info("\(source.name): \(String(describing: outcome))")
+    }
+}
+
+/// Why a track can't be downloaded to play, besides the server's own errors.
+public enum OnDemandError: LocalizedError {
+    /// Download on Wi-Fi Only is on and the only connection is cellular data or a hotspot.
+    case wifiOnly
+    /// No server holds it anymore.
+    case notOnAServer
+
+    public var errorDescription: String? {
+        switch self {
+        case .wifiOnly: "Download on Wi-Fi Only is on."
+        case .notOnAServer: "It's no longer on the server."
+        }
     }
 }

@@ -336,4 +336,18 @@ struct LibraryScannerTests {
     func files(in directory: URL) throws -> [String] {
         (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
     }
+
+    /// The sweep deletes files only with no import running and none started since it read the rows: a track
+    /// downloaded to play is imported beside a sync (plan D25).
+    @Test func theSweepWaitsForImports() {
+        let imports = LibraryScanner.Imports()
+        var swept = 0
+        let started = imports.started
+        imports.begin()
+        imports.ifNoneSince(started) { swept += 1 }  // running
+        imports.end()
+        imports.ifNoneSince(started) { swept += 1 }  // started since
+        imports.ifNoneSince(imports.started) { swept += 1 }
+        #expect(swept == 1)
+    }
 }

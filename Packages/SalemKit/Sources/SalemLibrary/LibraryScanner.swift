@@ -1,6 +1,7 @@
 import Foundation
 import GRDB
 import SalemCore
+import Synchronization
 
 /// Keeps the library in step with a folder of audio files: the app's Documents, until sync exists (Phase 4).
 ///
@@ -15,11 +16,28 @@ public struct LibraryScanner: Sendable {
     public let database: LibraryDatabase
     public let blobs: BlobStore
     public let artwork: ArtworkStore
+    /// The imports running, shared by every copy of this scanner: the sweep leaves their files alone.
+    private let imports = Imports()
 
     public init(database: LibraryDatabase, blobs: BlobStore, artwork: ArtworkStore) {
         self.database = database
         self.blobs = blobs
         self.artwork = artwork
+    }
+
+    /// Imports running and started. A file an import moved into place has no row until its transaction commits, and
+    /// a track downloaded to play (plan D25) is imported beside a sync's sweep, outside the one-job-at-a-time queue.
+    final class Imports: Sendable {
+        private let state = Mutex((running: 0, started: 0))
+
+        func begin() { state.withLock { $0 = ($0.running + 1, $0.started + 1) } }
+        func end() { state.withLock { $0.running -= 1 } }
+        var started: Int { state.withLock { $0.started } }
+
+        /// Runs `body` if no import is running and none started since `started`, holding off any that starts.
+        func ifNoneSince(_ started: Int, _ body: () -> Void) {
+            state.withLock { if $0.running == 0 && $0.started == started { body() } }
+        }
     }
 
     public struct Report: Equatable, Sendable {
@@ -209,6 +227,8 @@ public struct LibraryScanner: Sendable {
             sourceID: sourceID, path: file.path, size: file.size, modified: file.modified, reason: marker,
             etag: file.etag)
         try await database.writer.write { try attempt.save($0) }
+        imports.begin()
+        defer { imports.end() }
         do {
             if let adding { try await adding() } else { try await add(file, sourceID: sourceID) }
             try await database.writer.write { _ = try attempt.delete($0) }
@@ -351,8 +371,11 @@ public struct LibraryScanner: Sendable {
     }
 
     /// Deletes blobs no path points to, then the files on disk that no row refers to: those blobs' files, covers
-    /// no track uses, and leftovers from a crash between a file move and its database commit (plan D8).
+    /// no track uses, and leftovers from a crash between a file move and its database commit (plan D8). The files
+    /// wait for the next sweep while an import runs, or if one started since the rows were read: its file may be in
+    /// place before its row.
     public func sweep() async throws {
+        let started = imports.started
         let (blobFiles, artworkFiles) = try await database.writer.write { db in
             _ = try Blob.filter(sql: "id NOT IN (SELECT blobID FROM syncEntry)").deleteAll(db)
             let blobFiles = Set(try Blob.fetchAll(db).map { "\($0.id).\($0.fileExtension)" })
@@ -361,10 +384,12 @@ public struct LibraryScanner: Sendable {
                     .flatMap(ArtworkStore.fileNames))
             return (blobFiles, artworkFiles)
         }
-        for (directory, keep) in [(blobs.directory, blobFiles), (artwork.directory, artworkFiles)] {
-            let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
-            for name in names where !keep.contains(name) {
-                try? FileManager.default.removeItem(at: directory.appending(path: name))
+        imports.ifNoneSince(started) {
+            for (directory, keep) in [(blobs.directory, blobFiles), (artwork.directory, artworkFiles)] {
+                let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+                for name in names where !keep.contains(name) {
+                    try? FileManager.default.removeItem(at: directory.appending(path: name))
+                }
             }
         }
     }

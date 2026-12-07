@@ -199,13 +199,28 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         configuration.sessionSendsLaunchEvents = true
         configuration.isDiscretionary = false  // the user asked for it: don't wait for a charger
         let downloads = DownloadSession(configuration: configuration, staging: library.appending(path: "staging"))
+        // Tracks played on demand (plan D25) download in the foreground, as the music plays: a server out of reach
+        // fails at once, where the background session would wait for it.
+        let playing = URLSessionConfiguration.default
+        playing.timeoutIntervalForRequest = 15
+        let onDemand = DownloadSession(configuration: playing, staging: library.appending(path: "staging-on-demand"))
+        func remote(downloading downloads: DownloadSession) -> (Source) throws -> any RemoteSource {
+            { source in
+                guard let url = source.url, let user = source.user,
+                    let password = try Keychain().password(for: url, user: user)
+                else { throw RemoteSourceError.unauthorized }
+                return WebDAVSource(
+                    root: url, user: user, password: password, wifiOnly: Self.wifiOnly, downloads: downloads)
+            }
+        }
         let paused = UserDefaults.standard.array(forKey: Self.pausedKey) as? [SourceID] ?? []
-        let sync = SyncCenter(library: scanner, documents: .documentsDirectory, paused: Set(paused)) { source in
-            guard let url = source.url, let user = source.user,
-                let password = try Keychain().password(for: url, user: user)
-            else { throw RemoteSourceError.unauthorized }
-            return WebDAVSource(
-                root: url, user: user, password: password, wifiOnly: Self.wifiOnly, downloads: downloads)
+        let sync = SyncCenter(
+            library: scanner, documents: .documentsDirectory, paused: Set(paused),
+            makeRemote: remote(downloading: downloads))
+        sync.makePlayingRemote = remote(downloading: onDemand)
+        player?.fetch = { [weak sync] track in
+            guard let sync else { throw CancellationError() }
+            return try await sync.download(track)
         }
         sync.wifiOnly = { Self.wifiOnly }
         sync.onPausedChanged = { UserDefaults.standard.set(Array($0), forKey: Self.pausedKey) }
