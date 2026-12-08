@@ -42,12 +42,13 @@ Packages/SalemKit/       # local SPM package, one module per concern
   Sources/SalemLibrary   # GRDB database, scanner, tag readers (FLAC parser), artwork cache
   Sources/SalemPlayback  # audio session, PlaybackEngine, Now Playing, remote commands, state persistence
   Sources/SalemSync      # sync planner + runner, Keychain
-  Sources/SalemSource*   # one module per sync backend (WebDAV first)
+  Sources/SalemSourceHTTP  # the background download session and HTTP helpers every backend shares
+  Sources/SalemSource*   # one module per sync backend (WebDAV, Subsonic)
   Tests/<Module>Tests    # one test target per module
 docs/                    # served by GitHub Pages from main; privacy.md is the privacy policy the app links to: keep its path
 ```
 
-Dependency direction: `Core` ← `Library` ← `Playback` and `Sync`; `Core` ← `Source*`. A backend sees only the `RemoteSource` contract in `Core`. Logic that matters belongs in `SalemKit`, never in the app target.
+Dependency direction: `Core` ← `Library` ← `Playback` and `Sync`; `Core` ← `SourceHTTP` ← `Source*`. A backend sees only the `RemoteSource` contract in `Core`. Logic that matters belongs in `SalemKit`, never in the app target.
 
 ## Commands
 
@@ -134,5 +135,5 @@ Reasons in [docs/plan.md](docs/plan.md), under the same number.
 | D26 | Audio formats: one `AudioFileFormat` type per format; one ID3 reader for MP3, WAV and AIFF; native only; WAV, AIFF and MP3 stored as they are; MP3 opened with precise timing (gapless from its LAME header). |
 | D27 | Lyrics: embedded only, synced when they carry LRC timestamps; no online lookup. |
 | D28 | Localization: String Catalogs, English source, Spanish first; SalemKit returns values, the app words them; XLIFF through `make`. |
-| D29 | Subsonic and OpenSubsonic as the second backend (`download`, never `stream`); no server of our own; several clouds through rclone's `union`. |
+| D29 | Subsonic and OpenSubsonic as the second backend (`download`, never `stream`, ranged reads as WebDAV); the server's tree as folders (artist › album on Navidrome); tags from the file only; ETag = hash of the song's API fields; no server of our own; several clouds through rclone's `union`. |
 | D30 | iPad and Mac from the same SwiftUI target (not Catalyst; macOS 27, Apple silicon; music from Sources); Apple Watch as a remote through WatchConnectivity. |
