@@ -209,7 +209,7 @@ Ordered by dependency. Every step leaves something verifiable and a proposed com
 ### Phase 11: Formats, embedded lyrics and Spanish (D26, D27, D28)
 Simplest first, one commit per step. If the MP3 spike goes badly, MP3 moves to a phase of its own and the rest ships.
 - [x] The format contract (D26) with FLAC and M4A only, no change in behavior: the existing tests are the net.
-- [ ] Embedded lyrics (D27): the LRC reader in SalemCore (pure, tested), the view from Now Playing's bottom bar.
+- [x] Embedded lyrics (D27): the LRC reader in SalemCore (pure, tested), the view from Now Playing's bottom bar.
 - [ ] WAV and AIFF: the ID3 reader, the RIFF and IFF chunk walk (whole file and by ranges), their fixtures.
 - [ ] MP3: the spike (seeks with the seek tap, gapless with split tones, CBR and VBR, with and without a LAME header), then the format.
 - [ ] Spanish (D28), last so it collects this phase's strings: every screen, CarPlay and the Info.plist strings. Plurals ("1 track", "2 tracks") through the catalog's variations; strings built in code (`String(format:)`, interpolations, `Text(verbatim:)`) checked one by one. The UI copy guidelines (AGENTS.md) hold in both languages, and a longer Spanish label must not crowd its control (Settings › Visualizer already puts slider labels above). `make strings-export` and `make strings-import`; "Adding a language" in the README.

@@ -6,13 +6,14 @@ import SwiftUI
 
 /// The current track, large. One kind of element per level (AGENTS.md, Now Playing layout): the cover; title, artist
 /// (a link to their albums) and album; the position with the format beside it; the playback controls; and a bottom
-/// bar of ways out (Up Next, AirPlay, a menu of actions). The cover takes the room that's left, so the rest fits an iPhone SE.
+/// bar of ways out (Up Next, AirPlay, lyrics, a menu of actions). The cover takes the room that's left, so the rest fits an iPhone SE.
 struct NowPlayingView: View {
     @Environment(AppDelegate.self) private var app
     @AppStorage(Accent.key) private var accent = Accent.red
     @AppStorage(AppDelegate.replayGainKey) private var replayGain = true
     @State private var showsCover = false
     @State private var showsUpNext = false
+    @State private var showsLyrics = false
     /// The cover or the visualizer in its place (plan D24), remembered (D15).
     @AppStorage("nowPlaying.page") private var page = Page.cover
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -62,12 +63,21 @@ struct NowPlayingView: View {
                     }
                     .labelStyle(.iconOnly)
                     .tint(.primary)
-                    HStack(spacing: 72) {
+                    HStack {
                         Button("Up Next", systemImage: "list.bullet") { showsUpNext = true }
                             .labelStyle(.iconOnly)
                             .foregroundStyle(.secondary)
                             .frame(width: 44, height: 44)
+                        Spacer()
                         AirPlayButton(activeTint: accent.color).frame(width: 44, height: 44)
+                        Spacer()
+                        let hasLyrics = Lyrics(tags: track.tags) != nil
+                        Button("Lyrics", systemImage: "quote.bubble") { showsLyrics = true }
+                            .labelStyle(.iconOnly)
+                            .foregroundStyle(hasLyrics ? .secondary : .quaternary)
+                            .frame(width: 44, height: 44)
+                            .disabled(!hasLyrics)
+                        Spacer()
                         Menu {
                             AddToPlaylistMenu(addition: .tracks([id]))
                             // Not while that album is what plays: it's where you came from.
@@ -100,6 +110,11 @@ struct NowPlayingView: View {
                 }
                 .sheet(isPresented: $showsUpNext) {
                     UpNextView(player: player)
+                        .presentationDetents([.medium, .large])
+                        .presentationDragIndicator(.visible)
+                }
+                .sheet(isPresented: $showsLyrics) {
+                    LyricsView(player: player)
                         .presentationDetents([.medium, .large])
                         .presentationDragIndicator(.visible)
                 }
@@ -199,6 +214,76 @@ struct AirPlayButton: UIViewRepresentable {
 /// What played before the current track in this cycle (History, above) and what plays after it (plan D21), in order.
 /// It opens on the current track. A tap plays a track now; Play Next brings a played one back; Edit reorders and
 /// removes. Changes last until the playlist starts over.
+/// The playing track's lyrics (plan D27), following the track while open. Synced lyrics follow its time; a tap on a
+/// line plays from it.
+struct LyricsView: View {
+    let player: PlaybackController
+    @Environment(AppDelegate.self) private var app
+
+    var body: some View {
+        let track = player.queue?.current.flatMap(app.track)
+        NavigationStack {
+            Group {
+                switch track.flatMap({ Lyrics(tags: $0.tags) }) {
+                case .synced(let lines):
+                    // A few times a second while playing, never while paused.
+                    TimelineView(.animation(minimumInterval: 0.25, paused: !player.isPlaying)) { _ in
+                        SyncedLyrics(
+                            lines: lines, current: Lyrics.synced(lines).line(at: player.elapsed)
+                        ) { player.seek(to: $0) }
+                    }
+                case .plain(let text):
+                    ScrollView {
+                        Text(text)
+                            .font(.title3)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding()
+                    }
+                case nil:
+                    ContentUnavailableView("No Lyrics", systemImage: "quote.bubble")
+                }
+            }
+            .navigationTitle(track?.title ?? "Lyrics")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+}
+
+private struct SyncedLyrics: View {
+    let lines: [Lyrics.Line]
+    let current: Int?
+    let seek: (TimeInterval) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    ForEach(lines.indices, id: \.self) { index in
+                        Button {
+                            seek(lines[index].time)
+                        } label: {
+                            Text(lines[index].text.isEmpty ? "♪" : lines[index].text)
+                                .font(.title2.bold())
+                                .foregroundStyle(index == current ? .primary : .tertiary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(index == current ? .isSelected : [])
+                        .accessibilityHint("Plays from this line")
+                        .id(index)
+                    }
+                }
+                .padding()
+            }
+            .onChange(of: current, initial: true) { _, current in
+                withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo(current ?? 0, anchor: .center) }
+            }
+        }
+    }
+}
+
 struct UpNextView: View {
     let player: PlaybackController
     @Environment(AppDelegate.self) private var app
