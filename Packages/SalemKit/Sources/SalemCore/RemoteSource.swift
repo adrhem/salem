@@ -37,6 +37,9 @@ public protocol RemoteSource: Sendable {
     /// path: a backend that keeps finished downloads for later (a background session) must tell one version of a file
     /// from another.
     func download(_ entry: RemoteEntry, to local: URL) async throws
+    /// The bytes of `entry` in `range`, offsets into the file within its size: a track's tags and cover come from a
+    /// few ranges, without downloading it (plan D25). Returns exactly `range.count` bytes or throws.
+    func read(_ entry: RemoteEntry, range: Range<Int64>) async throws -> Data
     /// Stops this server's downloads still running: a cancelled `download` may leave one going on in the background
     /// (to be picked up by the next sync), and a paused or removed server must not go on downloading.
     func stopDownloads() async

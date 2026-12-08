@@ -39,4 +39,8 @@ struct FakeServer: RemoteSource {
     func download(_ entry: RemoteEntry, to local: URL) async throws {
         throw URLError(.unsupportedURL)
     }
+
+    func read(_ entry: RemoteEntry, range: Range<Int64>) async throws -> Data {
+        throw URLError(.unsupportedURL)
+    }
 }

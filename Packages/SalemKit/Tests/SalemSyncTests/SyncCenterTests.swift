@@ -175,6 +175,67 @@ struct SyncCenterTests {
         #expect(calls.all == ["A stop"])
     }
 
+    /// Plan D25: tracks only on their server can't be downloaded offline, on cellular with Wi-Fi only, or from a
+    /// server a download couldn't reach, until the network changes.
+    @Test func whenTracksCanBeDownloaded() async throws {
+        let a = try await add("A")
+        let track = Blob.provisionalID(sourceID: a.id!, path: "Music/1.m4a")
+        try await library.database.writer.write { db in
+            try Blob(id: track, size: 1, fileExtension: "m4a", stored: false).insert(db)
+            try SyncEntry(sourceID: a.id!, path: "Music/1.m4a", size: 1, modified: .now, blobID: track).insert(db)
+        }
+        var changes = 0
+        center.onAvailabilityChanged = { changes += 1 }
+        center.networkChanged(available: false, expensive: false)
+        #expect(center.downloadBlocked(track) == "No network connection.")
+        center.networkChanged(available: true, expensive: true)
+        #expect(center.downloadBlocked(track) == "Download on Wi-Fi Only is on.")
+        center.wifiOnly = false
+        #expect(center.downloadBlocked(track) == nil)
+
+        servers["A"]!.put("Music/1.m4a", Data("x".utf8))
+        servers["A"]!.failDownload("Music/1.m4a", with: [RemoteSourceError.unreachable])
+        await #expect(throws: RemoteSourceError.unreachable) { try await center.download(track) }
+        #expect(center.downloadBlocked(track) == RemoteSourceError.unreachable.localizedDescription)
+        center.networkChanged(available: true, expensive: false)
+        #expect(center.downloadBlocked(track) == nil)
+        // Offline; online but only cellular; Wi-Fi only off; the server out of reach; Wi-Fi, and the server back.
+        #expect(changes == 7)
+    }
+
+    /// Plan D25: past its size, the cache evicts tracks of folders on demand, never the one playing or next.
+    @Test func theCacheKeepsToItsSize() async throws {
+        var a = try await add("A")
+        a.keptFolders = []
+        try await library.database.update(a)
+        let source = a.id!
+        try FileManager.default.createDirectory(at: library.blobs.directory, withIntermediateDirectories: true)
+        try await library.database.writer.write { db in
+            for id in ["playing", "other"] {
+                let blob = Blob(id: id, size: 100, fileExtension: "m4a")
+                try blob.insert(db)
+                try SyncEntry(sourceID: source, path: "Music/\(id).m4a", size: 100, modified: .now, blobID: id).insert(
+                    db)
+                try Data().write(to: library.blobs.url(for: blob))
+            }
+        }
+        center.freeSpace = { nil }
+        // As the player still knows it: by its provisional ID, the download just stored as "playing".
+        let provisional = Blob.provisionalID(sourceID: source, path: "Music/playing.m4a")
+        center.keepInCache = { [provisional] }
+        await center.trimCache()
+        #expect(center.cacheUsed == 200)
+
+        center.cacheLimit = 100
+        await center.trimCache()
+        #expect(center.cacheUsed == 100)
+        #expect(try await library.cachedTracks().map(\.id) == ["playing"])
+
+        center.keepInCache = { [] }
+        await center.clearCache()
+        #expect(center.cacheUsed == 0)
+    }
+
     /// Waits for `condition`, up to a second.
     func until(_ condition: () -> Bool) async throws {
         for _ in 0..<100 where !condition() { try await Task.sleep(for: .milliseconds(10)) }
@@ -183,6 +244,7 @@ struct SyncCenterTests {
 
     func add(_ name: String) async throws -> Source {
         var source = Source(kind: .webdav, name: name, url: URL(string: "https://\(name).test/"), folders: ["Music"])
+        source.keptFolders = source.folders
         source.id = try await library.database.add(source)
         return source
     }

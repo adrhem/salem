@@ -25,6 +25,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     private(set) var rulesRevision = 0
     /// The folders hidden from albums (plan D19), loaded at launch.
     private(set) var hiddenFromAlbums: Set<Folder> = []
+    /// The tracks only on their server (plan D25), loaded with the library: views dim those out of reach.
+    private(set) var notDownloaded: Set<TrackID> = []
     /// The playlists on the Playlists shelf (plan D20), loaded at launch.
     private(set) var listed: Set<PlaylistSource> = []
     /// The custom playlists, the latest played first: what "Add to Playlist" offers.
@@ -34,6 +36,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     /// The selected tab and the Library tab's screens: Now Playing opens an album or artist there (`show`).
     var tab = AppTab.library
     var libraryPath = NavigationPath()
+    /// Settings › Sync is open: a notice that Download on Wi-Fi Only kept a track from playing opens it.
+    var showsSyncSettings = false
     /// Nil only if the library couldn't be opened at launch (logged).
     @ObservationIgnored private(set) var scanner: LibraryScanner?
     /// Nil like `scanner`. Restored at launch, paused where it was left (plan D10). Observable itself.
@@ -92,17 +96,19 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             self.engine = engine
             let player = PlaybackController(
                 engine: engine, database: database,
-                trackURL: { synthetic ? nil : try? database.blob($0).map(blobs.url(for:)) })
+                // A track on demand has no file until it's downloaded (plan D25).
+                trackURL: { synthetic ? nil : try? database.blob($0).flatMap { $0.stored ? blobs.url(for: $0) : nil } })
             player.defaultRules = { .appDefaults }
             player.usesReplayGain = { Self.replayGain }
             systemControls = SystemControls(controller: player, database: database, artwork: artwork)
-            player.restore()
             self.player = player
             Task {
                 hiddenFromAlbums = (try? await database.foldersHiddenFromAlbums()) ?? []
+                notDownloaded = (try? await database.notDownloaded()) ?? []
                 await reloadPlaylists()
             }
             if !isSynthetic { startSync(scanner, in: library) }
+            player.restore()  // after `startSync`: what plays next depends on what can be downloaded (plan D25)
         } catch {
             log.fault("Couldn't open the library: \(error)")
         }
@@ -198,15 +204,34 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         configuration.sessionSendsLaunchEvents = true
         configuration.isDiscretionary = false  // the user asked for it: don't wait for a charger
         let downloads = DownloadSession(configuration: configuration, staging: library.appending(path: "staging"))
-        let paused = UserDefaults.standard.array(forKey: Self.pausedKey) as? [SourceID] ?? []
-        let sync = SyncCenter(library: scanner, documents: .documentsDirectory, paused: Set(paused)) { source in
-            guard let url = source.url, let user = source.user,
-                let password = try Keychain().password(for: url, user: user)
-            else { throw RemoteSourceError.unauthorized }
-            return WebDAVSource(
-                root: url, user: user, password: password, wifiOnly: Self.wifiOnly, downloads: downloads)
+        // Tracks played on demand (plan D25) download in the foreground, as the music plays: a server out of reach
+        // fails at once, where the background session would wait for it.
+        let playing = URLSessionConfiguration.default
+        playing.timeoutIntervalForRequest = 15
+        let onDemand = DownloadSession(configuration: playing, staging: library.appending(path: "staging-on-demand"))
+        func remote(downloading downloads: DownloadSession) -> (Source) throws -> any RemoteSource {
+            { source in
+                guard let url = source.url, let user = source.user,
+                    let password = try Keychain().password(for: url, user: user)
+                else { throw RemoteSourceError.unauthorized }
+                return WebDAVSource(
+                    root: url, user: user, password: password, wifiOnly: Self.wifiOnly, downloads: downloads)
+            }
         }
-        sync.wifiOnly = { Self.wifiOnly }
+        let paused = UserDefaults.standard.array(forKey: Self.pausedKey) as? [SourceID] ?? []
+        let sync = SyncCenter(
+            library: scanner, documents: .documentsDirectory, paused: Set(paused),
+            makeRemote: remote(downloading: downloads))
+        sync.makePlayingRemote = remote(downloading: onDemand)
+        player?.fetch = { [weak sync] track in
+            guard let sync else { throw CancellationError() }
+            return try await sync.download(track)
+        }
+        player?.downloadBlocked = { [weak sync] in sync?.downloadBlocked($0) }
+        sync.wifiOnly = Self.wifiOnly
+        sync.cacheLimit = Self.cacheLimit
+        sync.keepInCache = { [weak self] in self?.player?.playingSoon ?? [] }
+        sync.onAvailabilityChanged = { [weak self] in self?.player?.availabilityChanged() }
         sync.onPausedChanged = { UserDefaults.standard.set(Array($0), forKey: Self.pausedKey) }
         sync.keepAlive = { cancel in
             let time = BackgroundTime("Library sync", onExpiry: cancel)
@@ -333,6 +358,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 
     /// Views reload, and the queue playing follows its folder or album.
     private func libraryChanged() async {
+        notDownloaded = (try? await scanner?.database.notDownloaded()) ?? notDownloaded
         libraryRevision += 1
         if let playlist = player?.playlist {
             await reconcilePlayer(with: playlist.source, playlist.rules)
@@ -343,6 +369,22 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     static let mostPlayedPeriodKey = "mostPlayed.period"
     static var mostPlayedPeriod: PlayPeriod {
         UserDefaults.standard.string(forKey: mostPlayedPeriodKey).flatMap(PlayPeriod.init) ?? .month
+    }
+
+    /// The ID the player knows `track` by: one just downloaded is renamed there before views reload (plan D25), so
+    /// they compare their tracks to the queue through it.
+    func playerID(_ track: TrackID) -> TrackID {
+        player?.renamed[track] ?? track
+    }
+
+    /// Whether `track`, by the ID a view knows it by, is the player's current track.
+    func isCurrent(_ track: TrackID) -> Bool {
+        player?.queue?.current == playerID(track)
+    }
+
+    /// Whether `track` can play now: it's on this device, or it can be downloaded (plan D25). Views dim it otherwise.
+    func canPlay(_ track: TrackID) -> Bool {
+        !notDownloaded.contains(track) || (sync.map { $0.downloadBlocked(track) == nil } ?? false)
     }
 
     /// The Most Played the shelf and CarPlay show: the period playing, so its tile shows it playing, else `picked`.
@@ -356,6 +398,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     /// "Wi-Fi only" in Settings (plan D8.7, D15), on unless turned off.
     static let wifiOnlyKey = "sync.wifiOnly"
     static var wifiOnly: Bool { UserDefaults.standard.object(forKey: wifiOnlyKey) as? Bool ?? true }
+
+    /// "Cache Size" in Settings, in GB (plan D25, D15).
+    static let cacheSizeKey = "sync.cacheGB"
+    static let cacheSizes = [1, 5, 10, 25, 50]
+    static var cacheLimit: Int64 {
+        Int64(UserDefaults.standard.object(forKey: cacheSizeKey) as? Int ?? 10) * 1_000_000_000
+    }
 
     /// "ReplayGain" in Settings (plan D12, D15), on unless turned off.
     static let replayGainKey = "playback.replayGain"

@@ -62,6 +62,60 @@ struct TrackMetadataTests {
                 .year == 1973)
     }
 
+    /// From ranges of the file (plan D25), the same as from the whole file. A FLAC's start grows until its metadata
+    /// ends; an M4A with its `moov` after the audio (as the fixture's) reads the boxes' headers and the `moov`, not
+    /// the audio.
+    @Test func fromRangesOfTheFile() async throws {
+        for (name, fileExtension) in [("tagged", "flac"), ("stereo24", "flac"), ("tagged", "m4a")] {
+            let url = try fixture(name, fileExtension)
+            let file = try Data(contentsOf: url)
+            var reads: [Range<Int64>] = []
+            let metadata = try await TrackMetadata.reading(
+                fileExtension: fileExtension, size: Int64(file.count), prefix: 64
+            ) { range in
+                reads.append(range)
+                return file.subdata(in: Int(range.lowerBound)..<Int(range.upperBound))
+            }
+            let whole =
+                fileExtension == "flac"
+                ? TrackMetadata(flac: try FLACMetadata(file), fileSize: file.count)
+                : try await TrackMetadata(m4a: url)
+            #expect(metadata == whole, "\(name).\(fileExtension)")
+            if fileExtension == "m4a" {
+                // ftyp, free and the mdat header are in the start; the next read is the moov's header at 1,889.
+                #expect(reads.dropFirst().allSatisfy { $0.lowerBound >= 1_889 })
+            } else {
+                #expect(reads.count > 1)  // more than the 64 bytes first read
+            }
+        }
+    }
+
+    /// A fragmented M4A keeps its durations in fragments along the file: its length comes from its index (`sidx`), or
+    /// is unknown (0) without one, rather than the fragments in its start.
+    @Test func aFragmentedFileTakesItsLengthFromItsIndex() async throws {
+        for (name, expected) in [("fragmented", 1.0), ("unindexed", 0)] {
+            let url = try fixture(name, "m4a")
+            let file = try Data(contentsOf: url)
+            let metadata = try await TrackMetadata.reading(
+                fileExtension: "m4a", size: Int64(file.count), prefix: 2_000
+            ) { file.subdata(in: Int($0.lowerBound)..<Int($0.upperBound)) }
+            #expect(abs(metadata.duration - expected) < 0.05, "\(name): \(metadata.duration)")
+            let whole = try await TrackMetadata(m4a: url).duration
+            #expect(abs(whole - 1) < 0.05)  // downloaded, AVFoundation reads every fragment
+        }
+    }
+
+    /// A box whose 64-bit size is past the file, or past the largest `Int`: skipped, not a crash (it's the server's).
+    @Test func aCorruptBoxSizeDoesntCrash() async throws {
+        for size in [[0x7F] + [UInt8](repeating: 0xFF, count: 7), [UInt8](repeating: 0xFF, count: 8)] {
+            let box = Data([0, 0, 0, 1]) + Data("free".utf8) + Data(size) + Data(count: 16)
+            #expect(MP4Box.children(of: box).isEmpty)
+            _ = try? await TrackMetadata.reading(fileExtension: "m4a", size: Int64(box.count)) {
+                box.subdata(in: Int($0.lowerBound)..<Int($0.upperBound))
+            }
+        }
+    }
+
     func fixture(_ name: String, _ fileExtension: String) throws -> URL {
         try #require(Bundle.module.url(forResource: "Fixtures/\(name)", withExtension: fileExtension))
     }

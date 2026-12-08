@@ -30,13 +30,40 @@ public final class SyncCenter {
     public private(set) var states: [SourceID: State] = [:]
     public private(set) var outcomes: [SourceID: Outcome] = [:]
     /// The only connection is cellular data or a hotspot: with `wifiOnly`, servers wait for Wi-Fi.
-    public private(set) var isOnlyExpensiveNetwork = false
+    public private(set) var isOnlyExpensiveNetwork = false {
+        didSet { if isOnlyExpensiveNetwork != oldValue { onAvailabilityChanged?() } }
+    }
+    /// No connection at all.
+    public private(set) var isOffline = false { didSet { if isOffline != oldValue { onAvailabilityChanged?() } } }
+    /// Servers a download to play couldn't reach (plan D25), or a sync: until the network changes or a sync reaches
+    /// them, their tracks not on this device are out of reach.
+    public private(set) var unreachable: Set<SourceID> = [] {
+        didSet { if unreachable != oldValue { onAvailabilityChanged?() } }
+    }
     /// Servers the user paused: nothing syncs them until they're resumed.
     public private(set) var paused: Set<SourceID>
 
     public let library: LibraryScanner
-    /// Whether downloads keep off cellular data and hotspots: then a connection that's only those doesn't retry.
-    @ObservationIgnored public var wifiOnly: () -> Bool = { true }
+    /// Whether downloads keep off cellular data and hotspots: then a connection that's only those doesn't retry, and
+    /// tracks not on this device are out of reach. The app's setting: set it as it changes.
+    public var wifiOnly = true { didSet { if wifiOnly != oldValue { onAvailabilityChanged?() } } }
+    /// The bytes the cache of tracks played on demand may take (plan D25): past it, tracks are evicted. The app's
+    /// setting: set it as it changes.
+    public var cacheLimit: Int64 = 10_000_000_000 {
+        didSet { if cacheLimit < oldValue { Task { await trimCache() } } }
+    }
+    /// The bytes the cache takes now, as of its last trim.
+    public private(set) var cacheUsed: Int64 = 0
+    /// The tracks the cache must keep: the one playing and the next two.
+    @ObservationIgnored public var keepInCache: () -> Set<TrackID> = { [] }
+    /// The bytes free on the device, for what it may use now (iOS frees purgeable space for it); nil if unknown.
+    @ObservationIgnored var freeSpace: () -> Int64? = {
+        try? URL.documentsDirectory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+            .volumeAvailableCapacityForImportantUsage
+    }
+    /// Whenever tracks not on this device come in or out of reach (`downloadBlocked`): the player chooses again what
+    /// plays next.
+    @ObservationIgnored public var onAvailabilityChanged: (() -> Void)?
     /// Each time `paused` changes, so the app can keep it for the next launch.
     @ObservationIgnored public var onPausedChanged: (Set<SourceID>) -> Void = { _ in }
     /// After a job that added or removed files: views reload, the queue playing follows.
@@ -46,12 +73,18 @@ public final class SyncCenter {
     /// between two files, so no import is left halfway to look like it stopped the app.
     @ObservationIgnored public var keepAlive: (_ cancel: @escaping () -> Void) -> (() -> Void) = { _ in {} }
     @ObservationIgnored var now: () -> Date = Date.init
+    /// The server behind a source for a track played on demand (plan D25); nil, `makeRemote`'s. The app's downloads
+    /// these in the foreground: a background session waits for a server out of reach, and the music can't.
+    @ObservationIgnored public var makePlayingRemote: ((Source) throws -> any RemoteSource)?
 
     @ObservationIgnored private let documents: URL
     @ObservationIgnored private let makeRemote: (Source) throws -> any RemoteSource
     @ObservationIgnored private var lane: Task<Void, Never>?
     /// Each source's job, queued or running, with a token to tell it from a later one.
     @ObservationIgnored private var jobs: [SourceID: (token: UUID, task: Task<Void, Never>)] = [:]
+    /// Tracks downloading to play, by the ID they were asked by.
+    @ObservationIgnored private var fetches: [TrackID: Task<TrackID, any Error>] = [:]
+    @ObservationIgnored private var trim: Task<Void, Never>?
     @ObservationIgnored private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "Salem", category: "sync")
 
     /// - Parameters:
@@ -105,10 +138,13 @@ public final class SyncCenter {
         }
     }
 
-    /// The network changed: servers stopped for lack of a connection sync again once there's one they may use.
+    /// The network changed: servers stopped for lack of a connection sync again once there's one they may use, and
+    /// any server may be in reach again (another Wi-Fi network, say).
     public func networkChanged(available: Bool, expensive: Bool) {
         isOnlyExpensiveNetwork = available && expensive
-        guard available, !(expensive && wifiOnly()) else { return }
+        isOffline = !available
+        unreachable = []
+        guard available, !(expensive && wifiOnly) else { return }
         let unreachable = outcomes.compactMap { id, outcome in
             if case .finished(let report) = outcome, report.stopped == .unreachable { id } else { nil }
         }
@@ -151,13 +187,94 @@ public final class SyncCenter {
                 log.error("Couldn't remove \(source.name): \(error)")
             }
             outcomes[id] = nil
+            await trimCache(reloading: false)
             await onLibraryChanged?()
         }
         lane = job
         await job.value
     }
 
+    /// Downloads `track`, not on this device, to play it (plan D25), and returns its ID once stored: its SHA-256. Asked
+    /// again meanwhile (to play it, to have it ahead), waits for the same download. Outside the queue of jobs, as a
+    /// sync may take hours; the sweep leaves an import alone (`LibraryScanner`). Views reload after it.
+    public func download(_ track: TrackID) async throws -> TrackID {
+        let task = fetches[track] ?? Task { try await fetchNow(track) }
+        fetches[track] = task
+        defer { if fetches[track] == task { fetches[track] = nil } }
+        return try await task.value
+    }
+
+    /// Evicts every track of the cache it can: all but the one playing and the next two (plan D25).
+    public func clearCache() async {
+        await trimCache(to: 0)
+    }
+
+    /// Evicts tracks until the cache fits in `limit`, else `cacheLimit` (plan D25), and leaves `LibraryScanner.keepFree` bytes free on
+    /// the device, never those of `keepInCache` or `keeping`, and
+    /// updates `cacheUsed`. One trim at a time, each from what the last one left. Views reload after an eviction,
+    /// unless `reloading` is false: the caller reloads them anyway.
+    public func trimCache(to limit: Int64? = nil, keeping: Set<TrackID> = [], reloading: Bool = true) async {
+        let previous = trim
+        let task = Task {
+            await previous?.value
+            do {
+                var cached = try await library.cachedTracks()
+                // By their IDs now: the player renames a track just downloaded only once its download returns.
+                let keep = try keepInCache().union(keeping).map { track in
+                    Blob.isProvisional(track) ? try library.database.currentID(of: track) ?? track : track
+                }
+                let evicted = LibraryScanner.evictions(
+                    from: cached, limit: limit ?? cacheLimit, free: freeSpace() ?? .max, keeping: Set(keep))
+                try await library.evict(evicted)
+                cached.removeAll { Set(evicted).contains($0.id) }
+                cacheUsed = cached.reduce(0) { $0 + $1.size }
+                if !evicted.isEmpty {
+                    log.info("Evicted \(evicted.count) tracks from the cache")
+                    if reloading { await onLibraryChanged?() }
+                }
+            } catch {
+                log.error("Couldn't trim the cache: \(error)")
+            }
+        }
+        trim = task
+        await task.value
+    }
+
+    /// Why `track`, not on this device, can't be downloaded now (plan D25): no connection, Download on Wi-Fi Only, or
+    /// its server out of reach. Nil when it can.
+    public func downloadBlocked(_ track: TrackID) -> String? {
+        if isOffline { return OnDemandError.offline.localizedDescription }
+        if isOnlyExpensiveNetwork && wifiOnly { return OnDemandError.wifiOnly.localizedDescription }
+        // ponytail: only a provisional ID names its server; an evicted track counts as in reach. Exact: its paths'.
+        if let source = Blob.location(ofProvisional: track)?.sourceID, unreachable.contains(source) {
+            return RemoteSourceError.unreachable.localizedDescription
+        }
+        return nil
+    }
+
     // MARK: Internals
+
+    private func fetchNow(_ track: TrackID) async throws -> TrackID {
+        if let blocked = downloadBlocked(track) { throw OnDemandError.blocked(blocked) }
+        guard let entry = try library.database.serverEntry(of: track),
+            let source = try await library.database.source(entry.sourceID)
+        else { throw OnDemandError.notOnAServer }
+        let runner = SyncRunner(
+            remote: try (makePlayingRemote ?? makeRemote)(source), sourceID: entry.sourceID, roots: [], kept: [],
+            library: library)
+        do {
+            let id = try await runner.fetch(entry)
+            Task {
+                // `id` too: the player may not have renamed its queue yet.
+                await trimCache(keeping: [id], reloading: false)
+                await onLibraryChanged?()
+            }
+            return id
+        } catch RemoteSourceError.unreachable {
+            unreachable.insert(entry.sourceID)
+            throw RemoteSourceError.unreachable
+        }
+    }
 
     /// Cancels `source`'s job and its downloads still running in the background. The job is forgotten at once, so a
     /// sync asked right after (resuming) queues a new one instead of waiting for this one to wind down.
@@ -199,7 +316,8 @@ public final class SyncCenter {
                     unlisted: scan.listingComplete ? [] : [""])
             case .webdav:
                 var runner = SyncRunner(
-                    remote: try makeRemote(source), sourceID: id, roots: source.folders, library: library)
+                    remote: try makeRemote(source), sourceID: id, roots: source.folders, kept: source.keptFolders,
+                    library: library)
                 runner.onProgress = { [weak self] progress in
                     Task { @MainActor in
                         if case .syncing = self?.states[id] { self?.states[id] = .syncing(progress) }
@@ -211,16 +329,39 @@ public final class SyncCenter {
                 try await library.database.markSynced(id, at: now())
             }
             outcome = .finished(report)
+            if report.stopped == .unreachable { unreachable.insert(id) } else { unreachable.remove(id) }
+            await trimCache(reloading: report.added + report.removed == 0)  // a folder no longer kept, say
             if report.added + report.removed > 0 { await onLibraryChanged?() }
         } catch is CancellationError {
             log.info("\(source.name): cancelled")
             return
         } catch let error as RemoteSourceError {
             outcome = .finished(SyncRunner.Report(stopped: error == .unauthorized ? .unauthorized : .unreachable))
+            if error == .unreachable { unreachable.insert(id) }
         } catch {
             outcome = .failed(String(describing: error))
         }
         outcomes[id] = outcome
         log.info("\(source.name): \(String(describing: outcome))")
+    }
+}
+
+/// Why a track can't be downloaded to play, besides the server's own errors.
+public enum OnDemandError: LocalizedError {
+    case offline
+    /// Download on Wi-Fi Only is on and the only connection is cellular data or a hotspot.
+    case wifiOnly
+    /// No server holds it anymore.
+    case notOnAServer
+    /// Out of reach now, as `downloadBlocked` says.
+    case blocked(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .offline: "No network connection."
+        case .wifiOnly: "Download on Wi-Fi Only is on."
+        case .notOnAServer: "It's no longer on the server."
+        case .blocked(let reason): reason
+        }
     }
 }

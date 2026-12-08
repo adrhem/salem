@@ -77,4 +77,18 @@ struct LibraryDatabaseTests {
         }
         #expect(try library.writer.read(Track.fetchCount) == 0)
     }
+
+    /// v8 (plan D25): the folders chosen before stay downloaded; a folder left out of the choice leaves `keptFolders`.
+    @Test func foldersChosenBeforeStayDownloaded() throws {
+        let queue = try DatabaseQueue()
+        try LibraryDatabase.migrator.migrate(queue, upTo: "v7")
+        try queue.write { db in
+            try db.execute(sql: "INSERT INTO source (kind, name, folders) VALUES ('webdav', 'Server', '[\"A\",\"B\"]')")
+        }
+        try LibraryDatabase.migrator.migrate(queue)
+        var source = try #require(try queue.read { try Source.filter(Column("kind") == "webdav").fetchOne($0) })
+        #expect(source.keptFolders == ["A", "B"])
+        source.folders = ["B", "C"]
+        #expect(source.keptFolders == ["B"])
+    }
 }

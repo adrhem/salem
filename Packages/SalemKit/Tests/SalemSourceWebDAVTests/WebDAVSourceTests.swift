@@ -115,6 +115,26 @@ struct WebDAVSourceTests {
         await #expect(throws: WebDAVError.notHTTPS) { try await plain.list("") }
     }
 
+    /// A range of a file: the bytes asked for, with the credentials; a server that sends the whole file is refused.
+    @Test func readsPartOfAFile() async throws {
+        let file = Data((0..<100).map { UInt8($0) })
+        let auth = "Basic " + Data("app:secret ✓".utf8).base64EncodedString()
+        let host = FakeWebDAV.serve { request in
+            guard request.value(forHTTPHeaderField: "Authorization") == auth else { return (401, Data()) }
+            switch (request.url?.path(percentEncoded: false), request.value(forHTTPHeaderField: "Range")) {
+            case ("/music/Albums/01 Intro.flac", "bytes=10-19"): return (206, file[10..<20])
+            case ("/music/Whole.flac", _): return (200, file)
+            default: return (416, Data())
+            }
+        }
+        let source = source(host)
+        let entry = RemoteEntry(path: "Albums/01 Intro.flac", size: 100, modified: .distantPast)
+        #expect(try await source.read(entry, range: 10..<20) == file[10..<20])
+        await #expect(throws: WebDAVError.noRanges) {
+            try await source.read(RemoteEntry(path: "Whole.flac", size: 100, modified: .distantPast), range: 0..<10)
+        }
+    }
+
     @Test func plainHTTPOnlyOnTheLocalNetwork() {
         let local = [
             "http://192.168.1.20:8080/", "http://10.0.0.5/", "http://172.20.1.1/", "http://127.0.0.1/",

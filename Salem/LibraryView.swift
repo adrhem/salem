@@ -559,7 +559,7 @@ struct PlayOrPlaying: View {
 
     var body: some View {
         Group {
-            if isCurrent, app.player?.isPlaying == true {
+            if isCurrent, app.player?.isPlaying == true || app.player?.fetching != nil {
                 Button {
                     app.player?.pause()
                 } label: {
@@ -591,7 +591,10 @@ struct PlayingIndicator: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        if reduceMotion || app.engine?.isOnAirPlay == true {
+        if app.player?.fetching != nil {
+            // Downloading to play (plan D25).
+            ProgressView().controlSize(.small).frame(width: side, height: side).accessibilityLabel("Loading")
+        } else if reduceMotion || app.engine?.isOnAirPlay == true {
             Image(systemName: "waveform")
                 .foregroundStyle(accent.color)
                 .symbolEffect(.variableColor.iterative, isActive: app.player?.isPlaying ?? false)
@@ -828,7 +831,7 @@ struct TrackList: View {
     @Environment(AppDelegate.self) private var app
 
     var body: some View {
-        let shown = queue.map { $0.inPlayOrder(entries, id: \.track.blobID) } ?? entries
+        let shown = queue.map { $0.inPlayOrder(entries) { app.playerID($0.track.blobID) } } ?? entries
         let played = Set(queue?.played ?? [])
         Section {
             ForEach(shown) { entry in
@@ -837,8 +840,9 @@ struct TrackList: View {
                 } label: {
                     TrackRow(
                         title: entry.title, artist: subtitle(entry), duration: entry.track.duration,
-                        isCurrent: app.player?.queue?.current == entry.track.blobID,
-                        played: played.contains(entry.track.blobID))
+                        isCurrent: app.isCurrent(entry.track.blobID),
+                        played: played.contains(app.playerID(entry.track.blobID)),
+                        available: app.canPlay(entry.track.blobID))
                 }
                 .tint(.primary)
                 .contextMenu {
@@ -987,7 +991,8 @@ struct SongRow: View {
             TrackRow(
                 title: track.title ?? "Untitled",
                 artist: [track.artist, track.album].compactMap(\.self).joined(separator: " · "),
-                duration: track.duration, isCurrent: app.player?.queue?.current == track.blobID)
+                duration: track.duration, isCurrent: app.isCurrent(track.blobID),
+                available: app.canPlay(track.blobID))
         }
         .tint(.primary)
         .contextMenu { AddToPlaylistMenu(addition: .tracks([track.blobID])) }

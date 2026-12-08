@@ -106,14 +106,16 @@ struct AlbumView: View {
                 }
             }
             Section {
-                ForEach(queue?.inPlayOrder(found, id: \.blobID) ?? found, id: \.blobID) { track in
+                ForEach(queue?.inPlayOrder(found, id: { app.playerID($0.blobID) }) ?? found, id: \.blobID) { track in
                     Button {
                         Task { await app.play(.album(id: id), startingAt: track.blobID) }
                     } label: {
                         TrackRow(
                             number: track.trackNumber, title: track.title ?? "Untitled",
                             artist: track.artist == album?.artist ? nil : track.artist, duration: track.duration,
-                            isCurrent: app.player?.queue?.current == track.blobID, played: played.contains(track.blobID)
+                            isCurrent: app.isCurrent(track.blobID),
+                            played: played.contains(app.playerID(track.blobID)),
+                            available: app.canPlay(track.blobID)
                         )
                     }
                     .tint(.primary)
@@ -148,8 +150,11 @@ struct AlbumView: View {
 
     /// "1973 · 10 tracks · 43 min"
     private func details(_ album: Album) -> String {
-        let length = Duration.seconds(album.duration)
-            .formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))
+        // Unknown until downloaded for some tracks on demand (plan D25): left out rather than "0 min".
+        let length =
+            album.duration > 0
+            ? Duration.seconds(album.duration).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))
+            : nil
         let tracks = album.trackCount == 1 ? "1 track" : "\(album.trackCount) tracks"
         return [album.year.map(String.init), tracks, length].compactMap(\.self).joined(separator: " · ")
     }
@@ -183,7 +188,7 @@ struct CustomPlaylistView: View {
         let searching = !query.allSatisfy(\.isWhitespace)
         // A track not on this iPhone has nothing to match: hidden while searching.
         let found = (entries ?? []).filter { !searching || $0.track?.isFound(by: query) == true }
-        let shown = queue.map { $0.inPlayOrder(found, id: \.id) } ?? found
+        let shown = queue.map { $0.inPlayOrder(found) { app.playerID($0.id) } } ?? found
         List {
             if !searching {  // searching: only the tracks found
                 Section {
@@ -201,8 +206,9 @@ struct CustomPlaylistView: View {
                         } label: {
                             TrackRow(
                                 title: track.title ?? "Untitled", artist: track.artist, duration: track.duration,
-                                isCurrent: app.player?.queue?.current == track.blobID,
-                                played: played.contains(track.blobID))
+                                isCurrent: app.isCurrent(track.blobID),
+                                played: played.contains(app.playerID(track.blobID)),
+                                available: app.canPlay(track.blobID))
                         }
                         .tint(.primary)
                         .contextMenu {
@@ -355,19 +361,28 @@ struct PlaylistHeader: View {
             Text(details).font(.footnote).foregroundStyle(.secondary)
             if canPlay {
                 HStack(spacing: 12) {
-                    // Pause while this playlist plays; Play (or Resume) otherwise.
-                    let playing = app.player?.playlist?.source == source && app.player?.isPlaying == true
+                    // Pause while this playlist plays, or its track downloads to play (plan D25); Play (or Resume)
+                    // otherwise.
+                    let here = app.player?.playlist?.source == source
+                    let loading = here && app.player?.fetching != nil
+                    let playing = here && app.player?.isPlaying == true || loading
                     Button {
                         if playing { app.player?.pause() } else { Task { await app.play(source) } }
                     } label: {
                         // White like the title: left alone, the symbol takes the button's own color and vanishes.
-                        Label(
-                            playing ? "Pause" : resumes ? "Resume" : "Play",
-                            systemImage: playing ? "pause.fill" : "play.fill"
-                        )
+                        Label {
+                            Text(playing ? "Pause" : resumes ? "Resume" : "Play")
+                        } icon: {
+                            if loading {
+                                ProgressView().tint(.white)
+                            } else {
+                                Image(systemName: playing ? "pause.fill" : "play.fill")
+                            }
+                        }
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity)
                     }
+                    .accessibilityValue(loading ? "Loading" : "")
                     .buttonStyle(.borderedProminent)
                     Button {
                         Task { await app.shuffle(source) }
@@ -417,6 +432,8 @@ struct TrackRow: View {
     let isCurrent: Bool
     /// Played earlier in this cycle, in a list shown in play order: dimmed.
     var played = false
+    /// False for a track not on this device that can't be downloaded now (plan D25): dimmed, and skipped.
+    var available = true
     @AppStorage(Accent.key) private var accent = Accent.red
 
     var body: some View {
@@ -433,12 +450,15 @@ struct TrackRow: View {
                 }
             }
             Spacer()
-            Text(Duration.seconds(duration).formatted(.time(pattern: .minuteSecond)))
+            // 0: unknown until downloaded, for some tracks on demand (plan D25).
+            let length = duration > 0 ? Duration.seconds(duration).formatted(.time(pattern: .minuteSecond)) : nil
+            Text(length ?? "–:––").accessibilityLabel(length ?? "Unknown length")
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
         }
         .lineLimit(1)
-        .accessibilityValue(isCurrent ? "Playing" : played ? "Played" : "")
+        .opacity(available ? 1 : 0.4)
+        .accessibilityValue(isCurrent ? "Playing" : !available ? "Not downloaded" : played ? "Played" : "")
     }
 }
 
@@ -494,7 +514,7 @@ struct MostPlayedView: View {
                             artist: [row.track.artist, row.plays == 1 ? "1 play" : "\(row.plays) plays"]
                                 .compactMap(\.self).joined(separator: " · "),
                             duration: row.track.duration, isCurrent: app.player?.queue?.current == row.id,
-                            played: played.contains(row.id))
+                            played: played.contains(row.id), available: app.canPlay(row.id))
                     }
                     .tint(.primary)
                     .contextMenu {

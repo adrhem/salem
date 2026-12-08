@@ -3,7 +3,8 @@ import SalemCore
 import SalemLibrary
 
 /// Brings one source's files in the library in line with its server (plan D8.4–D8.7): lists the selected folders,
-/// plans, drops what's gone, then downloads, verifies and stores each new or changed file in its own transaction.
+/// plans, drops what's gone, reads the tags of new or changed files on demand (plan D25), then downloads, verifies
+/// and stores each new or changed file kept downloaded, each in its own transaction.
 /// Idempotent: a sync cut short picks up where it was on the next run. Don't run two at once for the same source.
 ///
 /// Every download starts at once, so a background session (WebDAV, plan D7) gets them all while the app runs and
@@ -13,6 +14,8 @@ public struct SyncRunner: Sendable {
     public let sourceID: Int64
     /// The folders selected on the server (plan D8.1).
     public let roots: [RemotePath]
+    /// Those of `roots` kept downloaded; the rest are on demand (plan D25).
+    public let kept: [RemotePath]
     /// The import pipeline shared with the Documents scan: hash, deduplicate, remux and verify, store.
     public let library: LibraryScanner
     /// Bytes free for the library; nil when unknown, and then the space check is skipped.
@@ -22,10 +25,13 @@ public struct SyncRunner: Sendable {
     /// Waits between attempts at a download; tests don't wait.
     var sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
 
-    public init(remote: any RemoteSource, sourceID: Int64, roots: [RemotePath], library: LibraryScanner) {
+    public init(
+        remote: any RemoteSource, sourceID: Int64, roots: [RemotePath], kept: [RemotePath], library: LibraryScanner
+    ) {
         self.remote = remote
         self.sourceID = sourceID
         self.roots = roots
+        self.kept = kept
         self.library = library
         let volume = library.blobs.directory.deletingLastPathComponent()
         freeSpace = {
@@ -47,15 +53,21 @@ public struct SyncRunner: Sendable {
         public var stopped: Stop?
     }
 
-    /// How far the downloads are: files stored or failed, and their bytes, out of those planned.
+    /// How far the downloads are: files stored or failed, and their bytes, out of those planned. Or, before them, how
+    /// far the reading of tags on demand is (`readingTags`), by files only.
     public struct Progress: Equatable, Sendable {
         public var files = 0
         public var totalFiles = 0
         public var bytes: Int64 = 0
         public var totalBytes: Int64 = 0
+        public var readingTags = false
 
-        /// 0 to 1, by bytes.
-        public var fraction: Double { totalBytes > 0 ? Double(bytes) / Double(totalBytes) : 0 }
+        /// 0 to 1, by bytes; by files while reading tags.
+        public var fraction: Double {
+            readingTags
+                ? (totalFiles > 0 ? Double(files) / Double(totalFiles) : 0)
+                : (totalBytes > 0 ? Double(bytes) / Double(totalBytes) : 0)
+        }
     }
 
     /// What stops a whole sync, instead of failing one file (plan D8.7).
@@ -82,24 +94,82 @@ public struct SyncRunner: Sendable {
         let stored = try await library.database.syncEntries(of: sourceID).map {
             RemoteEntry(path: $0.path, size: $0.size, modified: $0.modified, etag: $0.etag)
         }
-        let plan = SyncPlan(listing: listing, stored: stored, roots: roots)
+        let plan = SyncPlan(
+            listing: listing, stored: stored, roots: roots, kept: kept,
+            withoutFiles: try await library.database.pathsWithoutFiles(of: sourceID))
         report.unlisted += plan.emptied
         report.unchanged = plan.unchanged
         // Entries first, blobs at the sweep: a renamed file finds its blob still there and isn't stored again.
         try await library.database.removeEntries(plan.deletions, of: sourceID)
         report.removed = plan.deletions.count
+        try await readTags(plan.onDemand, retryingFailures: retryingFailures, into: &report)
 
         let files = (plan.downloads + plan.redownloads).sorted { $0.path < $1.path }
         // A FLAC's remux sits next to its download until it's verified: room for the largest file twice.
         let needed = plan.bytesToDownload + (files.map(\.size).max() ?? 0)
-        if !files.isEmpty, let available = freeSpace(), available < needed {
+        if report.stopped == nil, !files.isEmpty, let available = freeSpace(), available < needed {
             report.stopped = .notEnoughSpace(needed: needed, available: available)
-        } else {
+        } else if report.stopped == nil {
             try await transfer(files, retryingFailures: retryingFailures, into: &report)
         }
         try await library.sweep()
         report.failures.sort { $0.path < $1.path }
         return report
+    }
+
+    /// Downloads and stores the file at `stored`, a track known only by its tags (plan D25: played on demand), and
+    /// returns its ID now: its SHA-256. Throws when the download fails or the file can't be stored; the latter is
+    /// remembered as a sync's failure is.
+    @concurrent
+    public func fetch(_ stored: SyncEntry) async throws -> TrackID {
+        let entry = RemoteEntry(path: stored.path, size: stored.size, modified: stored.modified, etag: stored.etag)
+        let local = FileManager.default.temporaryDirectory.appending(
+            path: "\(UUID().uuidString).\((stored.path as NSString).pathExtension.lowercased())")
+        defer { try? FileManager.default.removeItem(at: local) }
+        try await download(entry, to: local, attempts: 1)  // the music waits: no retries
+        let file = LibraryScanner.File(
+            url: local, path: entry.path, size: entry.size, modified: entry.modified, etag: entry.etag)
+        if let failure = try await library.importAlone(file, sourceID: sourceID) {
+            throw NotStored(reason: failure.reason)
+        }
+        guard let id = try library.database.trackID(sourceID: sourceID, path: entry.path) else {
+            throw CocoaError(.fileNoSuchFile)  // removed by a sync meanwhile
+        }
+        return id
+    }
+
+    /// Enters each of `entries` in the library by its tags and cover, read from the server without its audio (plan
+    /// D25). A wrong password or no connection stops what's left.
+    ///
+    /// ponytail: one file at a time, a request or two each: a minute or so for a few thousand tracks on a LAN. Faster:
+    /// a few at once, with the scan's rule for imports that stopped the app (its `suspects`).
+    private func readTags(_ entries: [RemoteEntry], retryingFailures: Bool, into report: inout Report) async throws {
+        guard !entries.isEmpty else { return }
+        var progress = Progress(totalFiles: entries.count, readingTags: true)
+        onProgress?(progress)
+        for entry in entries {
+            try Task.checkCancellation()
+            let file = LibraryScanner.File(
+                url: nil, path: entry.path, size: entry.size, modified: entry.modified, etag: entry.etag)
+            do {
+                let failure =
+                    try await library.previousFailure(of: file, sourceID: sourceID, retryingFailures: retryingFailures)
+                if let failure {
+                    report.failures.append(failure)
+                } else if let failure = try await library.importTags(
+                    of: file, sourceID: sourceID, read: { [remote] in try await remote.read(entry, range: $0) })
+                {
+                    report.failures.append(failure)
+                } else {
+                    report.added += 1
+                }
+            } catch let error as RemoteSourceError {
+                report.stopped = Self.stop(for: error)
+                return
+            }
+            progress.files += 1
+            onProgress?(progress)
+        }
     }
 
     /// Downloads `files` all at once and stores each as it arrives, one at a time. A wrong password or no connection
@@ -109,7 +179,7 @@ public struct SyncRunner: Sendable {
         let scratch = FileManager.default.temporaryDirectory.appending(path: "sync-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: scratch) }
-        var pending: [(RemoteEntry, LibraryScanner.File)] = []
+        var pending: [(entry: RemoteEntry, file: LibraryScanner.File, local: URL)] = []
         for entry in files {
             let local = scratch.appending(
                 path: "\(UUID().uuidString).\((entry.path as NSString).pathExtension.lowercased())")
@@ -120,25 +190,25 @@ public struct SyncRunner: Sendable {
             {
                 report.failures.append(failure)
             } else {
-                pending.append((entry, file))
+                pending.append((entry, file, local))
             }
         }
-        var progress = Progress(totalFiles: pending.count, totalBytes: pending.reduce(0) { $0 + $1.1.size })
+        var progress = Progress(totalFiles: pending.count, totalBytes: pending.reduce(0) { $0 + $1.file.size })
         onProgress?(progress)
-        try await withThrowingTaskGroup(of: (LibraryScanner.File, (any Error)?).self) { group in
-            for (entry, file) in pending {
+        try await withThrowingTaskGroup(of: (LibraryScanner.File, URL, (any Error)?).self) { group in
+            for (entry, file, local) in pending {
                 group.addTask {
                     do {
-                        try await download(entry, to: file.url)
-                        return (file, nil)
+                        try await download(entry, to: local)
+                        return (file, local, nil)
                     } catch {
-                        return (file, error)
+                        return (file, local, error)
                     }
                 }
             }
-            for try await (file, error) in group {
+            for try await (file, local, error) in group {
                 defer {
-                    try? FileManager.default.removeItem(at: file.url)
+                    try? FileManager.default.removeItem(at: local)
                     progress.files += 1
                     progress.bytes += file.size
                     onProgress?(progress)
@@ -168,7 +238,7 @@ public struct SyncRunner: Sendable {
 
     /// Downloads `entry` to `local` and checks its size, in up to 3 attempts 1 and 2 seconds apart (plan D8.7). A
     /// wrong password isn't tried again.
-    private func download(_ entry: RemoteEntry, to local: URL) async throws {
+    private func download(_ entry: RemoteEntry, to local: URL, attempts: Int = 3) async throws {
         for attempt in 1... {
             do {
                 try await remote.download(entry, to: local)
@@ -177,7 +247,8 @@ public struct SyncRunner: Sendable {
                 guard size == entry.size else { throw SizeMismatch(expected: entry.size, received: size ?? 0) }
                 return
             } catch {
-                guard attempt < 3, error as? RemoteSourceError != .unauthorized, !(error is CancellationError) else {
+                guard attempt < attempts, error as? RemoteSourceError != .unauthorized, !(error is CancellationError)
+                else {
                     throw error
                 }
                 try await sleep(.seconds(1 << (attempt - 1)))
@@ -192,6 +263,13 @@ public struct SyncRunner: Sendable {
         case nil: nil
         }
     }
+}
+
+/// A file downloaded to play that couldn't be stored: `reason` says why.
+struct NotStored: LocalizedError {
+    let reason: String
+
+    var errorDescription: String? { reason }
 }
 
 /// A download that ended with another size than the listing said: cut short, or changed meanwhile.

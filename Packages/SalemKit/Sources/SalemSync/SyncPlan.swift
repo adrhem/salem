@@ -6,11 +6,15 @@ import SalemCore
 /// What a sync does, from a listing of the server and what's stored (the sync planner, plan D8.3). Pure: the runner
 /// carries it out.
 public struct SyncPlan: Equatable, Sendable {
-    /// Paths not stored yet, in path order.
+    /// Paths of folders kept downloaded whose file isn't here: new, or known only by their tags (on demand before,
+    /// or evicted from the cache, plan D25). In path order.
     public var downloads: [RemoteEntry] = []
-    /// Stored paths whose file changed on the server (size, date or ETag), in path order: downloaded again. If the
-    /// content turns out the same, the blob stays (plan D8.5).
+    /// Stored paths of folders kept downloaded whose file changed on the server (size, date or ETag), in path order:
+    /// downloaded again. If the content turns out the same, the blob stays (plan D8.5).
     public var redownloads: [RemoteEntry] = []
+    /// Paths of folders on demand, new or changed: their tags and covers are read from the server, not their audio
+    /// (plan D25). In path order.
+    public var onDemand: [RemoteEntry] = []
     /// Stored paths to drop, in path order: those under a folder no longer selected, and those gone from the server,
     /// but only after a complete listing (plan D8.6).
     public var deletions: [RemotePath] = []
@@ -27,8 +31,14 @@ public struct SyncPlan: Equatable, Sendable {
     ///   - listing: the server's files under `roots` (`RemoteSource.listFiles(under:)`).
     ///   - stored: each stored path as the server described it when it was downloaded (`syncEntry`).
     ///   - roots: the folders selected on this server (plan D8.1).
-    public init(listing: RemoteListing, stored: [RemoteEntry], roots: [RemotePath]) {
+    ///   - kept: those of `roots` kept downloaded, the rest on demand (plan D25); nil, every one.
+    ///   - withoutFiles: the paths of `stored` whose track has no file here: on demand, or evicted.
+    public init(
+        listing: RemoteListing, stored: [RemoteEntry], roots: [RemotePath], kept: [RemotePath]? = nil,
+        withoutFiles: Set<RemotePath> = []
+    ) {
         let selected = FolderChoice(roots).covers
+        let keep = kept.map { FolderChoice($0).covers } ?? selected
         var remote: [RemotePath: RemoteEntry] = [:]  // overlapping roots may list a file twice
         for file in listing.files
         where !file.isDirectory && selected(file.path)
@@ -39,10 +49,14 @@ public struct SyncPlan: Equatable, Sendable {
         let known = Dictionary(stored.map { ($0.path, $0) }) { first, _ in first }
 
         for file in remote.values.sorted(by: { $0.path < $1.path }) {
-            if let old = known[file.path] {
-                if old.differs(from: file) { redownloads.append(file) } else { unchanged += 1 }
-            } else {
-                downloads.append(file)
+            let old = known[file.path]
+            let changed = old.map { $0.differs(from: file) }
+            switch (keep(file.path), changed) {
+            case (true, nil): downloads.append(file)
+            case (true, true?): redownloads.append(file)
+            case (true, false?) where withoutFiles.contains(file.path): downloads.append(file)
+            case (false, nil), (false, true?): onDemand.append(file)
+            case (_, false?): unchanged += 1
             }
         }
         // ponytail: one folder that can't be listed holds back every deletion on this server, even far from it, as

@@ -1,3 +1,5 @@
+import SalemPlayback
+import SalemSync
 import SwiftUI
 
 /// The app's tabs, with the player docked above the tab bar while something is queued.
@@ -28,6 +30,10 @@ struct RootView: View {
         }
         // "New Playlist…" from any "Add to Playlist" menu; Now Playing, a sheet over this, has its own.
         .newPlaylistAlert(isActive: !showsNowPlaying)
+        .noticeBanner(isActive: !showsNowPlaying)  // Now Playing, a sheet over this, has its own
+        .onChange(of: app.showsSyncSettings) { _, shows in
+            if shows { (app.tab, showsNowPlaying) = (.settings, false) }
+        }
         .tint(accent.color)
     }
 }
@@ -57,6 +63,12 @@ enum Accent: String, CaseIterable {
 }
 
 extension View {
+    /// Says for a few seconds, at the top, why a track asked for couldn't play (plan D25): its download failed, or
+    /// it's out of reach. Once per screen that can show it: Now Playing, a sheet, covers the tabs.
+    func noticeBanner(isActive: Bool = true) -> some View {
+        modifier(NoticeBanner(isActive: isActive))
+    }
+
     /// The name alert for "New Playlist…" in an "Add to Playlist" menu, once per screen that can show one: an alert
     /// can't show over a sheet presented above its view.
     func newPlaylistAlert(isActive: Bool = true) -> some View {
@@ -87,4 +99,57 @@ private struct NewPlaylistAlert: ViewModifier {
                 if let new { adding = new }
             }
     }
+}
+
+private struct NoticeBanner: ViewModifier {
+    let isActive: Bool
+    @Environment(AppDelegate.self) private var app
+    @State private var shown: PlaybackController.Notice?
+
+    func body(content: Content) -> some View {
+        content
+            .overlay(alignment: .top) {
+                if let shown {
+                    Label {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(shown.title).font(.subheadline.weight(.semibold))
+                            if !shown.detail.isEmpty {
+                                Text(shown.detail).font(.subheadline).foregroundStyle(.secondary)
+                            }
+                        }
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .overlay(alignment: .trailing) {
+                        if opensSettings { Image(systemName: "chevron.right").foregroundStyle(.tertiary) }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .glassEffect(.regular, in: .rect(cornerRadius: 20))
+                    .padding(.horizontal)
+                    .onTapGesture {
+                        if opensSettings { app.showsSyncSettings = true }
+                        self.shown = nil
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(opensSettings ? .isButton : [])
+                    .accessibilityHint(opensSettings ? "Opens Sync settings." : "")
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                }
+            }
+            .animation(.spring, value: shown)
+            .onChange(of: app.player?.notice) { _, notice in
+                guard isActive else { return }  // shown, and announced, once
+                shown = notice
+                if let notice { AccessibilityNotification.Announcement("\(notice.title). \(notice.detail)").post() }
+            }
+            .task(id: shown?.id) {
+                guard shown != nil, (try? await Task.sleep(for: .seconds(4))) != nil else { return }
+                shown = nil
+            }
+    }
+
+    /// Download on Wi-Fi Only kept the track from playing: a tap opens the setting, in Settings › Sync.
+    private var opensSettings: Bool { shown?.detail == OnDemandError.wifiOnly.localizedDescription }
 }

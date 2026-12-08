@@ -52,13 +52,9 @@ struct NowPlayingView: View {
                         Spacer()
                         Button("Previous", systemImage: "backward.fill") { player.previous() }.font(.title)
                         Spacer()
-                        Button(
-                            player.isPlaying ? "Pause" : "Play",
-                            systemImage: player.isPlaying ? "pause.fill" : "play.fill"
-                        ) {
-                            player.togglePlayPause()
-                        }
-                        .font(.system(size: 44))
+                        PlayPauseButton(player: player)
+                            .font(.system(size: 44))
+                            .controlSize(.large)
                         Spacer()
                         Button("Next", systemImage: "forward.fill") { player.next() }.font(.title)
                         Spacer()
@@ -112,6 +108,7 @@ struct NowPlayingView: View {
             }
         }
         .newPlaylistAlert()  // "New Playlist…" from the menu above: this sheet covers RootView's
+        .noticeBanner()
     }
 
     /// Closes Now Playing and opens `destination` in the Library tab.
@@ -299,7 +296,9 @@ struct UpNextView: View {
     }
 
     private func row(_ track: Track, isCurrent: Bool) -> some View {
-        TrackRow(title: track.title ?? "Untitled", artist: track.artist, duration: track.duration, isCurrent: isCurrent)
+        TrackRow(
+            title: track.title ?? "Untitled", artist: track.artist, duration: track.duration, isCurrent: isCurrent,
+            available: app.canPlay(track.blobID))
     }
 
     /// "Shuffled · Repeat All", "Least Played First · Repeat All"
@@ -451,7 +450,7 @@ struct ProgressBar<Center: View>: View {
                     Spacer()
                     center()
                     Spacer()
-                    Text("-" + format(duration - time))
+                    Text(duration > 0 ? "-" + format(duration - time) : "–:––")  // unknown until downloaded
                 }
                 .font(.caption)
                 .monospacedDigit()
@@ -502,12 +501,10 @@ struct MiniPlayer: View {
             }
             .lineLimit(1)
             Spacer()
-            Button(player.isPlaying ? "Pause" : "Play", systemImage: player.isPlaying ? "pause.fill" : "play.fill") {
-                player.togglePlayPause()
-            }
-            .font(.title2)
-            .labelStyle(.iconOnly)
-            .tint(.primary)
+            PlayPauseButton(player: player)
+                .font(.title2)
+                .labelStyle(.iconOnly)
+                .tint(.primary)
         }
         .padding(.horizontal, 14)
         .contentShape(.rect)
@@ -557,5 +554,28 @@ struct Cover: View {
                 guard !Task.isCancelled else { return }
                 image = decoded
             }
+    }
+}
+
+/// Play or Pause. While the track downloads to play (plan D25), a spinning indicator in its place, which pauses.
+struct PlayPauseButton: View {
+    let player: PlaybackController
+
+    var body: some View {
+        let pauses = player.isPlaying || player.fetching != nil
+        Button {
+            player.togglePlayPause()
+        } label: {
+            Label {
+                Text(pauses ? "Pause" : "Play")
+            } icon: {
+                if player.fetching != nil {
+                    ProgressView()
+                } else {
+                    Image(systemName: pauses ? "pause.fill" : "play.fill")
+                }
+            }
+        }
+        .accessibilityValue(player.fetching != nil ? "Loading" : "")
     }
 }
