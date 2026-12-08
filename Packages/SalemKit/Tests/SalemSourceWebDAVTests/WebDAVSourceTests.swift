@@ -88,6 +88,16 @@ struct WebDAVSourceTests {
         #expect(bridged.root.absoluteString == "http://192.168.1.20:8080/")
     }
 
+    /// A server open to its network: no credentials at all, not an empty user.
+    @Test func withoutAUserSendsNoCredentials() throws {
+        let open = WebDAVSource(
+            root: URL(string: "http://192.168.1.20:8080")!, user: nil, password: nil,
+            downloads: source("example.com").downloads)
+        #expect(try open.request("", directory: true).value(forHTTPHeaderField: "Authorization") == nil)
+        #expect(
+            try source("example.com").request("", directory: true).value(forHTTPHeaderField: "Authorization") != nil)
+    }
+
     /// A listing without the folder itself can't be trusted: read as an empty folder, it would delete every file.
     @Test func aListingWithoutTheFolderItselfIsInvalid() async throws {
         let host = FakeWebDAV.serve { _ in

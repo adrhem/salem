@@ -340,7 +340,7 @@ private struct SourceDetail: View {
                 if source.kind == .webdav {
                     Section("Account") {
                         LabeledContent("Address", value: source.url?.absoluteString ?? "")
-                        LabeledContent("User", value: source.user ?? "")
+                        if let user = source.user { LabeledContent("User", value: user) }
                         Button("Edit Server…") { editing = true }
                     }
                     Section {
@@ -460,8 +460,8 @@ private struct ConfirmRemoving: ViewModifier {
     }
 }
 
-/// Adds a server (then its folders are chosen), or edits one: name, address, user and password, checked by listing the
-/// server before saving.
+/// Adds a server (then its folders are chosen), or edits one: name, address, and a user and password once the server
+/// asks for them; checked by listing the server before saving.
 private struct ServerForm: View {
     let editing: Source?
     let onDone: () -> Void
@@ -472,6 +472,9 @@ private struct ServerForm: View {
     @State private var password = ""
     @State private var error: String?
     @State private var connecting = false
+    /// The server asked to sign in (a `401`), or the one edited has a user.
+    @State private var showsCredentials = false
+    @FocusState private var focusesUser: Bool
     /// Signed in while adding: its folders are chosen next.
     @State private var connected: Connected?
     @State private var choice = FolderChoice([])
@@ -479,7 +482,7 @@ private struct ServerForm: View {
     /// A new server that answered, and what it was asked with.
     struct Connected: Hashable {
         let source: Source
-        let password: String
+        let password: String?
         let remote: any RemoteSource
 
         static func == (a: Self, b: Self) -> Bool { a.source == b.source }
@@ -499,19 +502,25 @@ private struct ServerForm: View {
                 } header: {
                     Text("Server")
                 } footer: {
-                    if let url, WebDAVSource.isOnLocalNetwork(url) {
+                    if showsCredentials, let url, WebDAVSource.isOnLocalNetwork(url) {
                         Text("Not encrypted: others on your network can see the password.")
                     }
                 }
                 Section {
-                    TextField("User", text: $user)
-                        .textContentType(.username)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    SecureField("Password", text: $password, prompt: Text(editing == nil ? "Password" : "Unchanged"))
+                    if showsCredentials {
+                        TextField("User", text: $user)
+                            .textContentType(.username)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .focused($focusesUser)
+                        SecureField(
+                            "Password", text: $password,
+                            prompt: Text(editing?.user == nil ? "Password" : "Unchanged")
+                        )
                         .textContentType(.password)
+                    }
                 } header: {
-                    Text("Credentials")
+                    if showsCredentials { Text("Credentials") }
                 } footer: {
                     if let error { Text(error).foregroundStyle(.red) }
                 }
@@ -527,7 +536,7 @@ private struct ServerForm: View {
                         ProgressView()
                     } else {
                         Button(editing == nil ? "Next" : "Save", role: .confirm) { Task { await connect() } }
-                            .disabled(url == nil || user.isEmpty || (editing == nil && password.isEmpty))
+                            .disabled(url == nil || (!user.isEmpty && editing?.user == nil && password.isEmpty))
                     }
                 }
             }
@@ -544,6 +553,7 @@ private struct ServerForm: View {
         .onAppear {
             guard let editing else { return }
             (name, address, user) = (editing.name, editing.url?.absoluteString ?? "", editing.user ?? "")
+            showsCredentials = editing.user != nil
         }
     }
 
@@ -559,27 +569,36 @@ private struct ServerForm: View {
 
     private var host: String? { url?.host() }
 
-    /// Lists the server's top folder with these credentials, so a wrong address or password shows now; then saves (an
-    /// edit) or goes on to choose folders (a new server).
+    /// Lists the server's top folder, with credentials if a user is given, so a wrong address or password shows now;
+    /// then saves (an edit) or goes on to choose folders (a new server). A server that asks to sign in shows the
+    /// credentials' fields.
     private func connect() async {
         guard let url else { return }
         connecting = true
         defer { connecting = false }
         error = nil
         do {
+            let user = user.isEmpty ? nil : user
             var password: String? = password.isEmpty ? nil : password
             let stored = editing.flatMap { old in
-                old.url.flatMap { try? Keychain().password(for: $0, user: old.user ?? "") }
+                old.url.flatMap { url in old.user.flatMap { try? Keychain().password(for: url, user: $0) } }
             }
-            guard let check = password ?? stored, let remote = app.browser(url: url, user: user, password: check) else {
+            let check = user == nil ? nil : password ?? stored
+            guard user == nil || check != nil, let remote = app.browser(url: url, user: user, password: check) else {
                 throw RemoteSourceError.unauthorized
             }
-            _ = try await remote.list("")
+            do {
+                _ = try await remote.list("")
+            } catch RemoteSourceError.unauthorized where !showsCredentials {
+                showsCredentials = true
+                focusesUser = true
+                return
+            }
             let trimmed = name.trimmingCharacters(in: .whitespaces)
             var source = editing ?? Source(kind: .webdav, name: "")
             (source.name, source.url, source.user) = (trimmed.isEmpty ? host ?? "Server" : trimmed, url, user)
             if let editing {
-                if password == nil, url != editing.url || user != editing.user { password = stored }
+                if user != nil, password == nil, url != editing.url || user != editing.user { password = stored }
                 try await app.save(source, password: password, replacing: editing)
                 onDone()
             } else {

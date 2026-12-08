@@ -6,8 +6,8 @@ import SalemCore
 
 /// A WebDAV server (plan D7), read only: `PROPFIND` to list a folder, `GET` to download a file or read part of it.
 ///
-/// Basic auth goes in every request from the first one, instead of waiting for a `401` challenge: a background
-/// download can't answer a challenge while the app is suspended. HTTPS keeps it private. Plain `http` is allowed only
+/// Basic auth, for a server with users, goes in every request from the first one, instead of waiting for a `401`
+/// challenge: a background download can't answer a challenge while the app is suspended. HTTPS keeps it private. Plain `http` is allowed only
 /// to an address on the local network (`isOnLocalNetwork`), where a server without a certificate is common; anywhere
 /// else it's refused before anything is sent.
 public struct WebDAVSource: RemoteSource {
@@ -16,20 +16,21 @@ public struct WebDAVSource: RemoteSource {
     /// Off cellular data and personal hotspots (plan D8.7): requests wait for Wi-Fi (downloads) or fail as
     /// `unreachable` (listings).
     public let wifiOnly: Bool
-    private let authorization: String
+    private let authorization: String?
     private let session: URLSession
     let downloads: DownloadSession
 
-    /// `session` lists folders; `downloads` downloads files, in the background in the app.
+    /// `session` lists folders; `downloads` downloads files, in the background in the app. Without a user, no
+    /// credentials are sent: a server open to its network.
     public init(
-        root: URL, user: String, password: String, wifiOnly: Bool = true, session: URLSession = .shared,
+        root: URL, user: String?, password: String?, wifiOnly: Bool = true, session: URLSession = .shared,
         downloads: DownloadSession
     ) {
         // By text: `appending(path: "")` on a URL bridged from NSURL (as GRDB returns one) adds a second "/".
         let address = root.absoluteString
         self.root = address.hasSuffix("/") ? root : URL(string: address + "/") ?? root
         self.wifiOnly = wifiOnly
-        authorization = "Basic " + Data("\(user):\(password)".utf8).base64EncodedString()
+        authorization = user.map { "Basic " + Data("\($0):\(password ?? "")".utf8).base64EncodedString() }
         self.session = session
         self.downloads = downloads
     }

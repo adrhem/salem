@@ -35,6 +35,7 @@ SwiftData has uneven performance on large data, a limited `#Predicate`, no full-
 ### D7. WebDAV first: HTTPS, or HTTP to the local network only
 - Downloads go on while the app is suspended only through a background `URLSession`, that is, HTTP(S). WebDAV needs nothing else and lists size, date and ETag. SMB (AMSMB2 is LGPL, SMBClient is young) and SFTP lose background downloads.
 - A certificate iOS trusts needs a domain, while a server on an IP is one command (`rclone serve webdav`). So plain HTTP is allowed to a private, link-local or loopback IP, a `.local` name or a name without a dot (`NSAllowsLocalNetworking`), and an address typed without a scheme defaults to `http://` there. Anywhere else Salem refuses HTTP before sending anything: credentials never cross the internet in clear text.
+- Credentials only when the server asks: adding a server lists it without them first, and a `401` brings up the user and password. A server open to its network (`rclone serve webdav` without `--user`) then has no user and nothing in the Keychain.
 - An LGPL dependency, if one is ever approved, links dynamically, lists its license in `THIRD_PARTY_NOTICES.md` and in the app, and pins its exact version so anyone can relink it (not legal advice).
 
 ### D8. Sync: manifest diff, content-addressed storage
