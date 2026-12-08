@@ -208,17 +208,9 @@ Ordered by dependency. Every step leaves something verifiable and a proposed com
 | 8 | Shuffle by plays, Most Played | D22, D23 |
 | 9 | Visualizer | D24 |
 | 10 | Listen without downloading; Settings as rows; the privacy policy | D25 |
+| 11 | WAV, AIFF and MP3; embedded lyrics; Spanish; credentials only when the server asks | D7, D26–D28 |
 
 **Left open from Phase 6:** once Apple approves the CarPlay entitlement, see Salem's screens (tabs, covers, playing marks, Up Next; one tap on shuffle or repeat changes it once), launch the app only from CarPlay and check the queue and position, then drop the `[sdk=iphonesimulator*]` condition. In a car, check that previous on the steering wheel goes back a track (the log shows which command arrives).
-
-### Phase 11: Formats, embedded lyrics and Spanish (D26, D27, D28)
-Simplest first, one commit per step. If the MP3 spike goes badly, MP3 moves to a phase of its own and the rest ships.
-- [x] The format contract (D26) with FLAC and M4A only, no change in behavior: the existing tests are the net.
-- [x] Embedded lyrics (D27): the LRC reader in SalemCore (pure, tested), the view from Now Playing's bottom bar.
-- [x] WAV and AIFF: the ID3 reader, the RIFF and IFF chunk walk (whole file and by ranges), their fixtures.
-- [x] MP3: the spike (seeks with the seek tap, gapless with split tones, CBR and VBR, with and without a LAME header), then the format.
-- [x] Spanish (D28), last so it collects this phase's strings: every screen, CarPlay and the Info.plist strings. Plurals ("1 track", "2 tracks") through the catalog's variations; strings built in code (`String(format:)`, interpolations, `Text(verbatim:)`) checked one by one. The UI copy guidelines (AGENTS.md) hold in both languages, and a longer Spanish label must not crowd its control (Settings › Visualizer already puts slider labels above). `make strings-export` and `make strings-import`; "Adding a language" in the README.
-- **Verify:** a WAV, an AIFF and an MP3 (CBR and VBR) import from Documents and on demand from WebDAV, with tags, cover, ReplayGain and an exact seek; an MP3 album plays gapless if the spike allows it; lyrics in a FLAC, an M4A and an MP3 show, synced when timed; the app in Spanish on the simulator (`make run ARGS="-AppleLanguages '(es)'"`: the inner quotes keep the parentheses from the recipe's shell), no label clipped.
 
 ### Phase 12: Subsonic and OpenSubsonic (D29)
 - [ ] Spike against Navidrome in Docker: its folders against the files' paths, and what the planner's diff (D8) can compare per file (size, a date).
