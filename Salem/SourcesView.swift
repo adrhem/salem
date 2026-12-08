@@ -341,9 +341,14 @@ private struct SourceDetail: View {
                         }
                         Button("Choose Folders…") { choosing = true }
                     } header: {
-                        Text("Folders")
+                        // The toggles' column, named where they are; each toggle says it to VoiceOver already.
+                        HStack {
+                            Text("Folders")
+                            Spacer()
+                            if !folders.isEmpty { Text("Keep Downloaded").accessibilityHidden(true) }
+                        }
                     } footer: {
-                        Text("On: kept downloaded. Off: downloaded when played.")
+                        Text("Off: downloaded when played.")
                     }
                 }
                 if !skipped.isEmpty {

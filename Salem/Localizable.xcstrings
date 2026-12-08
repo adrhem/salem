@@ -1153,6 +1153,16 @@
         }
       }
     },
+    "Keep Downloaded" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mantener descargadas"
+          }
+        }
+      }
+    },
     "Last 7 Days" : {
       "localizations" : {
         "es" : {
@@ -1653,6 +1663,16 @@
         }
       }
     },
+    "Off: downloaded when played." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No: se descargan al reproducir."
+          }
+        }
+      }
+    },
     "On" : {
       "localizations" : {
         "es" : {
@@ -1689,16 +1709,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "En este iPhone"
-          }
-        }
-      }
-    },
-    "On: kept downloaded. Off: downloaded when played." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sí: se mantiene descargada. No: se descarga al reproducirse."
           }
         }
       }
