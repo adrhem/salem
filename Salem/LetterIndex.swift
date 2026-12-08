@@ -78,9 +78,9 @@ struct LetterIndex: View {
 
     private static func spoken(_ section: IndexSection) -> String {
         switch section {
-        case .number: "Numbers and symbols"
+        case .number: String(localized: "Numbers and symbols")
         case .letter(let letter): String(letter)
-        case .otherScript: "Other scripts"
+        case .otherScript: String(localized: "Other scripts")
         }
     }
 

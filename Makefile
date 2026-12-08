@@ -16,10 +16,10 @@ DEVICE_APP = build/Build/Products/Debug-iphoneos/Salem.app
 BUNDLE_ID = /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier'
 
 .DEFAULT_GOAL := help
-.PHONY: help metal generate test bench build test-sim run run-synthetic sim-music fixtures device device-synthetic device-music hooks format lint check lsp clean
+.PHONY: help metal generate test bench build test-sim run run-synthetic sim-music fixtures device device-synthetic device-music hooks format lint strings-export strings-import check lsp clean
 
 help: ## List the targets
-	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-12s %s\n", $$1, $$2}'
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-15s %s\n", $$1, $$2}'
 
 metal: ## Install Xcode's Metal Toolchain if missing (~800 MB, once): the visualizer's shader needs it
 	xcodebuild -showComponent MetalToolchain | grep -q 'Status: installed' || xcodebuild -downloadComponent MetalToolchain
@@ -132,6 +132,18 @@ format: ## Format Swift sources in place
 
 lint: ## Lint Swift sources; fails on any warning
 	swift format lint --strict --recursive Salem Packages/SalemKit
+
+# Translations (plan D28): one XLIFF per language, which a translator edits without Xcode (or Weblate, Crowdin). LANG
+# is also the shell's locale, so strings-export takes it only from the command line.
+strings-export: generate ## Sync the String Catalogs with the code; write build/strings/<LANG>.xcloc (LANG=<code>)
+	@test "$(origin LANG)" = "command line" || { echo "Pass the language: make strings-export LANG=es"; exit 1; }
+	$(XCODEBUILD_BASE) -exportLocalizations -sdk iphonesimulator \
+		-localizationPath build/strings -exportLanguage $(LANG)
+
+strings-import: generate ## Read translations into the String Catalogs (XLIFF=<.xliff or .xcloc>; default: build/strings)
+	@for f in $(or $(XLIFF),build/strings/*.xcloc); do \
+		xcodebuild -importLocalizations -project Salem.xcodeproj -localizationPath "$$f" || exit 1; \
+	done
 
 check: lint test test-sim ## Everything a step must pass before a commit
 

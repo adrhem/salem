@@ -4,20 +4,18 @@ A native, simple and stable music player for iOS, built for large local librarie
 
 ## Features
 
-- **Lossless playback:** FLAC, ALAC and AAC in the background, with the lock screen, Control Center and headphone controls. Sample-exact seeks and gapless albums (FLAC is stored remuxed into MP4, verified bit for bit).
+- **Your files as they are:** FLAC, ALAC, AAC, MP3, WAV and AIFF in the background, with the lock screen, Control Center and headphone controls. Sample-exact seeks and gapless albums (FLAC is stored remuxed into MP4, verified bit for bit; MP3 is gapless when its encoder wrote a LAME header).
 - **ReplayGain** from your tags (e.g. rsgain): album gain in order, track gain shuffled, only ever lowering the volume.
 - **Playlists with their own rules:** every folder (subfolders included), album and custom playlist has its own shuffle, repeat and what happens when you come back to it. Least Played First, and Most Played over 7 days, 30 days or all time.
 - **A correct shuffle:** every cycle a fresh order that never starts with the track just played; each playlist's queue and position survive restarts. Up Next to reorder, remove or play next.
 - **Library:** albums, artists, folders and playlists as lists or grids of covers; search as you type, ignoring case and accents. Smooth with 20,000 tracks.
 - **Sync from your WebDAV server:** choose folders, keep them downloaded or play them on demand into a cache of the size you set. Files in two folders are stored once; Wi-Fi only if you want.
-- **Now Playing:** format and quality, AirPlay, an oscilloscope and a spectrum in sync with what you hear.
+- **Now Playing:** format and quality, AirPlay, embedded lyrics (synced when they carry timestamps; a tap on a line jumps to it), an oscilloscope and a spectrum in sync with what you hear.
+- **In English and Spanish.**
 - **CarPlay:** the car's Now Playing with shuffle and repeat. Salem's own CarPlay screens are built and wait for Apple's entitlement.
 
 ## Coming soon
 
-- WAV, AIFF and MP3
-- Embedded lyrics
-- Spanish
 - Subsonic servers (Navidrome and others)
 - iPad, Mac and Apple Watch
 
@@ -89,6 +87,15 @@ Then, once:
 ### Editor setup (VS Code)
 
 Install the recommended Swift extension. SourceKit-LSP understands `Packages/SalemKit` on its own; for the app target it needs xcode-build-server. Run `make lsp` once (it builds, then writes `Salem/buildServer.json`), then *Swift: Restart LSP Server*. The file must live in `Salem/`: at the repo root it would also claim the package's files, and `Package.swift` and the tests would show "No such module" errors. Completions for the app come from the last build, so build again after adding files or modules.
+
+### Adding a language
+
+The text lives in two String Catalogs in `Salem/`: `Localizable.xcstrings` (every screen, CarPlay included) and `InfoPlist.xcstrings` (the local network prompt). English is the source; SalemKit has no text of its own (plan D28). A translation needs no Xcode:
+
+1. `make strings-export LANG=fr` syncs the catalogs with the code and writes `build/strings/fr.xcloc`. Translate its `Localized Contents/fr.xliff` in any XLIFF editor, or upload it to Weblate or Crowdin. A count such as "%lld tracks" comes once per plural form the language has.
+2. `make strings-import` reads every `.xcloc` in `build/strings` back into the catalogs (`XLIFF=<file>` for one elsewhere).
+3. `make run ARGS="-AppleLanguages '(fr)'"` launches the simulator in that language: look for labels that no longer fit.
+4. Commit both catalogs.
 
 ## Contributing
 

@@ -29,7 +29,7 @@ struct NowPlayingView: View {
                     artwork(track, isPlaying: player.isPlaying)
                         .frame(maxHeight: .infinity)  // what's left: smaller on an SE, never pushing the controls out
                     VStack(spacing: 2) {
-                        Text(track.title ?? "Untitled").font(.title3.bold())
+                        Text(track.title ?? String(localized: "Untitled")).font(.title3.bold())
                         if let name = track.artist {
                             if let artist {
                                 Button(name) { go(to: artist) }.accessibilityHint("Shows their albums")
@@ -45,7 +45,8 @@ struct NowPlayingView: View {
                             FormatBadge(
                                 format: format, track: id,
                                 replayGain: replayGain
-                                    ? ReplayGain(tags: track.tags).summary(player.replayGainMode) : "Off")
+                                    ? ReplayGain(tags: track.tags).summary(player.replayGainMode)
+                                    : String(localized: "Off"))
                         }
                     }
                     HStack {
@@ -202,7 +203,7 @@ struct AirPlayButton: UIViewRepresentable {
         let picker = AVRoutePickerView()
         picker.prioritizesVideoDevices = false
         picker.tintColor = .secondaryLabel
-        picker.accessibilityLabel = "AirPlay"
+        picker.accessibilityLabel = String(localized: "AirPlay")
         return picker
     }
 
@@ -244,7 +245,7 @@ struct LyricsView: View {
                     ContentUnavailableView("No Lyrics", systemImage: "quote.bubble")
                 }
             }
-            .navigationTitle(track?.title ?? "Lyrics")
+            .navigationTitle(track?.title ?? String(localized: "Lyrics"))
             .navigationBarTitleDisplayMode(.inline)
         }
     }
@@ -382,18 +383,22 @@ struct UpNextView: View {
 
     private func row(_ track: Track, isCurrent: Bool) -> some View {
         TrackRow(
-            title: track.title ?? "Untitled", artist: track.artist, duration: track.duration, isCurrent: isCurrent,
+            title: track.title ?? String(localized: "Untitled"), artist: track.artist, duration: track.duration,
+            isCurrent: isCurrent,
             available: app.canPlay(track.blobID))
     }
 
     /// "Shuffled · Repeat All", "Least Played First · Repeat All"
     private var header: String {
         let rules = player.rules
-        let order = !rules.shuffle ? "In Order" : rules.leastPlayedFirst ? "Least Played First" : "Shuffled"
+        let order =
+            !rules.shuffle
+            ? String(localized: "In Order")
+            : rules.leastPlayedFirst ? String(localized: "Least Played First") : String(localized: "Shuffled")
         return switch rules.repeatMode {
         case .off: order
-        case .all: "\(order) · Repeat All"
-        case .one: "\(order) · Repeat One"
+        case .all: String(localized: "\(order) · Repeat All")
+        case .one: String(localized: "\(order) · Repeat One")
         }
     }
 }
@@ -446,9 +451,11 @@ extension AudioFormat {
 extension ReplayGain {
     /// What plays now: "Album −7.71 dB"; a positive gain isn't applied (plan D12, attenuation only).
     func summary(_ mode: Mode) -> String {
-        guard let gain = gain(mode) else { return "Not tagged" }
+        guard let gain = gain(mode) else { return String(localized: "Not tagged") }
         let decibels = gain.decibels.formatted(.number.precision(.fractionLength(2)).sign(strategy: .always()))
-        return "\(gain.mode == .album ? "Album" : "Track") \(decibels) dB\(gain.decibels > 0 ? ", not raised" : "")"
+        let shown =
+            gain.mode == .album ? String(localized: "Album \(decibels) dB") : String(localized: "Track \(decibels) dB")
+        return gain.decibels > 0 ? String(localized: "\(shown), not raised") : shown
     }
 }
 
@@ -460,18 +467,27 @@ struct FormatDetails: View {
 
     var body: some View {
         Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
-            row("Codec", "\(format.codec), \(format.isLossless ? "lossless" : "lossy")")
+            row(
+                "Codec",
+                format.isLossless
+                    ? String(localized: "\(format.codec), lossless") : String(localized: "\(format.codec), lossy"))
             if format.sampleRate > 0 {
                 row(
                     "Sample rate",
                     "\((Double(format.sampleRate) / 1000).formatted(.number.precision(.fractionLength(0...1)))) kHz")
             }
-            if let bitDepth = format.bitDepth { row("Bit depth", "\(bitDepth)-bit") }
+            if let bitDepth = format.bitDepth { row("Bit depth", String(localized: "\(bitDepth)-bit")) }
             if let channels = format.channels {
-                row("Channels", channels == 1 ? "Mono" : channels == 2 ? "Stereo" : "\(channels)")
+                row(
+                    "Channels",
+                    channels == 1
+                        ? String(localized: "Mono") : channels == 2 ? String(localized: "Stereo") : "\(channels)")
             }
             if let bitrate = format.bitrate { row("Bitrate", "\((bitrate / 1000).formatted()) kbps") }
-            row("Stored as", format.remuxed ? "Remuxed into MP4, sample-exact" : "The original file")
+            row(
+                "Stored as",
+                format.remuxed
+                    ? String(localized: "Remuxed into MP4, sample-exact") : String(localized: "The original file"))
             row("ReplayGain", replayGain)
             if let location {
                 row("Source", location.source)
@@ -482,7 +498,7 @@ struct FormatDetails: View {
         .padding()
     }
 
-    private func row(_ name: String, _ value: String) -> some View {
+    private func row(_ name: LocalizedStringKey, _ value: String) -> some View {
         GridRow {
             Text(name).foregroundStyle(.secondary)
             Text(value)
@@ -579,7 +595,7 @@ struct MiniPlayer: View {
                 .frame(width: 38, height: 38)
                 .clipShape(.rect(cornerRadius: 8))
             VStack(alignment: .leading, spacing: 1) {
-                Text(track?.title ?? "Untitled").font(.body.weight(.semibold))
+                Text(track?.title ?? String(localized: "Untitled")).font(.body.weight(.semibold))
                 if let artist = track?.artist {
                     Text(artist).font(.subheadline).foregroundStyle(.secondary)
                 }

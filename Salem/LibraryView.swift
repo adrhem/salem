@@ -64,11 +64,11 @@ protocol SortOrder: Hashable, CaseIterable where AllCases: RandomAccessCollectio
 extension AlbumOrder: SortOrder {
     var label: String {
         switch self {
-        case .artist: "Artist A–Z"
-        case .artistDescending: "Artist Z–A"
-        case .title: "Album A–Z"
-        case .titleDescending: "Album Z–A"
-        case .plays: "Most Played"
+        case .artist: String(localized: "Artist A–Z")
+        case .artistDescending: String(localized: "Artist Z–A")
+        case .title: String(localized: "Album A–Z")
+        case .titleDescending: String(localized: "Album Z–A")
+        case .plays: String(localized: "Most Played")
         }
     }
 }
@@ -90,9 +90,9 @@ extension AlbumOrder {
 extension FolderOrder: SortOrder {
     var label: String {
         switch self {
-        case .name: "Name A–Z"
-        case .nameDescending: "Name Z–A"
-        case .plays: "Most Played"
+        case .name: String(localized: "Name A–Z")
+        case .nameDescending: String(localized: "Name Z–A")
+        case .plays: String(localized: "Most Played")
         }
     }
 }
@@ -167,7 +167,7 @@ struct NewPlaylistButton: View {
 extension View {
     /// An alert asking for a playlist's name, starting from `name`; `button` waits until there's one.
     func nameAlert(
-        _ title: String, button: String, isPresented: Binding<Bool>, name: String = "",
+        _ title: LocalizedStringKey, button: LocalizedStringKey, isPresented: Binding<Bool>, name: String = "",
         done: @escaping (String) -> Void
     ) -> some View {
         modifier(NameAlert(title: title, button: button, isPresented: isPresented, initial: name, done: done))
@@ -175,8 +175,8 @@ extension View {
 }
 
 private struct NameAlert: ViewModifier {
-    let title: String
-    let button: String
+    let title: LocalizedStringKey
+    let button: LocalizedStringKey
     @Binding var isPresented: Bool
     let initial: String
     let done: (String) -> Void
@@ -204,6 +204,14 @@ enum Shelf: String, CaseIterable {
     case playlists = "Playlists"
     case albums = "Albums"
     case folders = "Folders"
+
+    var title: LocalizedStringResource {
+        switch self {
+        case .playlists: "Playlists"
+        case .albums: "Albums"
+        case .folders: "Folders"
+        }
+    }
 }
 
 /// The library's top: one of three shelves, picked at the top and remembered; search replaces it while typing.
@@ -242,7 +250,7 @@ struct LibraryHome: View {
     private func header(controls: Bool) -> some View {
         VStack(spacing: 10) {
             Picker("Show", selection: $shelf) {
-                ForEach(Shelf.allCases, id: \.self) { Text($0.rawValue) }
+                ForEach(Shelf.allCases, id: \.self) { Text($0.title) }
             }
             .pickerStyle(.segmented)
             // Playlists can be created from here even when there are none yet.
@@ -970,7 +978,7 @@ struct ArtistRow: View {
                     .clipShape(.circle)
                 VStack(alignment: .leading) {
                     Text(artist.name)
-                    Text(artist.albumCount == 1 ? "1 album" : "\(artist.albumCount) albums")
+                    Text("\(artist.albumCount) albums")
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
                 .lineLimit(1)
@@ -989,7 +997,7 @@ struct SongRow: View {
             Task { await app.play(found: track) }
         } label: {
             TrackRow(
-                title: track.title ?? "Untitled",
+                title: track.title ?? String(localized: "Untitled"),
                 artist: [track.artist, track.album].compactMap(\.self).joined(separator: " · "),
                 duration: track.duration, isCurrent: app.isCurrent(track.blobID),
                 available: app.canPlay(track.blobID))
