@@ -18,16 +18,16 @@ struct RootView: View {
     var body: some View {
         TabView(selection: $navigation.tab) {
             if sizeClass == .regular {
-                TabSection("Library") {
-                    ForEach(Shelf.allCases, id: \.self) { shelf in
-                        Tab(value: AppTab.shelf(shelf)) {
-                            LibraryView(tab: .shelf(shelf)) { LibraryHome(fixed: shelf) }
-                        } label: {
-                            Label {
-                                Text(shelf.title)
-                            } icon: {
-                                Image(systemName: shelf.systemImage)
-                            }
+                // Loose tabs, not a section: with the sidebar hidden, the tab bar shows a section as one tab that
+                // opens its first.
+                ForEach(Shelf.allCases, id: \.self) { shelf in
+                    Tab(value: AppTab.shelf(shelf)) {
+                        LibraryView(tab: .shelf(shelf)) { LibraryHome(fixed: shelf) }
+                    } label: {
+                        Label {
+                            Text(shelf.title)
+                        } icon: {
+                            Image(systemName: shelf.systemImage)
                         }
                     }
                 }
@@ -46,6 +46,7 @@ struct RootView: View {
                 .sectionActions {
                     Button("New Playlist", systemImage: "plus") { namingPlaylist = true }
                 }
+                .tabPlacement(.sidebarOnly)  // the Playlists shelf stands for it in the tab bar
             } else {
                 Tab("Library", systemImage: "music.note.square.stack", value: .library) {
                     LibraryView(tab: .library) { LibraryHome() }
