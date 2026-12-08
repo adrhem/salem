@@ -129,7 +129,7 @@ Reasons in [docs/plan.md](docs/plan.md), under the same number.
 | D23 | Most Played: an automatic playlist, top 100 over 7 days, 30 days or all time. |
 | D24 | Visualizer: a read-only tap on each item's mix, `vDSP` FFT, drawn on the GPU in place of the cover. |
 | D25 | Listen without downloading = download on play into a cache of a size the user sets; provisional IDs until the SHA-256 is known; no streaming. |
-| D26 | Audio formats: one `AudioFileFormat` type per format; one ID3 reader for MP3, WAV and AIFF; native only; WAV and AIFF stored as they are; MP3 by a spike. |
+| D26 | Audio formats: one `AudioFileFormat` type per format; one ID3 reader for MP3, WAV and AIFF; native only; WAV, AIFF and MP3 stored as they are; MP3 opened with precise timing (gapless from its LAME header). |
 | D27 | Lyrics: embedded only, synced when they carry LRC timestamps; no online lookup. |
 | D28 | Localization: String Catalogs, English source, Spanish first; SalemKit returns values, the app words them; XLIFF through `make`. |
 | D29 | Subsonic and OpenSubsonic as the second backend (`download`, never `stream`); no server of our own; several clouds through rclone's `union`. |

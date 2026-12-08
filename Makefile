@@ -66,6 +66,8 @@ fixtures: ## Regenerate the tiny audio test fixtures (needs `brew install ffmpeg
 # tagged.aiff: the tone with an ID3v2.4 chunk after the audio (UTF-8, number/total, TXXX ReplayGain, USLT, the PNG).
 # stereo24.aiff: 24-bit stereo at 96 kHz with an ID3v2.3 chunk (a UTF-16 title). sowt.aiff: AIFF-C, little-endian.
 # tagged.wav: the tone with RIFF INFO tags, before the audio.
+# tagged.mp3: the tone in stereo VBR with an ID3v2.3 tag and a LAME header (no -bitexact: it writes one Core Audio
+# ignores; in mono the header frame is too small for it). cbr22.mp3: CBR MPEG-2 at 22,050 Hz, no header and no tag.
 	@tmp="$$(mktemp -d)"; trap 'rm -rf "$$tmp"' EXIT; set -e; mkdir -p '$(FIXTURES)'; \
 	ffmpeg -v error -f lavfi -i 'sine=frequency=440:sample_rate=44100' -t 0.1 -ac 1 -c:a pcm_s16le -bitexact "$$tmp/tone.wav"; \
 	ffmpeg -v error -f lavfi -i 'color=red:size=2x2' -frames:v 1 "$$tmp/cover.png"; \
@@ -95,6 +97,12 @@ fixtures: ## Regenerate the tiny audio test fixtures (needs `brew install ffmpeg
 	ffmpeg -v error -y -i "$$tmp/tone.wav" -c:a pcm_s16le -f aiff -bitexact '$(FIXTURES)/sowt.aiff'; \
 	ffmpeg -v error -y -i "$$tmp/tone.wav" -c:a pcm_s16le -metadata 'title=Tíme ✓' -metadata artist=One \
 		-metadata album=Fixtures -metadata track=4 -metadata date=1973 -bitexact '$(FIXTURES)/tagged.wav'; \
+	ffmpeg -v error -y -i "$$tmp/tone.wav" -i "$$tmp/cover.png" -map 0 -map 1 -ac 2 -c:a libmp3lame -q:a 0 -c:v copy \
+		-disposition:v attached_pic -id3v2_version 3 -metadata 'title=Tíme ✓' -metadata artist=One \
+		-metadata album=Fixtures -metadata track=4/10 -metadata 'REPLAYGAIN_TRACK_GAIN=-7.20 dB' \
+		-metadata 'lyrics=[00:00.05]Línea ✓' '$(FIXTURES)/tagged.mp3'; \
+	ffmpeg -v error -y -f lavfi -i 'sine=frequency=440:sample_rate=22050' -t 0.2 -ac 2 -c:a libmp3lame -b:a 64k \
+		-write_xing 0 -id3v2_version 0 -bitexact '$(FIXTURES)/cbr22.mp3'; \
 	ls -l '$(FIXTURES)'
 
 device: generate ## Build, install and launch on a connected iPhone (DEVICE=<UDID>)

@@ -17,7 +17,9 @@ protocol AudioFileFormat: SendableMetatype {
     static func store(_ original: URL, at destination: URL) async throws -> TrackMetadata
 }
 
-let audioFileFormats: [any AudioFileFormat.Type] = [FLACFile.self, M4AFile.self, WAVFile.self, AIFFFile.self]
+let audioFileFormats: [any AudioFileFormat.Type] = [
+    FLACFile.self, M4AFile.self, WAVFile.self, AIFFFile.self, MP3File.self,
+]
 
 extension AudioFileFormat {
     /// Clones `original` to `destination` (on APFS the clone shares its disk blocks) and reads it, the whole file at

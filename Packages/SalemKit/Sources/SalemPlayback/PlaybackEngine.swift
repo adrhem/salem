@@ -155,8 +155,11 @@ public final class AVQueuePlayerEngine: PlaybackEngine {
         next = item
     }
 
+    /// Precise timing makes a VBR MP3 seek to the exact sample (plan D26); MP4 and WAV have exact tables already, so
+    /// it costs them nothing.
     static func item(_ url: URL, volume: Float) -> AVPlayerItem {
-        let item = AVPlayerItem(url: url)
+        let item = AVPlayerItem(
+            asset: AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true]))
         item.audioMix = mix(volume)
         return item
     }
@@ -165,8 +168,9 @@ public final class AVQueuePlayerEngine: PlaybackEngine {
     /// attenuates (AVFoundation clamps the volume to 0…1).
     static func mix(_ volume: Float, tap: MTAudioProcessingTap? = AudioTap.processor()) -> AVAudioMix {
         // ponytail: the audio is assumed to be track 1, as the track's ID isn't known without loading the asset. True
-        // of Salem's FLAC-in-MP4 (one track) and of M4A files from iTunes and ffmpeg (a cover is an atom, not a
-        // track); audio in another track plays at full volume. Upgrade: store the audio track's ID at import.
+        // of Salem's FLAC-in-MP4 (one track), of M4A files from iTunes and ffmpeg (a cover is an atom, not a track),
+        // and of MP3, WAV and AIFF; audio in another track plays at full volume. Upgrade: store the audio track's ID
+        // at import.
         let parameters = AVMutableAudioMixInputParameters()
         parameters.trackID = 1
         if volume < 1 { parameters.setVolume(volume, at: .zero) }

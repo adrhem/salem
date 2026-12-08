@@ -150,10 +150,14 @@ protocol AudioFileFormat {
 | FLAC | remuxed into MP4 (D2), as today | Vorbis comments, our parser (D3) |
 | M4A (AAC, ALAC) | cloned, as today | iTunes atoms through AVFoundation |
 | WAV, AIFF | as they are (`blob.fileExtension` already holds the extension: no migration) | the `id3 ` chunk, else WAV's RIFF `INFO` |
-| MP3 | decided by a spike | ID3v2 |
+| MP3 | as it is, opened with precise timing (the spike below) | ID3v2 |
 
 - **WAV and AIFF** are PCM: exact seeks and gapless natively. Read by ranges, their chunks are walked by their headers, as an M4A's boxes are; an `id3 ` chunk after the audio is a second range. They take about twice FLAC's space: encoding them losslessly to ALAC at sync is left for when space bites (a `ponytail:` where they're stored). A float WAV couldn't go to ALAC anyway.
 - **MP3:** a VBR file may seek approximately, and gapless needs the encoder's delay and padding (the LAME header). The spike, with D2's tools (seek tap, split tones), first tries playing it as it is with precise timing (`AVURLAssetPreferPreciseDurationAndTimingKey`), then remuxing it into MP4 with an edit list from the LAME header, as D2 did for FLAC. Read by ranges: ID3v2 states its size in its header, and the first frame's Xing or VBRI header gives the length.
+- **MP3 spike (Phase 11).** On the Mac, whose Core Audio parses and decodes MP3 as the iPhone's does; LAME 3.99 (a store's album) and 4.0, V0 and 320, with and without the Xing/Info header. Played as it is, it passed, so there's no remux:
+  - **Seeks:** with precise timing, every measurable one of 20 into a 47-minute file landed on its sample, VBR or CBR, header or not (the tap's audio cross-correlated with a sequential decode; three targets fell in silence). Without it, VBR landed up to 7 s off; CBR stayed exact. The first far seek builds the frame table: about 1 s at minute 33 of a 93 MB file on a Mac, then 40 ms.
+  - **Gapless:** Core Audio reads the LAME header's delay and padding, decodes exactly the original's samples and starts on its first one. Through `AVQueuePlayer`, a transition between two tracks measured the same as between the same tracks as WAV. Without the header nothing says what to trim: up to 2,000 samples more, a gap at each transition, as in any player.
+  - So every item opens with precise timing; for MP4 and WAV, whose tables are exact already, it costs nothing.
 - Out of scope: Ogg Vorbis, which iOS doesn't play natively.
 
 ### D27. Lyrics: embedded only (Phase 11)
@@ -212,7 +216,7 @@ Simplest first, one commit per step. If the MP3 spike goes badly, MP3 moves to a
 - [x] The format contract (D26) with FLAC and M4A only, no change in behavior: the existing tests are the net.
 - [x] Embedded lyrics (D27): the LRC reader in SalemCore (pure, tested), the view from Now Playing's bottom bar.
 - [x] WAV and AIFF: the ID3 reader, the RIFF and IFF chunk walk (whole file and by ranges), their fixtures.
-- [ ] MP3: the spike (seeks with the seek tap, gapless with split tones, CBR and VBR, with and without a LAME header), then the format.
+- [x] MP3: the spike (seeks with the seek tap, gapless with split tones, CBR and VBR, with and without a LAME header), then the format.
 - [ ] Spanish (D28), last so it collects this phase's strings: every screen, CarPlay and the Info.plist strings. Plurals ("1 track", "2 tracks") through the catalog's variations; strings built in code (`String(format:)`, interpolations, `Text(verbatim:)`) checked one by one. The UI copy guidelines (AGENTS.md) hold in both languages, and a longer Spanish label must not crowd its control (Settings › Visualizer already puts slider labels above). `make strings-export` and `make strings-import`; "Adding a language" in the README.
 - **Verify:** a WAV, an AIFF and an MP3 (CBR and VBR) import from Documents and on demand from WebDAV, with tags, cover, ReplayGain and an exact seek; an MP3 album plays gapless if the spike allows it; lyrics in a FLAC, an M4A and an MP3 show, synced when timed; the app in Spanish on the simulator (`make run ARGS="-AppleLanguages '(es)'"`: the inner quotes keep the parentheses from the recipe's shell), no label clipped.
 
