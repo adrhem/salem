@@ -103,6 +103,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             systemControls = SystemControls(controller: player, database: database, artwork: artwork)
             self.player = player
             Task {
+                // Its top folder shows this name: given at every launch, it follows the user's language (plan D28).
+                _ = try? await database.documentsSource(named: String(localized: "On This iPhone"))
                 hiddenFromAlbums = (try? await database.foldersHiddenFromAlbums()) ?? []
                 notDownloaded = (try? await database.notDownloaded()) ?? []
                 await reloadPlaylists()

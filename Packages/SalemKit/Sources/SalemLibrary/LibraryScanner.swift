@@ -55,9 +55,9 @@ public struct LibraryScanner: Sendable {
 
     public struct Failure: Equatable, Sendable {
         public var path: String
-        public var reason: String
+        public var reason: ImportError
 
-        public init(path: String, reason: String) {
+        public init(path: String, reason: ImportError) {
             self.path = path
             self.reason = reason
         }
@@ -103,10 +103,10 @@ public struct LibraryScanner: Sendable {
                 if retryingFailures {
                     suspects.append(file)
                 } else {
-                    report.failures.append(Failure(path: file.path, reason: Self.crashedReason))
+                    report.failures.append(Failure(path: file.path, reason: .stoppedTheApp))
                 }
             case let reason? where !retryingFailures:
-                report.failures.append(Failure(path: file.path, reason: reason))
+                report.failures.append(Failure(path: file.path, reason: ImportError(saved: reason)))
             default: batch.append(file)
             }
         }
@@ -142,8 +142,6 @@ public struct LibraryScanner: Sendable {
         return report
     }
 
-    static let crashedReason = "The app stopped twice while importing it."
-
     /// Imports at once. Each one hashes, remuxes and decodes on its own core; a phone has six, and the UI and the
     /// music playing need theirs.
     static let parallelImports = 3
@@ -175,7 +173,13 @@ public struct LibraryScanner: Sendable {
     ) async throws -> Failure? {
         let previous = try await attempt(of: file, sourceID: sourceID)
         return try await importFile(file, sourceID: sourceID, marker: Self.marker(after: previous?.reason)) {
-            try await addTags(file, sourceID: sourceID, read: read)
+            try await addTags(file, sourceID: sourceID) { range in
+                do {
+                    return try await read(range)
+                } catch let error where !(error is RemoteSourceError || error is CancellationError) {
+                    throw ImportError.server
+                }
+            }
         }
     }
 
@@ -185,8 +189,8 @@ public struct LibraryScanner: Sendable {
         guard let attempt = try await attempt(of: file, sourceID: sourceID), !retryingFailures else { return nil }
         switch attempt.reason {
         case nil, Self.importingAlone?: return nil  // stopped the app once: once more
-        case Self.importingAgain?: return Failure(path: file.path, reason: Self.crashedReason)
-        case let reason?: return Failure(path: file.path, reason: reason)
+        case Self.importingAgain?: return Failure(path: file.path, reason: .stoppedTheApp)
+        case let reason?: return Failure(path: file.path, reason: ImportError(saved: reason))
         }
     }
 
@@ -211,8 +215,8 @@ public struct LibraryScanner: Sendable {
                     switch attempt.reason {
                     // The app stopped during its import once, maybe with others: the next job tries it again alone.
                     case nil, Self.importingAlone?: nil
-                    case Self.importingAgain?: Failure(path: attempt.path, reason: Self.crashedReason)
-                    case let reason?: Failure(path: attempt.path, reason: reason)
+                    case Self.importingAgain?: Failure(path: attempt.path, reason: .stoppedTheApp)
+                    case let reason?: Failure(path: attempt.path, reason: ImportError(saved: reason))
                     }
                 }
         }
@@ -238,10 +242,11 @@ public struct LibraryScanner: Sendable {
             try await database.writer.write { _ = try attempt.delete($0) }
             throw error
         } catch {
+            let reason = ImportError(error)
             var failed = attempt
-            failed.reason = error.localizedDescription
+            failed.reason = reason.saved
             try await database.writer.write { [failed] in try failed.save($0) }
-            return Failure(path: file.path, reason: failed.reason ?? "")
+            return Failure(path: file.path, reason: reason)
         }
     }
 
@@ -251,7 +256,8 @@ public struct LibraryScanner: Sendable {
         var path: String
         var size: Int64
         var modified: Date
-        /// Why it failed; nil while it's being imported (`importingAlone` when alone), or if the app stopped then.
+        /// Why it failed (`ImportError.saved`); nil while it's being imported (`importingAlone` when alone), or if the
+        /// app stopped then.
         var reason: String?
         /// The server's ETag for this version; nil for Documents, and for attempts before the v3 migration.
         var etag: String? = nil
@@ -396,5 +402,50 @@ public struct LibraryScanner: Sendable {
                 }
             }
         }
+    }
+}
+
+/// Why a file couldn't be added: a value, worded by the app (plan D28). Saved with the file's attempt, so it's skipped
+/// until it changes.
+public enum ImportError: Error, Equatable, Sendable {
+    /// Not what its extension says, or cut short.
+    case damaged
+    /// An encoding Salem doesn't play: ADPCM in a WAV, a compressed AIFF-C.
+    case notSupported
+    /// A FLAC whose remux wouldn't decode to the same audio (plan D2).
+    case changesAudio
+    /// It stopped the app twice while being imported.
+    case stoppedTheApp
+    /// Its server couldn't send it, for a reason other than a wrong password or no connection.
+    case server
+    /// Any other error, in the system's words when it happened (a full disk); also a reason saved as text, before
+    /// these values.
+    case other(String)
+
+    public init(_ error: any Error) {
+        self =
+            switch error {
+            case let error as ImportError: error
+            case FLACError.audioMismatch: .changesAudio
+            case is FLACError, CocoaError.fileReadCorruptFile: .damaged
+            case CocoaError.fileReadUnsupportedScheme: .notSupported
+            default: .other(error.localizedDescription)
+            }
+    }
+
+    /// As `importAttempt.reason` keeps it. `stoppedTheApp` has its own marks (`LibraryScanner.importingAgain`).
+    var saved: String {
+        switch self {
+        case .damaged: "damaged"
+        case .notSupported: "notSupported"
+        case .changesAudio: "changesAudio"
+        case .stoppedTheApp: LibraryScanner.importingAgain
+        case .server: "server"
+        case .other(let words): words
+        }
+    }
+
+    init(saved: String) {
+        self = [Self.damaged, .notSupported, .changesAudio, .server].first { $0.saved == saved } ?? .other(saved)
     }
 }

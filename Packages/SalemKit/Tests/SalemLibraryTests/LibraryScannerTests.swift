@@ -107,7 +107,7 @@ struct LibraryScannerTests {
         try corrupt.write(to: url)
         try FileManager.default.setAttributes([.modificationDate: modified], ofItemAtPath: url.path)
         let first = try await scanner.scan(documents)
-        #expect(first.failures.count == 1)
+        #expect(first.failures.map(\.reason) == [.damaged])
         let source = try await scanner.database.documentsSource().id!
         #expect(try await scanner.skippedFiles(of: source) == first.failures)
 
@@ -250,7 +250,7 @@ struct LibraryScannerTests {
         let culprit = try #require(files.first { $0.path == "culprit.m4a" })
         let once = try #require(files.first { $0.path == "once.flac" })
         #expect(try await scanner.previousFailure(of: once, sourceID: sourceID, retryingFailures: false) == nil)
-        let skipped = [LibraryScanner.Failure(path: "culprit.m4a", reason: LibraryScanner.crashedReason)]
+        let skipped = [LibraryScanner.Failure(path: "culprit.m4a", reason: .stoppedTheApp)]
         #expect(try await scanner.skippedFiles(of: sourceID) == skipped)
         #expect(
             try await scanner.previousFailure(of: culprit, sourceID: sourceID, retryingFailures: false) == skipped[0])

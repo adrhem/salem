@@ -242,12 +242,12 @@ public final class SyncCenter {
 
     /// Why `track`, not on this device, can't be downloaded now (plan D25): no connection, Download on Wi-Fi Only, or
     /// its server out of reach. Nil when it can.
-    public func downloadBlocked(_ track: TrackID) -> String? {
-        if isOffline { return OnDemandError.offline.localizedDescription }
-        if isOnlyExpensiveNetwork && wifiOnly { return OnDemandError.wifiOnly.localizedDescription }
+    public func downloadBlocked(_ track: TrackID) -> OnDemandError? {
+        if isOffline { return .offline }
+        if isOnlyExpensiveNetwork && wifiOnly { return .wifiOnly }
         // ponytail: only a provisional ID names its server; an evicted track counts as in reach. Exact: its paths'.
         if let source = Blob.location(ofProvisional: track)?.sourceID, unreachable.contains(source) {
-            return RemoteSourceError.unreachable.localizedDescription
+            return .unreachable
         }
         return nil
     }
@@ -255,7 +255,7 @@ public final class SyncCenter {
     // MARK: Internals
 
     private func fetchNow(_ track: TrackID) async throws -> TrackID {
-        if let blocked = downloadBlocked(track) { throw OnDemandError.blocked(blocked) }
+        if let blocked = downloadBlocked(track) { throw blocked }
         guard let entry = try library.database.serverEntry(of: track),
             let source = try await library.database.source(entry.sourceID)
         else { throw OnDemandError.notOnAServer }
@@ -347,21 +347,12 @@ public final class SyncCenter {
 }
 
 /// Why a track can't be downloaded to play, besides the server's own errors.
-public enum OnDemandError: LocalizedError {
+public enum OnDemandError: Error, Equatable {
     case offline
     /// Download on Wi-Fi Only is on and the only connection is cellular data or a hotspot.
     case wifiOnly
+    /// Its server is out of reach (`unreachable`).
+    case unreachable
     /// No server holds it anymore.
     case notOnAServer
-    /// Out of reach now, as `downloadBlocked` says.
-    case blocked(String)
-
-    public var errorDescription: String? {
-        switch self {
-        case .offline: "No network connection."
-        case .wifiOnly: "Download on Wi-Fi Only is on."
-        case .notOnAServer: "It's no longer on the server."
-        case .blocked(let reason): reason
-        }
-    }
 }

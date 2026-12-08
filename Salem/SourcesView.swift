@@ -176,7 +176,7 @@ struct SourceStatus {
         case .finished(let report)?:
             switch report.stopped {
             case .unauthorized?:
-                text = RemoteSourceError.unauthorized.localizedDescription
+                text = message(for: RemoteSourceError.unauthorized)
                 isProblem = true
                 action = .signIn
                 return
@@ -184,7 +184,7 @@ struct SourceStatus {
                 text = "Waiting for Wi-Fi"
                 return
             case .unreachable?:
-                text = RemoteSourceError.unreachable.localizedDescription
+                text = message(for: RemoteSourceError.unreachable)
                 isProblem = true
                 return
             case .notEnoughSpace(let needed, let available)?:
@@ -407,7 +407,7 @@ private struct SkippedRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(failure.path).lineLimit(2).truncationMode(.middle)
-            Text(failure.reason).font(.subheadline).foregroundStyle(.secondary)
+            Text(message(for: failure.reason)).font(.subheadline).foregroundStyle(.secondary)
         }
     }
 }
@@ -605,7 +605,7 @@ private struct ServerForm: View {
                 connected = Connected(source: source, password: check, remote: remote)
             }
         } catch {
-            self.error = error.localizedDescription
+            self.error = message(for: error)
         }
     }
 }
@@ -636,7 +636,7 @@ private struct FolderChooser: View {
                 } else {
                     ContentUnavailableView(
                         "Sign In First", systemImage: "key",
-                        description: Text(RemoteSourceError.unauthorized.localizedDescription))
+                        description: Text(message(for: RemoteSourceError.unauthorized)))
                 }
             }
             .toolbar {
@@ -721,7 +721,7 @@ private struct FolderBrowser: View {
             folders = try await remote.list(path).filter(\.isDirectory).map(\.path)
                 .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
         } catch {
-            self.error = error.localizedDescription
+            self.error = message(for: error)
         }
     }
 }

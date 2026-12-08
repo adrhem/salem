@@ -77,6 +77,7 @@ Adding a module: create `Sources/<Name>/` and `Tests/<Name>Tests/` with at least
 - Dependencies through SPM only, MIT/BSD/Apache-compatible (LGPL only with an approved plan, D7), pinned with `exact:` in `Package.swift` (the generated project, which would hold `Package.resolved`, isn't committed). Each one goes in the Decision log and `THIRD_PARTY_NOTICES.md`.
 - Never commit music. Test fixtures are tiny generated files under `Tests/**/Fixtures/`.
 - **Schema changes are new migrations** appended to `LibraryDatabase.migrator`; an applied migration is never edited, so a library survives an update. Debug builds erase a database whose applied migrations changed (a safety net only).
+- **No UI text in SalemKit** (D28): it throws and returns values (an error enum, a notice's kind), and the app words them in [Salem/Wording.swift](Salem/Wording.swift), so the app's String Catalog is the only one. A failure saved in the database is saved as a value too.
 - `ponytail:` comments mark deliberate simplifications with a known ceiling and an upgrade path.
 
 ## UI copy & Settings guidelines

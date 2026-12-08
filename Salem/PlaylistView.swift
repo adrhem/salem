@@ -20,7 +20,7 @@ struct FolderView: View {
 
     var body: some View {
         let queue = app.shownQueue(of: .folder(folder), saved: savedQueue)
-        let title = summary?.title ?? folder.name  // the source's name for its top
+        let title = summary?.name ?? folder.name  // the source's name for its top
         let count = contents.trackIDs(includeSubfolders: rules.includeSubfolders).count
         let searching = !query.allSatisfy(\.isWhitespace)
         // Shuffled or searched: every track it plays; else its own, under its subfolders.
@@ -31,7 +31,7 @@ struct FolderView: View {
             if !searching {
                 Section {
                     PlaylistHeader(
-                        source: .folder(folder), title: title, subtitle: summary?.subtitle,
+                        source: .folder(folder), title: title, subtitle: summary?.detail,
                         details: count == 1 ? "1 track" : "\(count) tracks", artworkIDs: summary?.artworkIDs ?? [],
                         placeholder: "folder", canPlay: count > 0)
                 }
@@ -181,7 +181,7 @@ struct CustomPlaylistView: View {
     }
 
     var body: some View {
-        let title = summary?.title ?? ""
+        let title = summary?.name ?? ""
         let count = entries?.count ?? 0
         let queue = app.shownQueue(of: source, saved: savedQueue)
         let played = Set(queue?.played ?? [])

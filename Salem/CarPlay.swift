@@ -202,11 +202,11 @@ final class CarPlayScene: UIResponder, CPTemplateApplicationSceneDelegate,
         let detail: String? =
             switch summary.source {
             case .custom: "Playlist"
-            case .folder: summary.subtitle ?? "Folder"
-            case .album: summary.subtitle
-            case .mostPlayed: summary.subtitle
+            case .folder: summary.detail ?? "Folder"
+            case .album: summary.detail
+            case .mostPlayed: summary.detail
             }
-        let item = CPListItem(text: summary.title, detailText: detail)
+        let item = CPListItem(text: summary.name, detailText: detail)
         item.playingIndicatorLocation = .trailing
         item.handler = { [weak self] _, completion in
             Task {

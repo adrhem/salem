@@ -215,7 +215,7 @@ extension LibraryDatabase {
             let artworkIDs =
                 try shuffledCovers(of: source, db)
                 ?? covers(of: mostPlayed(period, now: .now, limit: 100, db).map(\.track), db)
-            return PlaylistSummary(source: source, title: "Most Played", subtitle: period.title, artworkIDs: artworkIDs)
+            return PlaylistSummary(source: source, title: "", artworkIDs: artworkIDs)  // named by the app (plan D28)
         }
     }
 

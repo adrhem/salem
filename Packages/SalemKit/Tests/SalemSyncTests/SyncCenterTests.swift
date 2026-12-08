@@ -187,16 +187,16 @@ struct SyncCenterTests {
         var changes = 0
         center.onAvailabilityChanged = { changes += 1 }
         center.networkChanged(available: false, expensive: false)
-        #expect(center.downloadBlocked(track) == "No network connection.")
+        #expect(center.downloadBlocked(track) == .offline)
         center.networkChanged(available: true, expensive: true)
-        #expect(center.downloadBlocked(track) == "Download on Wi-Fi Only is on.")
+        #expect(center.downloadBlocked(track) == .wifiOnly)
         center.wifiOnly = false
         #expect(center.downloadBlocked(track) == nil)
 
         servers["A"]!.put("Music/1.m4a", Data("x".utf8))
         servers["A"]!.failDownload("Music/1.m4a", with: [RemoteSourceError.unreachable])
         await #expect(throws: RemoteSourceError.unreachable) { try await center.download(track) }
-        #expect(center.downloadBlocked(track) == RemoteSourceError.unreachable.localizedDescription)
+        #expect(center.downloadBlocked(track) == .unreachable)
         center.networkChanged(available: true, expensive: false)
         #expect(center.downloadBlocked(track) == nil)
         // Offline; online but only cellular; Wi-Fi only off; the server out of reach; Wi-Fi, and the server back.

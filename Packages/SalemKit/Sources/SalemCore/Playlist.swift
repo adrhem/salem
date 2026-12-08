@@ -49,15 +49,6 @@ public enum PlaylistSource: Codable, Hashable, Sendable {
 public enum PlayPeriod: String, Codable, CaseIterable, Sendable {
     case week, month, allTime
 
-    /// "Last 7 Days"
-    public var title: String {
-        switch self {
-        case .week: "Last 7 Days"
-        case .month: "Last 30 Days"
-        case .allTime: "All Time"
-        }
-    }
-
     /// The first moment counted, `now` minus 7 or 30 days; nil for all time.
     public func start(now: Date) -> Date? {
         switch self {

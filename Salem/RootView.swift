@@ -151,5 +151,5 @@ private struct NoticeBanner: ViewModifier {
     }
 
     /// Download on Wi-Fi Only kept the track from playing: a tap opens the setting, in Settings › Sync.
-    private var opensSettings: Bool { shown?.detail == OnDemandError.wifiOnly.localizedDescription }
+    private var opensSettings: Bool { shown?.error as? OnDemandError == .wifiOnly }
 }

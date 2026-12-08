@@ -130,7 +130,7 @@ public struct SyncRunner: Sendable {
         let file = LibraryScanner.File(
             url: local, path: entry.path, size: entry.size, modified: entry.modified, etag: entry.etag)
         if let failure = try await library.importAlone(file, sourceID: sourceID) {
-            throw NotStored(reason: failure.reason)
+            throw failure.reason
         }
         guard let id = try library.database.trackID(sourceID: sourceID, path: entry.path) else {
             throw CocoaError(.fileNoSuchFile)  // removed by a sync meanwhile
@@ -228,7 +228,7 @@ public struct SyncRunner: Sendable {
                         report.stopped = report.stopped ?? stop
                         group.cancelAll()
                     } else {
-                        report.failures.append(.init(path: file.path, reason: error.localizedDescription))
+                        report.failures.append(.init(path: file.path, reason: ImportError(error)))
                     }
                 }
             }
@@ -237,19 +237,21 @@ public struct SyncRunner: Sendable {
     }
 
     /// Downloads `entry` to `local` and checks its size, in up to 3 attempts 1 and 2 seconds apart (plan D8.7). A
-    /// wrong password isn't tried again.
+    /// wrong password isn't tried again. The server's own errors, and a download cut short or changed meanwhile (another
+    /// size than listed), throw `ImportError.server`.
     private func download(_ entry: RemoteEntry, to local: URL, attempts: Int = 3) async throws {
         for attempt in 1... {
             do {
                 try await remote.download(entry, to: local)
                 let size = (try FileManager.default.attributesOfItem(atPath: local.path)[.size] as? NSNumber)?
                     .int64Value
-                guard size == entry.size else { throw SizeMismatch(expected: entry.size, received: size ?? 0) }
+                guard size == entry.size else { throw ImportError.server }
                 return
             } catch {
                 guard attempt < attempts, error as? RemoteSourceError != .unauthorized, !(error is CancellationError)
                 else {
-                    throw error
+                    throw error is RemoteSourceError || error is CancellationError || error is CocoaError
+                        ? error : ImportError.server
                 }
                 try await sleep(.seconds(1 << (attempt - 1)))
             }
@@ -263,19 +265,4 @@ public struct SyncRunner: Sendable {
         case nil: nil
         }
     }
-}
-
-/// A file downloaded to play that couldn't be stored: `reason` says why.
-struct NotStored: LocalizedError {
-    let reason: String
-
-    var errorDescription: String? { reason }
-}
-
-/// A download that ended with another size than the listing said: cut short, or changed meanwhile.
-struct SizeMismatch: LocalizedError {
-    let expected: Int64
-    let received: Int64
-
-    var errorDescription: String? { "The download was cut short or changed on the server." }
 }

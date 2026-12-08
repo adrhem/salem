@@ -431,7 +431,7 @@ struct PlaylistTile: View {
                     .disabled(hidden && !app.hiddenFromAlbums.contains(folder))
                 }
             }
-            .customPlaylistActions(summary.source, name: summary.title, renaming: $renaming, deleting: $deleting)
+            .customPlaylistActions(summary.source, name: summary.name, renaming: $renaming, deleting: $deleting)
             // VoiceOver focuses the link, not the play button inside it.
             .accessibilityAction(named: "Play") { Task { await app.play(summary.source) } }
             .accessibilityAction(named: "Shuffle") { Task { await app.shuffle(summary.source) } }
@@ -442,20 +442,20 @@ struct PlaylistTile: View {
     private var row: some View {
         HStack(spacing: 12) {
             PlaylistCover(
-                source: summary.source, title: summary.title, artworkIDs: summary.artworkIDs, size: 48,
+                source: summary.source, title: summary.name, artworkIDs: summary.artworkIDs, size: 48,
                 placeholder: placeholder
             )
             .frame(width: 48, height: 48)
             .clipShape(.rect(cornerRadius: 6))
             VStack(alignment: .leading) {
-                Text(summary.title).foregroundStyle(isPlaying ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
-                if showsKind || summary.subtitle != nil {
+                Text(summary.name).foregroundStyle(isPlaying ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+                if showsKind || summary.detail != nil {
                     subtitle.font(.subheadline).foregroundStyle(.secondary)
                 }
             }
             .lineLimit(1)
             Spacer()
-            PlayOrPlaying(isCurrent: isPlaying, title: summary.title) { await app.play(summary.source) }
+            PlayOrPlaying(isCurrent: isPlaying, title: summary.name) { await app.play(summary.source) }
             if !inList { Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary) }
         }
         .contentShape(.rect)
@@ -464,17 +464,17 @@ struct PlaylistTile: View {
     private var cell: some View {
         VStack(alignment: .leading, spacing: 2) {
             PlaylistCover(
-                source: summary.source, title: summary.title, artworkIDs: summary.artworkIDs, size: 200,
+                source: summary.source, title: summary.name, artworkIDs: summary.artworkIDs, size: 200,
                 placeholder: placeholder
             )
             .clipShape(.rect(cornerRadius: 10))
             .overlay(alignment: .bottomTrailing) {
-                PlayOrPlaying(isCurrent: isPlaying, title: summary.title) { await app.play(summary.source) }
+                PlayOrPlaying(isCurrent: isPlaying, title: summary.name) { await app.play(summary.source) }
                     .background(.regularMaterial, in: .circle)
                     .padding(4)
             }
             .padding(.bottom, 6)
-            Text(summary.title).font(.subheadline.weight(.semibold))
+            Text(summary.name).font(.subheadline.weight(.semibold))
                 .foregroundStyle(isPlaying ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
             subtitle.font(.footnote).foregroundStyle(.secondary)
         }
@@ -486,9 +486,9 @@ struct PlaylistTile: View {
     @ViewBuilder private var subtitle: some View {
         switch (showsKind, summary.source) {
         case (true, .custom): Label("Playlist", systemImage: "music.note.list")
-        case (true, .folder): Label(summary.subtitle ?? "Folder", systemImage: "folder")
-        case (true, .mostPlayed): Label(summary.subtitle ?? "", systemImage: "chart.bar")
-        default: Text(summary.subtitle ?? " ")
+        case (true, .folder): Label(summary.detail ?? "Folder", systemImage: "folder")
+        case (true, .mostPlayed): Label(summary.detail ?? "", systemImage: "chart.bar")
+        default: Text(summary.detail ?? " ")
         }
     }
 }
@@ -886,7 +886,7 @@ struct SearchResultsList: View {
 
     var body: some View {
         let matchingPlaylists = Array(
-            playlists.lazy.filter { "\($0.title) \($0.subtitle ?? "")".matchesSearch(query) }.prefix(Self.limit))
+            playlists.lazy.filter { "\($0.name) \($0.detail ?? "")".matchesSearch(query) }.prefix(Self.limit))
         // Lazily: stops at the last match shown instead of folding every folder name on each keystroke.
         let matchingFolders = Array(
             folders.lazy.filter { $0.name.matchesSearch(query) }.prefix(Self.limit))
