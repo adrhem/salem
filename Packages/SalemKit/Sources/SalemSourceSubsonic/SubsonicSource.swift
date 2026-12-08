@@ -58,17 +58,23 @@ public struct SubsonicSource: RemoteSource {
             }
             response = ["child": folders.map { $0.merging(["isDir": true]) { old, _ in old } } + children(of: indexes)]
         } else {
-            guard let directory = try await call("getMusicDirectory", id: id(for: path))["directory"] as? [String: Any]
+            guard
+                let directory = try await withID(of: path, { try await call("getMusicDirectory", id: $0) })["directory"]
+                    as? [String: Any]
             else { throw SubsonicError.invalidResponse }
             response = directory
         }
 
-        var taken = Set<String>()
+        let children = children(of: response).filter { $0["isVideo"] as? Bool != true && $0["id"] is String }
+        let names = Self.unique(
+            children.map { child in
+                let isDirectory = child["isDir"] as? Bool ?? false
+                return (Self.name(of: child, isDirectory: isDirectory), child["id"] as? String ?? "", isDirectory)
+            })
         var listed: [(RemoteEntry, id: String)] = []
-        for child in children(of: response) where child["isVideo"] as? Bool != true {
-            guard let id = child["id"] as? String else { continue }
+        for (child, name) in zip(children, names) {
+            let id = child["id"] as? String ?? ""
             let isDirectory = child["isDir"] as? Bool ?? false
-            let name = Self.unique(Self.name(of: child, isDirectory: isDirectory), in: &taken, id: id)
             let entry = RemoteEntry(
                 path: path.isEmpty ? name : "\(path)/\(name)",
                 isDirectory: isDirectory,
@@ -85,7 +91,29 @@ public struct SubsonicSource: RemoteSource {
     }
 
     public func download(_ entry: RemoteEntry, to local: URL) async throws {
-        let request = try await request("download", id: id(for: entry.path))
+        try await withID(of: entry.path) { try await download(entry, id: $0, to: local) }
+    }
+
+    public func read(_ entry: RemoteEntry, range: Range<Int64>) async throws -> Data {
+        let data = try await withID(of: entry.path) { id in
+            try await HTTP.read(
+                request("download", id: id), range: range, session: session,
+                check: { try Self.check($0, expected: 206) }, refused: { _ = try Self.response(in: $0) })
+        }
+        guard data.count == range.count else { throw SubsonicError.invalidResponse }
+        return data
+    }
+
+    /// ponytail: by address, so a second source on the same server loses its downloads too; they start again at its
+    /// next sync. Exact: tag each download with its source.
+    public func stopDownloads() async {
+        await downloads.cancel(under: root.absoluteString)
+    }
+
+    // MARK: Internals
+
+    private func download(_ entry: RemoteEntry, id: String, to local: URL) async throws {
+        let request = try request("download", id: id)
         do {
             try await HTTP.reaching { try await downloads.download(request, key: key(for: entry), to: local) }
         } catch HTTPError.status(let status) {
@@ -102,21 +130,16 @@ public struct SubsonicSource: RemoteSource {
         }
     }
 
-    public func read(_ entry: RemoteEntry, range: Range<Int64>) async throws -> Data {
-        let data = try await HTTP.read(
-            request("download", id: id(for: entry.path)), range: range, session: session,
-            check: { try Self.check($0, expected: 206) })
-        guard data.count == range.count else { throw SubsonicError.invalidResponse }
-        return data
+    /// Runs `body` with the server's ID for `path`, and once more if the server no longer knows that ID (it rescanned
+    /// and renumbered): with every ID forgotten, so the path is found again from the root.
+    private func withID<T>(of path: RemotePath, _ body: (String) async throws -> T) async throws -> T {
+        do {
+            return try await body(id(for: path))
+        } catch SubsonicError.notFound {
+            ids.map.withLock { $0 = [:] }
+            return try await body(id(for: path))
+        }
     }
-
-    /// ponytail: by address, so a second source on the same server loses its downloads too; they start again at its
-    /// next sync. Exact: tag each download with its source.
-    public func stopDownloads() async {
-        await downloads.cancel(under: root.absoluteString)
-    }
-
-    // MARK: Internals
 
     /// The server's ID for `path`: listed before, or found by listing its parent (and the parent's, up to the root)
     /// after a relaunch.
@@ -220,14 +243,16 @@ public struct SubsonicSource: RemoteSource {
         return cleaned.isEmpty || cleaned == "." || cleaned == ".." ? "_" : cleaned
     }
 
-    /// `name`, or, when an earlier child of the same folder took it (two untagged files under Navidrome's
-    /// `[Unknown Album]`), the name with the server's ID before the extension: stable across listings.
-    static func unique(_ name: String, in taken: inout Set<String>, id: String) -> String {
-        if taken.insert(name).inserted { return name }
-        let dot = name.lastIndex(of: ".") ?? name.endIndex
-        let renamed = "\(name[..<dot]) (\(id))\(name[dot...])"
-        taken.insert(renamed)
-        return renamed
+    /// The names of a folder's children, those that more than one child takes (two untagged files under Navidrome's
+    /// `[Unknown Album]`, two albums called "Live") with the server's ID, before a file's extension: whatever order the
+    /// server lists them in, each keeps its path.
+    static func unique(_ children: [(name: String, id: String, isDirectory: Bool)]) -> [String] {
+        let counts = Dictionary(children.map { ($0.name, 1) }, uniquingKeysWith: +)
+        return children.map { name, id, isDirectory in
+            guard counts[name, default: 0] > 1 else { return name }
+            let dot = isDirectory ? name.endIndex : name.lastIndex(of: ".") ?? name.endIndex
+            return "\(name[..<dot]) (\(id))\(name[dot...])"
+        }
     }
 
     /// What the server says about a song that a retag or a new file changes, hashed: never each user's own data (plays,
@@ -235,18 +260,34 @@ public struct SubsonicSource: RemoteSource {
     ///
     /// ponytail: a tag the server doesn't send goes unseen (Gonic 0.23 sends no ReplayGain). Exact: a `HEAD` per file for
     /// its `Last-Modified`, one request per track per sync.
-    static func etag(of child: [String: Any]) -> String? {
-        let fields = child.filter { etagFields.contains($0.key) }
-        guard let data = try? JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys]) else { return nil }
-        return SHA256.hash(data: data).prefix(16).map { String(format: "%02x", $0) }.joined()
+    static func etag(of child: [String: Any]) -> String {
+        let text = etagFields.map { "\($0)=\(canonical(child[$0]))" }.joined(separator: "\n")
+        return SHA256.hash(data: Data(text.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
     }
 
-    static let etagFields: Set<String> = [
-        "title", "album", "artist", "track", "discNumber", "year", "genre", "genres", "size", "suffix", "duration",
-        "bitRate", "bitDepth", "samplingRate", "channelCount", "coverArt", "replayGain", "musicBrainzId", "isrc",
-        "comment", "bpm", "sortName", "artists", "albumArtists", "displayArtist", "displayAlbumArtist",
-        "displayComposer", "contributors", "moods", "groupings", "explicitStatus", "path",
+    /// Sorted. No server IDs, which a rebuilt index renumbers, and no `coverArt`: on Navidrome it names the album's
+    /// cover when the track has none of its own, so a new `cover.jpg` would download the whole album again. A new
+    /// embedded cover changes the size.
+    static let etagFields = [
+        "album", "albumArtists", "artist", "artists", "bitDepth", "bitRate", "bpm", "channelCount", "comment",
+        "contributors", "discNumber", "displayAlbumArtist", "displayArtist", "displayComposer", "duration",
+        "explicitStatus", "genre", "genres", "groupings", "isrc", "moods", "musicBrainzId", "path", "replayGain",
+        "samplingRate", "size", "sortName", "suffix", "title", "track", "year",
     ]
+
+    /// A JSON value as text of our own, so the hash doesn't follow how the system prints numbers. An object with a
+    /// name (an artist, a genre) is its name, never the server's ID for it.
+    static func canonical(_ value: Any?) -> String {
+        switch value {
+        case let text as String: text.debugDescription
+        case let number as NSNumber: "\(number.doubleValue)"
+        case let list as [Any]: "[\(list.map(canonical).joined(separator: ","))]"
+        case let object as [String: Any]:
+            object["name"].map(canonical)
+                ?? "{\(object.keys.sorted().map { "\($0):\(canonical(object[$0]))" }.joined(separator: ","))}"
+        default: "-"
+        }
+    }
 
     /// An ISO 8601 date, its fraction of a second dropped (Navidrome sends nine digits).
     static func date(_ text: String) -> Date? {

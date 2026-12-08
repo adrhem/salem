@@ -43,17 +43,30 @@ public enum HTTP {
     }
 
     /// `request` with a `Range` header, in the foreground: a few bytes for a track's tags (plan D25). A server that
-    /// ignores the header answers `200` with the whole file, which is dropped as soon as its status is seen. Any other
-    /// status goes to `check`, which throws unless it's `206`. The bytes as they came: the caller checks the count.
+    /// ignores the header answers `200` with the whole file, which is dropped as soon as its status is seen; a `200`
+    /// with a small JSON body goes to `refused` first, for a server that reports its errors that way (Subsonic). Any
+    /// other status goes to `check`, which throws unless it's `206`. The bytes as they came: the caller checks the
+    /// count.
     public static func read(
-        _ request: URLRequest, range: Range<Int64>, session: URLSession, check: (Int?) throws -> Void
+        _ request: URLRequest, range: Range<Int64>, session: URLSession, check: (Int?) throws -> Void,
+        refused: ((Data) throws -> Void)? = nil
     ) async throws -> Data {
         var request = request
         request.setValue("bytes=\(range.lowerBound)-\(range.upperBound - 1)", forHTTPHeaderField: "Range")
         return try await reaching {
             let (bytes, response) = try await session.bytes(for: request)
             let status = (response as? HTTPURLResponse)?.statusCode
-            if status == 200 { throw HTTPError.noRanges }
+            if status == 200 {
+                if let refused, response.mimeType?.contains("json") == true {
+                    var body = Data()
+                    for try await byte in bytes {
+                        body.append(byte)
+                        if body.count > 64 * 1024 { break }
+                    }
+                    try refused(body)
+                }
+                throw HTTPError.noRanges
+            }
             try check(status)
             var data = Data(capacity: range.count)
             for try await byte in bytes { data.append(byte) }

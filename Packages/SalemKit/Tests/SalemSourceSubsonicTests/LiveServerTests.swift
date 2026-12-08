@@ -6,7 +6,8 @@ import Testing
 @testable import SalemSourceSubsonic
 
 /// Against a real server, only with `make test-subsonic SUBSONIC=http://<user>:<password>@<host>:<port>`: walks its
-/// whole tree, then reads and downloads a file as a relaunched app would (nothing mapped yet).
+/// whole tree twice, then reads and downloads a file. Every source of the server shares one ID map (`IDs`), so only
+/// the first walk starts from nothing.
 @Suite(.enabled(if: ProcessInfo.processInfo.environment["SALEM_SUBSONIC"] != nil))
 struct LiveServerTests {
     @Test func walksReadsAndDownloadsFromARealServer() async throws {
@@ -27,7 +28,7 @@ struct LiveServerTests {
             print("\(file.path)  \(file.size) B  \(file.modified)  \(file.etag ?? "-")")
         }
         #expect(listing.isComplete && !listing.files.isEmpty)
-        // The same paths, dates and ETags from a source that starts over.
+        // The same paths, dates and ETags from a second walk.
         #expect(Set(try await source().listFiles(under: [""]).files) == Set(listing.files))
 
         let file = try #require(listing.files.min { $0.size < $1.size })

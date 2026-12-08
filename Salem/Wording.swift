@@ -30,7 +30,8 @@ func message(for error: any Error) -> String {
     case WebDAVError.invalidResponse: String(localized: "That address isn't a WebDAV server.")
     case SubsonicError.invalidResponse: String(localized: "That address isn't a Subsonic server.")
     case SubsonicError.notFound: String(localized: "Not found on the server.")
-    case SubsonicError.failed(_, let words): String(localized: "The server says: \(words)")
+    case SubsonicError.failed(_, let words) where !words.isEmpty: String(localized: "The server says: \(words)")
+    case SubsonicError.failed(let code, _): String(localized: "The server answered with error \(code).")
     case HTTPError.noRanges: String(localized: "The server can't send part of a file.")
     default: error.localizedDescription
     }

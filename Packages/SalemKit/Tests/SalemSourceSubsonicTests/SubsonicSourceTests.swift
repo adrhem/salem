@@ -121,15 +121,50 @@ struct SubsonicSourceTests {
         played["starred"] = "2026-12-08T22:00:00Z"
         played["userRating"] = 5
         #expect(SubsonicSource.etag(of: played) == etag)
+        // Nor do the server's IDs (a rebuilt index) or the album's cover a track without one of its own names.
+        var renumbered = song
+        renumbered["artists"] = [["id": "ar-99", "name": "The Testers"]]
+        renumbered["coverArt"] = "al-1bCUrjzP1GqJtsIfMgnasC_0000"
+        #expect(SubsonicSource.etag(of: renumbered) == etag)
+
         var retagged = song
         retagged["replayGain"] = ["trackGain": -6.1]
         #expect(SubsonicSource.etag(of: retagged) != etag)
+        var renamed = song
+        renamed["artists"] = [["id": "6sGcaw27TpU961rZmotIVj", "name": "The Testers & Guest"]]
+        #expect(SubsonicSource.etag(of: renamed) != etag)
+    }
+
+    /// The server rescanned and renumbered: an ID it no longer knows is looked up again from the root, once.
+    @Test func aStaleIDIsFoundAgain() async throws {
+        let source = source(Self.serving(Self.navidrome))
+        source.ids.map.withLock { $0["The Testers/Signals"] = "stale" }
+        #expect(try await source.list("The Testers/Signals").count == 2)
+        #expect(source.ids.map.withLock { $0["The Testers/Signals"] } == "1bCUrjzP1GqJtsIfMgnasC")
+    }
+
+    /// An error in place of the bytes asked for says what it is, not that the server can't send part of a file.
+    @Test func aRefusedReadSaysWhy() async throws {
+        let host = FakeServer.serve { _ in (200, Self.fixture("wrong-password")) }
+        let locked = source(host)
+        locked.ids.map.withLock { $0["locked.flac"] = "tr-1" }
+        await #expect(throws: RemoteSourceError.unauthorized) {
+            try await locked.read(file("locked.flac"), range: 0..<4)
+        }
+        let audio = source(FakeServer.serve { _ in (200, Data("whole file".utf8)) })
+        audio.ids.map.withLock { $0["a.flac"] = "tr-1" }
+        await #expect(throws: HTTPError.noRanges) { try await audio.read(file("a.flac"), range: 0..<4) }
     }
 
     @Test func namesStayUniqueAndPathSafe() {
-        var taken = Set<String>()
-        #expect(SubsonicSource.unique("untagged.mp3", in: &taken, id: "a1") == "untagged.mp3")
-        #expect(SubsonicSource.unique("untagged.mp3", in: &taken, id: "b2") == "untagged (b2).mp3")
+        let children = [
+            (name: "untagged.mp3", id: "a1", isDirectory: false), ("Live", "f1", true), ("Single.mp3", "c3", false),
+            ("untagged.mp3", "b2", false), ("Live", "f2", true),
+        ]
+        let names = ["untagged (a1).mp3", "Live (f1)", "Single.mp3", "untagged (b2).mp3", "Live (f2)"]
+        #expect(SubsonicSource.unique(children) == names)
+        // Listed in another order, each child keeps its name.
+        #expect(SubsonicSource.unique(children.reversed()) == names.reversed())
         #expect(SubsonicSource.name(of: ["title": "AC/DC"], isDirectory: true) == "AC_DC")
         #expect(SubsonicSource.name(of: ["title": ".."], isDirectory: true) == "_")
         #expect(SubsonicSource.name(of: ["title": "Intro", "suffix": "flac"], isDirectory: false) == "Intro.flac")
@@ -196,8 +231,10 @@ final class FakeServer: URLProtocol {
     override func startLoading() {
         let handler = Self.handlers.withLock { $0[request.url?.host() ?? ""] }
         let (status, body) = handler?(request) ?? (404, Data())
+        // JSON as servers label it; anything else as a file.
+        let type = body.first == UInt8(ascii: "{") ? "application/json" : "application/octet-stream"
         let response = HTTPURLResponse(
-            url: request.url!, statusCode: status, httpVersion: "HTTP/1.1", headerFields: nil)!
+            url: request.url!, statusCode: status, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": type])!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: body)
         client?.urlProtocolDidFinishLoading(self)
