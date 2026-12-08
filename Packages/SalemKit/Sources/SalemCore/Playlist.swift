@@ -5,9 +5,6 @@ import Foundation
 /// A track's identity: the SHA-256 of its file (plan D8), so a file present in two folders is one track.
 public typealias TrackID = String
 
-/// File extensions Salem imports, lowercased: from Documents and from a server alike. Anything else is ignored.
-public let audioFileExtensions: Set<String> = ["flac", "m4a"]
-
 /// An album's identity in the library: `Track.albumKey`, album artist (else artist) + title, lowercased (plan D14).
 public typealias AlbumID = String
 
@@ -51,15 +48,6 @@ public enum PlaylistSource: Codable, Hashable, Sendable {
 /// How far back Most Played counts plays (plan D23): rolling windows, so a week doesn't start empty each Monday.
 public enum PlayPeriod: String, Codable, CaseIterable, Sendable {
     case week, month, allTime
-
-    /// "Last 7 Days"
-    public var title: String {
-        switch self {
-        case .week: "Last 7 Days"
-        case .month: "Last 30 Days"
-        case .allTime: "All Time"
-        }
-    }
 
     /// The first moment counted, `now` minus 7 or 30 days; nil for all time.
     public func start(now: Date) -> Date? {

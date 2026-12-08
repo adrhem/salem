@@ -16,10 +16,10 @@ DEVICE_APP = build/Build/Products/Debug-iphoneos/Salem.app
 BUNDLE_ID = /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier'
 
 .DEFAULT_GOAL := help
-.PHONY: help metal generate test bench build test-sim run run-synthetic sim-music fixtures device device-synthetic device-music hooks format lint check lsp clean
+.PHONY: help metal generate test bench build test-sim run run-synthetic sim-music fixtures device device-synthetic device-music hooks format lint strings-export strings-import check lsp clean
 
 help: ## List the targets
-	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-12s %s\n", $$1, $$2}'
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-15s %s\n", $$1, $$2}'
 
 metal: ## Install Xcode's Metal Toolchain if missing (~800 MB, once): the visualizer's shader needs it
 	xcodebuild -showComponent MetalToolchain | grep -q 'Status: installed' || xcodebuild -downloadComponent MetalToolchain
@@ -57,12 +57,17 @@ sim-music: ## Copy a folder into the app's Documents on the simulator; needs `ma
 	docs="$$(xcrun simctl get_app_container '$(SIM)' "$$($(BUNDLE_ID) $(APP)/Info.plist)" data)/Documents" && \
 	cp -R "$$src" "$$docs/" && echo "Copied '$$src' into $$docs"
 
-fixtures: ## Regenerate the tiny FLAC test fixtures (needs `brew install ffmpeg flac`)
+fixtures: ## Regenerate the tiny audio test fixtures (needs `brew install ffmpeg flac`)
 # tagged.flac: 16-bit mono, 4,410 samples in 4,096-sample blocks, so two frames, the last one shorter. Tags cover
 # multiple values, UTF-8 and a lowercase key; the cover is a 2x2 PNG.
 # stereo24.flac: 24-bit stereo at 96 kHz (above MP4's 16-bit rate field), 5,760 samples in three frames.
 # tagged.m4a: ALAC with the usual iTunes atoms (track and disc as number/total) and a 2x2 PNG cover.
 # fragmented.m4a: 1 s of AAC in 0.2 s fragments, as DASH downloads are, with a sidx; unindexed.m4a: the same without.
+# tagged.aiff: the tone with an ID3v2.4 chunk after the audio (UTF-8, number/total, TXXX ReplayGain, USLT, the PNG).
+# stereo24.aiff: 24-bit stereo at 96 kHz with an ID3v2.3 chunk (a UTF-16 title). sowt.aiff: AIFF-C, little-endian.
+# tagged.wav: the tone with RIFF INFO tags, before the audio.
+# tagged.mp3: the tone in stereo VBR with an ID3v2.3 tag and a LAME header (no -bitexact: it writes one Core Audio
+# ignores; in mono the header frame is too small for it). cbr22.mp3: CBR MPEG-2 at 22,050 Hz, no header and no tag.
 	@tmp="$$(mktemp -d)"; trap 'rm -rf "$$tmp"' EXIT; set -e; mkdir -p '$(FIXTURES)'; \
 	ffmpeg -v error -f lavfi -i 'sine=frequency=440:sample_rate=44100' -t 0.1 -ac 1 -c:a pcm_s16le -bitexact "$$tmp/tone.wav"; \
 	ffmpeg -v error -f lavfi -i 'color=red:size=2x2' -frames:v 1 "$$tmp/cover.png"; \
@@ -82,6 +87,22 @@ fixtures: ## Regenerate the tiny FLAC test fixtures (needs `brew install ffmpeg 
 		-bitexact '$(FIXTURES)/fragmented.m4a'; \
 	ffmpeg -v error -y -i '$(FIXTURES)/fragmented.m4a' -c copy -movflags +frag_keyframe+empty_moov+default_base_moof \
 		-frag_duration 200000 -bitexact '$(FIXTURES)/unindexed.m4a'; \
+	ffmpeg -v error -y -i "$$tmp/tone.wav" -i "$$tmp/cover.png" -map 0 -map 1 -c:a pcm_s16be -c:v copy \
+		-disposition:v attached_pic -write_id3v2 1 -id3v2_version 4 -metadata 'title=Tíme ✓' -metadata artist=One \
+		-metadata album_artist=Various -metadata album=Fixtures -metadata track=4/10 -metadata disc=1/2 \
+		-metadata date=1973 -metadata genre=Rock -metadata 'REPLAYGAIN_TRACK_GAIN=-7.20 dB' \
+		-metadata 'lyrics=[00:00.05]Línea ✓' -bitexact '$(FIXTURES)/tagged.aiff'; \
+	ffmpeg -v error -y -i "$$tmp/hi.wav" -c:a pcm_s24be -write_id3v2 1 -id3v2_version 3 -metadata 'title=Tíme ✓' \
+		-metadata artist=One -bitexact '$(FIXTURES)/stereo24.aiff'; \
+	ffmpeg -v error -y -i "$$tmp/tone.wav" -c:a pcm_s16le -f aiff -bitexact '$(FIXTURES)/sowt.aiff'; \
+	ffmpeg -v error -y -i "$$tmp/tone.wav" -c:a pcm_s16le -metadata 'title=Tíme ✓' -metadata artist=One \
+		-metadata album=Fixtures -metadata track=4 -metadata date=1973 -bitexact '$(FIXTURES)/tagged.wav'; \
+	ffmpeg -v error -y -i "$$tmp/tone.wav" -i "$$tmp/cover.png" -map 0 -map 1 -ac 2 -c:a libmp3lame -q:a 0 -c:v copy \
+		-disposition:v attached_pic -id3v2_version 3 -metadata 'title=Tíme ✓' -metadata artist=One \
+		-metadata album=Fixtures -metadata track=4/10 -metadata 'REPLAYGAIN_TRACK_GAIN=-7.20 dB' \
+		-metadata 'lyrics=[00:00.05]Línea ✓' '$(FIXTURES)/tagged.mp3'; \
+	ffmpeg -v error -y -f lavfi -i 'sine=frequency=440:sample_rate=22050' -t 0.2 -ac 2 -c:a libmp3lame -b:a 64k \
+		-write_xing 0 -id3v2_version 0 -bitexact '$(FIXTURES)/cbr22.mp3'; \
 	ls -l '$(FIXTURES)'
 
 device: generate ## Build, install and launch on a connected iPhone (DEVICE=<UDID>)
@@ -111,6 +132,18 @@ format: ## Format Swift sources in place
 
 lint: ## Lint Swift sources; fails on any warning
 	swift format lint --strict --recursive Salem Packages/SalemKit
+
+# Translations (plan D28): one XLIFF per language, which a translator edits without Xcode (or Weblate, Crowdin). LANG
+# is also the shell's locale, so strings-export takes it only from the command line.
+strings-export: generate ## Sync the String Catalogs with the code; write build/strings/<LANG>.xcloc (LANG=<code>)
+	@test "$(origin LANG)" = "command line" || { echo "Pass the language: make strings-export LANG=es"; exit 1; }
+	$(XCODEBUILD_BASE) -exportLocalizations -sdk iphonesimulator \
+		-localizationPath build/strings -exportLanguage $(LANG)
+
+strings-import: generate ## Read translations into the String Catalogs (XLIFF=<.xliff or .xcloc>; default: build/strings)
+	@for f in $(or $(XLIFF),build/strings/*.xcloc); do \
+		xcodebuild -importLocalizations -project Salem.xcodeproj -localizationPath "$$f" || exit 1; \
+	done
 
 check: lint test test-sim ## Everything a step must pass before a commit
 

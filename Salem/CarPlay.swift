@@ -11,9 +11,9 @@ final class CarPlayScene: UIResponder, CPTemplateApplicationSceneDelegate,
     @preconcurrency CPNowPlayingTemplateObserver  // CarPlay calls it on the main thread; checked at run time
 {
     private var interface: CPInterfaceController?
-    private let playlists = CPListTemplate(title: "Playlists", sections: [])
-    private let recent = CPListTemplate(title: "Recent", sections: [])
-    private let albums = CPListTemplate(title: "Albums", sections: [])
+    private let playlists = CPListTemplate(title: String(localized: "Playlists"), sections: [])
+    private let recent = CPListTemplate(title: String(localized: "Recent"), sections: [])
+    private let albums = CPListTemplate(title: String(localized: "Albums"), sections: [])
     /// The rows of each list, with what they play: the playing mark follows playback on them. A letter's list (Albums,
     /// letters first) keeps its rows while it's the one open.
     private var rows: [ObjectIdentifier: [(source: PlaylistSource, item: CPListItem)]] = [:]
@@ -33,13 +33,13 @@ final class CarPlayScene: UIResponder, CPTemplateApplicationSceneDelegate,
     ) {
         interface = interfaceController
         playlists.tabImage = UIImage(systemName: "music.note.list")
-        playlists.emptyViewTitleVariants = ["No playlists yet"]
-        playlists.emptyViewSubtitleVariants = ["Create one on your iPhone."]
+        playlists.emptyViewTitleVariants = [String(localized: "No playlists yet")]
+        playlists.emptyViewSubtitleVariants = [String(localized: "Create one on your iPhone.")]
         recent.tabImage = UIImage(systemName: "clock")
-        recent.emptyViewTitleVariants = ["Nothing played yet"]
+        recent.emptyViewTitleVariants = [String(localized: "Nothing played yet")]
         albums.tabImage = UIImage(systemName: "square.stack")
-        albums.emptyViewTitleVariants = ["No albums yet"]
-        albums.emptyViewSubtitleVariants = ["Add music on your iPhone."]
+        albums.emptyViewTitleVariants = [String(localized: "No albums yet")]
+        albums.emptyViewSubtitleVariants = [String(localized: "Add music on your iPhone.")]
         interfaceController.setRootTemplate(
             CPTabBarTemplate(templates: [playlists, recent, albums]), animated: false, completion: nil)
         guard let app = AppDelegate.shared else { return }
@@ -93,8 +93,8 @@ final class CarPlayScene: UIResponder, CPTemplateApplicationSceneDelegate,
     /// Up Next (plan D21) from Now Playing: what plays after the current track in this cycle. A tap plays it now and goes
     /// back to Now Playing; reordering and removing stay on the iPhone.
     func nowPlayingTemplateUpNextButtonTapped(_ nowPlayingTemplate: CPNowPlayingTemplate) {
-        let list = CPListTemplate(title: "Up Next", sections: [])
-        list.emptyViewTitleVariants = ["Nothing up next"]
+        let list = CPListTemplate(title: String(localized: "Up Next"), sections: [])
+        list.emptyViewTitleVariants = [String(localized: "Nothing up next")]
         upNext = list
         interface?.pushTemplate(list, animated: true, completion: nil)
         Task { await showUpNext() }
@@ -109,7 +109,7 @@ final class CarPlayScene: UIResponder, CPTemplateApplicationSceneDelegate,
         guard ids == Array((player.queue?.upNext ?? []).prefix(CPListTemplate.maximumItemCount)) else { return }
         let rows = ids.compactMap { id in
             tracks[id].map { track in
-                let row = CPListItem(text: track.title ?? "Untitled", detailText: track.artist)
+                let row = CPListItem(text: track.title ?? String(localized: "Untitled"), detailText: track.artist)
                 if let artworkID = track.artworkID { setCover(artworkID, on: row) }
                 row.isEnabled = AppDelegate.shared?.canPlay(id) ?? true  // out of reach (plan D25): skipped
                 row.handler = { [weak self] _, completion in
@@ -155,7 +155,7 @@ final class CarPlayScene: UIResponder, CPTemplateApplicationSceneDelegate,
         let letters = groups.map { group in
             let title = Self.title(of: group.section)
             let row = CPListItem(
-                text: title, detailText: group.items.count == 1 ? "1 album" : "\(group.items.count) albums")
+                text: title, detailText: String(localized: "\(group.items.count) albums"))
             row.accessoryType = .disclosureIndicator
             row.handler = { [weak self] _, completion in
                 self?.showLetter(group.items, titled: title)
@@ -201,12 +201,12 @@ final class CarPlayScene: UIResponder, CPTemplateApplicationSceneDelegate,
     private func item(_ summary: PlaylistSummary) -> CPListItem {
         let detail: String? =
             switch summary.source {
-            case .custom: "Playlist"
-            case .folder: summary.subtitle ?? "Folder"
-            case .album: summary.subtitle
-            case .mostPlayed: summary.subtitle
+            case .custom: String(localized: "Playlist")
+            case .folder: summary.detail ?? String(localized: "Folder")
+            case .album: summary.detail
+            case .mostPlayed: summary.detail
             }
-        let item = CPListItem(text: summary.title, detailText: detail)
+        let item = CPListItem(text: summary.name, detailText: detail)
         item.playingIndicatorLocation = .trailing
         item.handler = { [weak self] _, completion in
             Task {
@@ -256,7 +256,7 @@ final class CarPlayScene: UIResponder, CPTemplateApplicationSceneDelegate,
         switch section {
         case .number: "#"
         case .letter(let letter): String(letter)
-        case .otherScript: "Other Scripts"
+        case .otherScript: String(localized: "Other Scripts")
         }
     }
 

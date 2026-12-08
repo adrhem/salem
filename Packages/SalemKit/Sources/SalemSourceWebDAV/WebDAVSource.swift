@@ -6,8 +6,8 @@ import SalemCore
 
 /// A WebDAV server (plan D7), read only: `PROPFIND` to list a folder, `GET` to download a file or read part of it.
 ///
-/// Basic auth goes in every request from the first one, instead of waiting for a `401` challenge: a background
-/// download can't answer a challenge while the app is suspended. HTTPS keeps it private. Plain `http` is allowed only
+/// Basic auth, for a server with users, goes in every request from the first one, instead of waiting for a `401`
+/// challenge: a background download can't answer a challenge while the app is suspended. HTTPS keeps it private. Plain `http` is allowed only
 /// to an address on the local network (`isOnLocalNetwork`), where a server without a certificate is common; anywhere
 /// else it's refused before anything is sent.
 public struct WebDAVSource: RemoteSource {
@@ -16,20 +16,21 @@ public struct WebDAVSource: RemoteSource {
     /// Off cellular data and personal hotspots (plan D8.7): requests wait for Wi-Fi (downloads) or fail as
     /// `unreachable` (listings).
     public let wifiOnly: Bool
-    private let authorization: String
+    private let authorization: String?
     private let session: URLSession
     let downloads: DownloadSession
 
-    /// `session` lists folders; `downloads` downloads files, in the background in the app.
+    /// `session` lists folders; `downloads` downloads files, in the background in the app. Without a user, no
+    /// credentials are sent: a server open to its network.
     public init(
-        root: URL, user: String, password: String, wifiOnly: Bool = true, session: URLSession = .shared,
+        root: URL, user: String?, password: String?, wifiOnly: Bool = true, session: URLSession = .shared,
         downloads: DownloadSession
     ) {
         // By text: `appending(path: "")` on a URL bridged from NSURL (as GRDB returns one) adds a second "/".
         let address = root.absoluteString
         self.root = address.hasSuffix("/") ? root : URL(string: address + "/") ?? root
         self.wifiOnly = wifiOnly
-        authorization = "Basic " + Data("\(user):\(password)".utf8).base64EncodedString()
+        authorization = user.map { "Basic " + Data("\($0):\(password ?? "")".utf8).base64EncodedString() }
         self.session = session
         self.downloads = downloads
     }
@@ -143,6 +144,8 @@ public struct WebDAVSource: RemoteSource {
             return try await body()
         } catch let error as URLError where unreachable.contains(error.code) {
             throw RemoteSourceError.unreachable
+        } catch let error as URLError where error.code == .cancelled {
+            throw CancellationError()  // URLSession's word for a cancelled task: not the file's fault, nor the server's
         }
     }
 
@@ -172,7 +175,7 @@ public struct WebDAVSource: RemoteSource {
             return RemoteEntry(
                 path: path.dropFirst(rootPath.count).trimmingCharacters(in: ["/"]),
                 isDirectory: response.isCollection,
-                size: response.length.flatMap { Int64($0) } ?? 0,
+                size: response.length.flatMap { Int64($0) }.map { max(0, $0) } ?? 0,
                 // A server without dates: every listing reads the same, so nothing looks changed by it.
                 modified: response.modified.flatMap(dates.date) ?? .distantPast,
                 etag: response.etag)
@@ -191,20 +194,6 @@ public enum WebDAVError: Error, Equatable {
     case invalidResponse
     /// It sends whole files only: tags can't be read without downloading.
     case noRanges
-}
-
-extension WebDAVError: LocalizedError {
-    public var errorDescription: String? {
-        switch self {
-        case .notHTTPS: "Use https://, or http:// only for a server on your network."
-        case .status(403): "The server doesn't allow access."
-        case .status(404): "Not found on the server."
-        case .status(let status) where status >= 500: "The server had an error (\(status))."
-        case .status(let status): "The server answered with error \(status)."
-        case .invalidResponse: "That address isn't a WebDAV server."
-        case .noRanges: "The server can't send part of a file."
-        }
-    }
 }
 
 /// Collects each `<response>` of a multistatus body. Elements are matched by local name in the `DAV:` namespace,

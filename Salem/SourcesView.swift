@@ -73,16 +73,11 @@ struct SourceSummary: Identifiable, Equatable {
     /// "3 folders · 1,204 tracks · 32 GB".
     var line: String {
         var parts: [String] = []
-        if source.kind == .webdav { parts.append(counting(source.folders.count, "folder")) }
-        parts.append(counting(files, "track"))
+        if source.kind == .webdav { parts.append(String(localized: "\(source.folders.count) folders")) }
+        parts.append(String(localized: "\(files) tracks"))
         if files > 0 { parts.append(bytes.formatted(.byteCount(style: .file))) }
         return parts.joined(separator: " · ")
     }
-}
-
-/// "1 track", "1,204 tracks".
-private func counting(_ count: Int, _ noun: String) -> String {
-    "\(count.formatted()) \(noun)\(count == 1 ? "" : "s")"
 }
 
 /// A source, collapsed: its name, what it's doing or how its last sync went, and what it holds.
@@ -133,81 +128,87 @@ struct SourceStatus {
     init(of source: Source, in sync: SyncCenter?) {
         let id = source.id ?? 0
         if sync?.paused.contains(id) == true {
-            text = "Paused"
+            text = String(localized: "Paused")
             action = .resume
             return
         }
         switch sync?.states[id] {
         case .waiting?:
-            text = "Waiting to sync"
+            text = String(localized: "Waiting to sync")
             isSyncing = true
             return
         case .syncing(let progress?)? where progress.totalFiles > 0 && progress.readingTags:
-            text = "Adding \(progress.files.formatted()) of \(counting(progress.totalFiles, "track"))"
+            text = String(
+                localized: "Adding \(progress.files) of \(String(localized: "\(progress.totalFiles) tracks"))")
             isSyncing = true
             self.progress = progress.fraction
             return
         case .syncing(let progress?)? where progress.totalFiles > 0:
             let bytes = progress.bytes.formatted(.byteCount(style: .file))
             let total = progress.totalBytes.formatted(.byteCount(style: .file))
-            text =
-                "Downloading \(progress.files.formatted()) of \(counting(progress.totalFiles, "track")) · \(bytes) of \(total)"
+            let tracks = String(localized: "\(progress.totalFiles) tracks")
+            text = String(localized: "Downloading \(progress.files) of \(tracks) · \(bytes) of \(total)")
             // Downloads wait for Wi-Fi on their own (URLSession): say so instead of a count that doesn't move.
-            if sync?.isOnlyExpensiveNetwork == true && AppDelegate.wifiOnly { text = "Waiting for Wi-Fi" }
+            if sync?.isOnlyExpensiveNetwork == true && AppDelegate.wifiOnly {
+                text = String(localized: "Waiting for Wi-Fi")
+            }
             isSyncing = true
             self.progress = progress.fraction
             return
         case .syncing?:
-            text = "Checking for changes…"
+            text = String(localized: "Checking for changes…")
             isSyncing = true
             return
         case nil: break
         }
         if source.kind == .webdav && source.folders.isEmpty {
-            text = "No folders chosen"
+            text = String(localized: "No folders chosen")
             action = .chooseFolders
             return
         }
         switch sync?.outcomes[id] {
         case .failed(let message)?:
-            text = "Couldn't sync: \(message)"
+            text = String(localized: "Couldn't sync: \(message)")
             isProblem = true
             return
         case .finished(let report)?:
             switch report.stopped {
             case .unauthorized?:
-                text = RemoteSourceError.unauthorized.localizedDescription
+                text = message(for: RemoteSourceError.unauthorized)
                 isProblem = true
                 action = .signIn
                 return
             case .unreachable? where sync?.isOnlyExpensiveNetwork == true && AppDelegate.wifiOnly:
-                text = "Waiting for Wi-Fi"
+                text = String(localized: "Waiting for Wi-Fi")
                 return
             case .unreachable?:
-                text = RemoteSourceError.unreachable.localizedDescription
+                text = message(for: RemoteSourceError.unreachable)
                 isProblem = true
                 return
             case .notEnoughSpace(let needed, let available)?:
-                text = "Needs \((needed - available).formatted(.byteCount(style: .file))) more free space"
+                let missing = (needed - available).formatted(.byteCount(style: .file))
+                text = String(localized: "Needs \(missing) more free space")
                 isProblem = true
                 return
             case nil:
                 if !report.unlisted.isEmpty {
-                    text = "Some folders couldn't be read"
+                    text = String(localized: "Some folders couldn't be read")
                     isProblem = true
                     return
                 }
             }
-            text = Self.synced(source) + (report.failures.isEmpty ? "" : " · \(report.failures.count) skipped")
+            let synced = Self.synced(source)
+            text = report.failures.isEmpty ? synced : String(localized: "\(synced) · \(report.failures.count) skipped")
         case nil:
             text = Self.synced(source)
         }
     }
 
     private static func synced(_ source: Source) -> String {
-        guard let synced = source.syncedAt else { return "Not synced yet" }
+        guard let synced = source.syncedAt else { return String(localized: "Not synced yet") }
         return synced.timeIntervalSinceNow > -60
-            ? "Synced just now" : "Synced \(synced.formatted(.relative(presentation: .named)))"
+            ? String(localized: "Synced just now")
+            : String(localized: "Synced \(synced.formatted(.relative(presentation: .named)))")
     }
 }
 
@@ -220,8 +221,10 @@ private struct EmptySources: View {
             VStack(spacing: 10) {
                 Image(systemName: "externaldrive.fill").font(.largeTitle).foregroundStyle(.tint)
                 Text("Your Music Lives Here").font(.title3.bold())
-                Text("Salem plays your own FLAC, ALAC and AAC files, fully offline. Every folder becomes a playlist.")
-                    .foregroundStyle(.secondary)
+                Text(
+                    "Salem plays your own FLAC, ALAC, AAC, MP3, WAV and AIFF files, fully offline. Every folder becomes a playlist."
+                )
+                .foregroundStyle(.secondary)
             }
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
@@ -340,7 +343,7 @@ private struct SourceDetail: View {
                 if source.kind == .webdav {
                     Section("Account") {
                         LabeledContent("Address", value: source.url?.absoluteString ?? "")
-                        LabeledContent("User", value: source.user ?? "")
+                        if let user = source.user { LabeledContent("User", value: user) }
                         Button("Edit Server…") { editing = true }
                     }
                     Section {
@@ -407,7 +410,7 @@ private struct SkippedRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(failure.path).lineLimit(2).truncationMode(.middle)
-            Text(failure.reason).font(.subheadline).foregroundStyle(.secondary)
+            Text(message(for: failure.reason)).font(.subheadline).foregroundStyle(.secondary)
         }
     }
 }
@@ -460,8 +463,8 @@ private struct ConfirmRemoving: ViewModifier {
     }
 }
 
-/// Adds a server (then its folders are chosen), or edits one: name, address, user and password, checked by listing the
-/// server before saving.
+/// Adds a server (then its folders are chosen), or edits one: name, address, and a user and password once the server
+/// asks for them; checked by listing the server before saving.
 private struct ServerForm: View {
     let editing: Source?
     let onDone: () -> Void
@@ -472,6 +475,9 @@ private struct ServerForm: View {
     @State private var password = ""
     @State private var error: String?
     @State private var connecting = false
+    /// The server asked to sign in (a `401`), or the one edited has a user.
+    @State private var showsCredentials = false
+    @FocusState private var focusesUser: Bool
     /// Signed in while adding: its folders are chosen next.
     @State private var connected: Connected?
     @State private var choice = FolderChoice([])
@@ -479,7 +485,7 @@ private struct ServerForm: View {
     /// A new server that answered, and what it was asked with.
     struct Connected: Hashable {
         let source: Source
-        let password: String
+        let password: String?
         let remote: any RemoteSource
 
         static func == (a: Self, b: Self) -> Bool { a.source == b.source }
@@ -490,7 +496,7 @@ private struct ServerForm: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Name", text: $name, prompt: Text(host ?? "Name"))
+                    TextField("Name", text: $name, prompt: Text(host ?? String(localized: "Name")))
                     TextField("Address", text: $address, prompt: Text("music.example.com or 192.168.1.20"))
                         .keyboardType(.URL)
                         .textContentType(.URL)
@@ -499,19 +505,25 @@ private struct ServerForm: View {
                 } header: {
                     Text("Server")
                 } footer: {
-                    if let url, WebDAVSource.isOnLocalNetwork(url) {
+                    if showsCredentials, let url, WebDAVSource.isOnLocalNetwork(url) {
                         Text("Not encrypted: others on your network can see the password.")
                     }
                 }
                 Section {
-                    TextField("User", text: $user)
-                        .textContentType(.username)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    SecureField("Password", text: $password, prompt: Text(editing == nil ? "Password" : "Unchanged"))
+                    if showsCredentials {
+                        TextField("User", text: $user)
+                            .textContentType(.username)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .focused($focusesUser)
+                        SecureField(
+                            "Password", text: $password,
+                            prompt: Text(editing?.user == nil ? "Password" : "Unchanged")
+                        )
                         .textContentType(.password)
+                    }
                 } header: {
-                    Text("Credentials")
+                    if showsCredentials { Text("Credentials") }
                 } footer: {
                     if let error { Text(error).foregroundStyle(.red) }
                 }
@@ -527,7 +539,7 @@ private struct ServerForm: View {
                         ProgressView()
                     } else {
                         Button(editing == nil ? "Next" : "Save", role: .confirm) { Task { await connect() } }
-                            .disabled(url == nil || user.isEmpty || (editing == nil && password.isEmpty))
+                            .disabled(url == nil || (!user.isEmpty && editing?.user == nil && password.isEmpty))
                     }
                 }
             }
@@ -544,6 +556,7 @@ private struct ServerForm: View {
         .onAppear {
             guard let editing else { return }
             (name, address, user) = (editing.name, editing.url?.absoluteString ?? "", editing.user ?? "")
+            showsCredentials = editing.user != nil
         }
     }
 
@@ -559,34 +572,45 @@ private struct ServerForm: View {
 
     private var host: String? { url?.host() }
 
-    /// Lists the server's top folder with these credentials, so a wrong address or password shows now; then saves (an
-    /// edit) or goes on to choose folders (a new server).
+    /// Lists the server's top folder, with credentials if a user is given, so a wrong address or password shows now;
+    /// then saves (an edit) or goes on to choose folders (a new server). A server that asks to sign in shows the
+    /// credentials' fields.
     private func connect() async {
         guard let url else { return }
         connecting = true
         defer { connecting = false }
         error = nil
         do {
+            let user = user.isEmpty ? nil : user
             var password: String? = password.isEmpty ? nil : password
             let stored = editing.flatMap { old in
-                old.url.flatMap { try? Keychain().password(for: $0, user: old.user ?? "") }
+                old.url.flatMap { url in old.user.flatMap { try? Keychain().password(for: url, user: $0) } }
             }
-            guard let check = password ?? stored, let remote = app.browser(url: url, user: user, password: check) else {
+            let check = user == nil ? nil : password ?? stored
+            guard user == nil || check != nil, let remote = app.browser(url: url, user: user, password: check) else {
                 throw RemoteSourceError.unauthorized
             }
-            _ = try await remote.list("")
+            do {
+                _ = try await remote.list("")
+            } catch RemoteSourceError.unauthorized where !showsCredentials {
+                showsCredentials = true
+                focusesUser = true
+                return
+            }
             let trimmed = name.trimmingCharacters(in: .whitespaces)
             var source = editing ?? Source(kind: .webdav, name: "")
-            (source.name, source.url, source.user) = (trimmed.isEmpty ? host ?? "Server" : trimmed, url, user)
+            (source.name, source.url, source.user) = (
+                trimmed.isEmpty ? host ?? String(localized: "Server") : trimmed, url, user
+            )
             if let editing {
-                if password == nil, url != editing.url || user != editing.user { password = stored }
+                if user != nil, password == nil, url != editing.url || user != editing.user { password = stored }
                 try await app.save(source, password: password, replacing: editing)
                 onDone()
             } else {
                 connected = Connected(source: source, password: check, remote: remote)
             }
         } catch {
-            self.error = error.localizedDescription
+            self.error = message(for: error)
         }
     }
 }
@@ -617,7 +641,7 @@ private struct FolderChooser: View {
                 } else {
                     ContentUnavailableView(
                         "Sign In First", systemImage: "key",
-                        description: Text(RemoteSourceError.unauthorized.localizedDescription))
+                        description: Text(message(for: RemoteSourceError.unauthorized)))
                 }
             }
             .toolbar {
@@ -674,7 +698,7 @@ private struct FolderBrowser: View {
                 ProgressView().frame(maxWidth: .infinity)
             }
         }
-        .navigationTitle(path.isEmpty ? "Choose Folders" : name(of: path))
+        .navigationTitle(path.isEmpty ? String(localized: "Choose Folders") : name(of: path))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
@@ -702,7 +726,7 @@ private struct FolderBrowser: View {
             folders = try await remote.list(path).filter(\.isDirectory).map(\.path)
                 .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
         } catch {
-            self.error = error.localizedDescription
+            self.error = message(for: error)
         }
     }
 }

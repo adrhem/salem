@@ -20,7 +20,7 @@ struct FolderView: View {
 
     var body: some View {
         let queue = app.shownQueue(of: .folder(folder), saved: savedQueue)
-        let title = summary?.title ?? folder.name  // the source's name for its top
+        let title = summary?.name ?? folder.name  // the source's name for its top
         let count = contents.trackIDs(includeSubfolders: rules.includeSubfolders).count
         let searching = !query.allSatisfy(\.isWhitespace)
         // Shuffled or searched: every track it plays; else its own, under its subfolders.
@@ -31,8 +31,8 @@ struct FolderView: View {
             if !searching {
                 Section {
                     PlaylistHeader(
-                        source: .folder(folder), title: title, subtitle: summary?.subtitle,
-                        details: count == 1 ? "1 track" : "\(count) tracks", artworkIDs: summary?.artworkIDs ?? [],
+                        source: .folder(folder), title: title, subtitle: summary?.detail,
+                        details: String(localized: "\(count) tracks"), artworkIDs: summary?.artworkIDs ?? [],
                         placeholder: "folder", canPlay: count > 0)
                 }
                 Section {
@@ -111,7 +111,7 @@ struct AlbumView: View {
                         Task { await app.play(.album(id: id), startingAt: track.blobID) }
                     } label: {
                         TrackRow(
-                            number: track.trackNumber, title: track.title ?? "Untitled",
+                            number: track.trackNumber, title: track.title ?? String(localized: "Untitled"),
                             artist: track.artist == album?.artist ? nil : track.artist, duration: track.duration,
                             isCurrent: app.isCurrent(track.blobID),
                             played: played.contains(app.playerID(track.blobID)),
@@ -155,7 +155,7 @@ struct AlbumView: View {
             album.duration > 0
             ? Duration.seconds(album.duration).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))
             : nil
-        let tracks = album.trackCount == 1 ? "1 track" : "\(album.trackCount) tracks"
+        let tracks = String(localized: "\(album.trackCount) tracks")
         return [album.year.map(String.init), tracks, length].compactMap(\.self).joined(separator: " · ")
     }
 }
@@ -181,7 +181,7 @@ struct CustomPlaylistView: View {
     }
 
     var body: some View {
-        let title = summary?.title ?? ""
+        let title = summary?.name ?? ""
         let count = entries?.count ?? 0
         let queue = app.shownQueue(of: source, saved: savedQueue)
         let played = Set(queue?.played ?? [])
@@ -194,7 +194,7 @@ struct CustomPlaylistView: View {
                 Section {
                     PlaylistHeader(
                         source: source, title: title, subtitle: nil,
-                        details: count == 1 ? "1 track" : "\(count) tracks", artworkIDs: summary?.artworkIDs ?? [],
+                        details: String(localized: "\(count) tracks"), artworkIDs: summary?.artworkIDs ?? [],
                         placeholder: "music.note.list", canPlay: entries?.contains { $0.track != nil } ?? false)
                 }
             }
@@ -205,7 +205,8 @@ struct CustomPlaylistView: View {
                             Task { await app.play(source, startingAt: track.blobID) }
                         } label: {
                             TrackRow(
-                                title: track.title ?? "Untitled", artist: track.artist, duration: track.duration,
+                                title: track.title ?? String(localized: "Untitled"), artist: track.artist,
+                                duration: track.duration,
                                 isCurrent: app.isCurrent(track.blobID),
                                 played: played.contains(app.playerID(track.blobID)),
                                 available: app.canPlay(track.blobID))
@@ -452,7 +453,7 @@ struct TrackRow: View {
             Spacer()
             // 0: unknown until downloaded, for some tracks on demand (plan D25).
             let length = duration > 0 ? Duration.seconds(duration).formatted(.time(pattern: .minuteSecond)) : nil
-            Text(length ?? "–:––").accessibilityLabel(length ?? "Unknown length")
+            Text(length ?? "–:––").accessibilityLabel(length ?? String(localized: "Unknown length"))
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
         }
@@ -491,8 +492,8 @@ struct MostPlayedView: View {
             Section {
                 if !searching {  // searching: only the tracks found, in the period picked
                     PlaylistHeader(
-                        source: source, title: "Most Played", subtitle: nil,
-                        details: rows.count == 1 ? "1 track" : "\(rows.count) tracks",
+                        source: source, title: String(localized: "Most Played"), subtitle: nil,
+                        details: String(localized: "\(rows.count) tracks"),
                         artworkIDs: summary?.artworkIDs ?? [], placeholder: "chart.bar", canPlay: !rows.isEmpty)
                 }
                 Picker("Period", selection: $period) {
@@ -510,8 +511,8 @@ struct MostPlayedView: View {
                         Task { await app.play(source, startingAt: row.id) }
                     } label: {
                         TrackRow(
-                            number: row.rank, title: row.track.title ?? "Untitled",
-                            artist: [row.track.artist, row.plays == 1 ? "1 play" : "\(row.plays) plays"]
+                            number: row.rank, title: row.track.title ?? String(localized: "Untitled"),
+                            artist: [row.track.artist, String(localized: "\(row.plays) plays")]
                                 .compactMap(\.self).joined(separator: " · "),
                             duration: row.track.duration, isCurrent: app.player?.queue?.current == row.id,
                             played: played.contains(row.id), available: app.canPlay(row.id))
@@ -533,7 +534,7 @@ struct MostPlayedView: View {
         .toolbar {
             DefaultToolbarItem(kind: .search, placement: .topBarTrailing)  // Find first, then Rules, then ···
             ToolbarItemGroup(placement: .topBarTrailing) {
-                RulesButton(source: source, title: "Most Played · \(period.title)")
+                RulesButton(source: source, title: String(localized: "Most Played · \(period.title)"))
                 Menu("More", systemImage: "ellipsis") { AddToPlaylistMenu(addition: .playlist(source)) }
             }
         }

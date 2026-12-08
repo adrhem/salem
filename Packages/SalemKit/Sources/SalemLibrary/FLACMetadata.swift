@@ -59,16 +59,6 @@ public enum FLACError: Error, Equatable {
     case audioMismatch
 }
 
-extension FLACError: LocalizedError {
-    public var errorDescription: String? {
-        switch self {
-        case .notFLAC: "Not a FLAC file."
-        case .truncated, .invalidStreamInfo, .invalidFrame, .sampleCountMismatch: "The file is damaged."
-        case .audioMismatch: "Couldn't be stored without changing the audio."
-        }
-    }
-}
-
 extension FLACMetadata {
     /// Reads the FLAC file at `url`. It is memory-mapped, so only the pages holding metadata are read from disk.
     public init(contentsOf url: URL) throws {

@@ -88,6 +88,25 @@ struct WebDAVSourceTests {
         #expect(bridged.root.absoluteString == "http://192.168.1.20:8080/")
     }
 
+    /// A server open to its network: no credentials at all, not an empty user.
+    @Test func withoutAUserSendsNoCredentials() throws {
+        let open = WebDAVSource(
+            root: URL(string: "http://192.168.1.20:8080")!, user: nil, password: nil,
+            downloads: source("example.com").downloads)
+        #expect(try open.request("", directory: true).value(forHTTPHeaderField: "Authorization") == nil)
+        #expect(
+            try source("example.com").request("", directory: true).value(forHTTPHeaderField: "Authorization") != nil)
+    }
+
+    /// URLSession ends a cancelled task with `URLError.cancelled`: a cancellation, not a file the server failed to send
+    /// (that would be remembered as the file's failure).
+    @Test func aCancelledRequestIsACancellation() async {
+        await #expect(throws: CancellationError.self) { try await WebDAVSource.reaching { throw URLError(.cancelled) } }
+        await #expect(throws: RemoteSourceError.unreachable) {
+            try await WebDAVSource.reaching { throw URLError(.timedOut) }
+        }
+    }
+
     /// A listing without the folder itself can't be trusted: read as an empty folder, it would delete every file.
     @Test func aListingWithoutTheFolderItselfIsInvalid() async throws {
         let host = FakeWebDAV.serve { _ in
@@ -220,7 +239,7 @@ struct WebDAVSourceTests {
         await other.stopDownloads()
         #expect(await source.downloads.session.allTasks.map(\.state) == [.running])
         await source.stopDownloads()
-        await #expect(throws: URLError.self) { try await download.value }
+        await #expect(throws: CancellationError.self) { try await download.value }  // stopped: not the file's failure
     }
 
     /// A download cancelled while its task goes on (out of background time) is waited for by the next one with the
@@ -241,7 +260,7 @@ struct WebDAVSourceTests {
         try await Task.sleep(for: .milliseconds(50))
         #expect(await source.downloads.session.allTasks.count == 1)
         await source.stopDownloads()
-        await #expect(throws: URLError.self) { try await second.value }
+        await #expect(throws: CancellationError.self) { try await second.value }
     }
 
     /// No trailing "/" in the address: the root is a folder anyway. Downloads stage in a folder of their own.

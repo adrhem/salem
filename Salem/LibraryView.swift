@@ -64,11 +64,11 @@ protocol SortOrder: Hashable, CaseIterable where AllCases: RandomAccessCollectio
 extension AlbumOrder: SortOrder {
     var label: String {
         switch self {
-        case .artist: "Artist A–Z"
-        case .artistDescending: "Artist Z–A"
-        case .title: "Album A–Z"
-        case .titleDescending: "Album Z–A"
-        case .plays: "Most Played"
+        case .artist: String(localized: "Artist A–Z")
+        case .artistDescending: String(localized: "Artist Z–A")
+        case .title: String(localized: "Album A–Z")
+        case .titleDescending: String(localized: "Album Z–A")
+        case .plays: String(localized: "Most Played")
         }
     }
 }
@@ -90,9 +90,9 @@ extension AlbumOrder {
 extension FolderOrder: SortOrder {
     var label: String {
         switch self {
-        case .name: "Name A–Z"
-        case .nameDescending: "Name Z–A"
-        case .plays: "Most Played"
+        case .name: String(localized: "Name A–Z")
+        case .nameDescending: String(localized: "Name Z–A")
+        case .plays: String(localized: "Most Played")
         }
     }
 }
@@ -167,7 +167,7 @@ struct NewPlaylistButton: View {
 extension View {
     /// An alert asking for a playlist's name, starting from `name`; `button` waits until there's one.
     func nameAlert(
-        _ title: String, button: String, isPresented: Binding<Bool>, name: String = "",
+        _ title: LocalizedStringKey, button: LocalizedStringKey, isPresented: Binding<Bool>, name: String = "",
         done: @escaping (String) -> Void
     ) -> some View {
         modifier(NameAlert(title: title, button: button, isPresented: isPresented, initial: name, done: done))
@@ -175,8 +175,8 @@ extension View {
 }
 
 private struct NameAlert: ViewModifier {
-    let title: String
-    let button: String
+    let title: LocalizedStringKey
+    let button: LocalizedStringKey
     @Binding var isPresented: Bool
     let initial: String
     let done: (String) -> Void
@@ -204,6 +204,14 @@ enum Shelf: String, CaseIterable {
     case playlists = "Playlists"
     case albums = "Albums"
     case folders = "Folders"
+
+    var title: LocalizedStringResource {
+        switch self {
+        case .playlists: "Playlists"
+        case .albums: "Albums"
+        case .folders: "Folders"
+        }
+    }
 }
 
 /// The library's top: one of three shelves, picked at the top and remembered; search replaces it while typing.
@@ -242,7 +250,7 @@ struct LibraryHome: View {
     private func header(controls: Bool) -> some View {
         VStack(spacing: 10) {
             Picker("Show", selection: $shelf) {
-                ForEach(Shelf.allCases, id: \.self) { Text($0.rawValue) }
+                ForEach(Shelf.allCases, id: \.self) { Text($0.title) }
             }
             .pickerStyle(.segmented)
             // Playlists can be created from here even when there are none yet.
@@ -431,7 +439,7 @@ struct PlaylistTile: View {
                     .disabled(hidden && !app.hiddenFromAlbums.contains(folder))
                 }
             }
-            .customPlaylistActions(summary.source, name: summary.title, renaming: $renaming, deleting: $deleting)
+            .customPlaylistActions(summary.source, name: summary.name, renaming: $renaming, deleting: $deleting)
             // VoiceOver focuses the link, not the play button inside it.
             .accessibilityAction(named: "Play") { Task { await app.play(summary.source) } }
             .accessibilityAction(named: "Shuffle") { Task { await app.shuffle(summary.source) } }
@@ -442,20 +450,20 @@ struct PlaylistTile: View {
     private var row: some View {
         HStack(spacing: 12) {
             PlaylistCover(
-                source: summary.source, title: summary.title, artworkIDs: summary.artworkIDs, size: 48,
+                source: summary.source, title: summary.name, artworkIDs: summary.artworkIDs, size: 48,
                 placeholder: placeholder
             )
             .frame(width: 48, height: 48)
             .clipShape(.rect(cornerRadius: 6))
             VStack(alignment: .leading) {
-                Text(summary.title).foregroundStyle(isPlaying ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
-                if showsKind || summary.subtitle != nil {
+                Text(summary.name).foregroundStyle(isPlaying ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+                if showsKind || summary.detail != nil {
                     subtitle.font(.subheadline).foregroundStyle(.secondary)
                 }
             }
             .lineLimit(1)
             Spacer()
-            PlayOrPlaying(isCurrent: isPlaying, title: summary.title) { await app.play(summary.source) }
+            PlayOrPlaying(isCurrent: isPlaying, title: summary.name) { await app.play(summary.source) }
             if !inList { Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary) }
         }
         .contentShape(.rect)
@@ -464,17 +472,17 @@ struct PlaylistTile: View {
     private var cell: some View {
         VStack(alignment: .leading, spacing: 2) {
             PlaylistCover(
-                source: summary.source, title: summary.title, artworkIDs: summary.artworkIDs, size: 200,
+                source: summary.source, title: summary.name, artworkIDs: summary.artworkIDs, size: 200,
                 placeholder: placeholder
             )
             .clipShape(.rect(cornerRadius: 10))
             .overlay(alignment: .bottomTrailing) {
-                PlayOrPlaying(isCurrent: isPlaying, title: summary.title) { await app.play(summary.source) }
+                PlayOrPlaying(isCurrent: isPlaying, title: summary.name) { await app.play(summary.source) }
                     .background(.regularMaterial, in: .circle)
                     .padding(4)
             }
             .padding(.bottom, 6)
-            Text(summary.title).font(.subheadline.weight(.semibold))
+            Text(summary.name).font(.subheadline.weight(.semibold))
                 .foregroundStyle(isPlaying ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
             subtitle.font(.footnote).foregroundStyle(.secondary)
         }
@@ -486,9 +494,9 @@ struct PlaylistTile: View {
     @ViewBuilder private var subtitle: some View {
         switch (showsKind, summary.source) {
         case (true, .custom): Label("Playlist", systemImage: "music.note.list")
-        case (true, .folder): Label(summary.subtitle ?? "Folder", systemImage: "folder")
-        case (true, .mostPlayed): Label(summary.subtitle ?? "", systemImage: "chart.bar")
-        default: Text(summary.subtitle ?? " ")
+        case (true, .folder): Label(summary.detail ?? String(localized: "Folder"), systemImage: "folder")
+        case (true, .mostPlayed): Label(summary.detail ?? "", systemImage: "chart.bar")
+        default: Text(summary.detail ?? " ")
         }
     }
 }
@@ -886,7 +894,7 @@ struct SearchResultsList: View {
 
     var body: some View {
         let matchingPlaylists = Array(
-            playlists.lazy.filter { "\($0.title) \($0.subtitle ?? "")".matchesSearch(query) }.prefix(Self.limit))
+            playlists.lazy.filter { "\($0.name) \($0.detail ?? "")".matchesSearch(query) }.prefix(Self.limit))
         // Lazily: stops at the last match shown instead of folding every folder name on each keystroke.
         let matchingFolders = Array(
             folders.lazy.filter { $0.name.matchesSearch(query) }.prefix(Self.limit))
@@ -970,7 +978,7 @@ struct ArtistRow: View {
                     .clipShape(.circle)
                 VStack(alignment: .leading) {
                     Text(artist.name)
-                    Text(artist.albumCount == 1 ? "1 album" : "\(artist.albumCount) albums")
+                    Text("\(artist.albumCount) albums")
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
                 .lineLimit(1)
@@ -989,7 +997,7 @@ struct SongRow: View {
             Task { await app.play(found: track) }
         } label: {
             TrackRow(
-                title: track.title ?? "Untitled",
+                title: track.title ?? String(localized: "Untitled"),
                 artist: [track.artist, track.album].compactMap(\.self).joined(separator: " · "),
                 duration: track.duration, isCurrent: app.isCurrent(track.blobID),
                 available: app.canPlay(track.blobID))

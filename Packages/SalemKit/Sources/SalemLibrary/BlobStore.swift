@@ -1,7 +1,7 @@
 import CryptoKit
 import Foundation
 
-/// Audio files stored by content (plan D8): `<directory>/<sha256>.m4a`, one file per distinct original.
+/// Audio files stored by content (plan D8): `<directory>/<sha256>.<extension>`, one file per distinct original.
 ///
 /// The SHA-256 is always the original's, so a FLAC stored remuxed keeps the identity of the file it came from.
 public struct BlobStore: Sendable {
@@ -20,28 +20,20 @@ public struct BlobStore: Sendable {
         SHA256.hash(data: try Data(contentsOf: url, options: .alwaysMapped)).hex
     }
 
-    /// Stores `file`, whose SHA-256 is `id`, and returns its blob and metadata. A FLAC is remuxed into MP4 and
-    /// verified against its MD5 (plan D2); an M4A is cloned, which on APFS shares the original's disk blocks.
-    /// Throws, leaving nothing behind, if the file can't be read, remuxed or verified.
+    /// Stores `file`, whose SHA-256 is `id`, the way its format stores it (plan D26), and returns its blob and
+    /// metadata. Throws, leaving nothing behind, if the file can't be read, stored or verified.
     public func store(_ file: URL, id: String) async throws -> (blob: Blob, metadata: TrackMetadata) {
-        let temporary = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).m4a")
+        guard let format = audioFileFormat(file.pathExtension) else {
+            throw CocoaError(.fileReadUnsupportedScheme, userInfo: [NSURLErrorKey: file])
+        }
+        let temporary = FileManager.default.temporaryDirectory.appending(
+            path: "\(UUID().uuidString).\(format.storedExtension)")
         defer { try? FileManager.default.removeItem(at: temporary) }
 
         let size = try FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int ?? 0
-        let metadata: TrackMetadata
-        switch file.pathExtension.lowercased() {
-        case "flac":
-            let flac = try FLACRemuxer.remux(file, to: temporary)
-            try await RemuxVerifier.verify(temporary, original: file, metadata: flac)
-            metadata = TrackMetadata(flac: flac, fileSize: size)
-        case "m4a":
-            try FileManager.default.copyItem(at: file, to: temporary)
-            metadata = try await TrackMetadata(m4a: temporary)
-        default:
-            throw CocoaError(.fileReadUnsupportedScheme, userInfo: [NSURLErrorKey: file])
-        }
+        let metadata = try await format.store(file, at: temporary)
 
-        let blob = Blob(id: id, size: Int64(size), fileExtension: "m4a")
+        let blob = Blob(id: id, size: Int64(size), fileExtension: format.storedExtension)
         let destination = url(for: blob)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         // A file already there is the same original, stored and verified: by an import of the same content running

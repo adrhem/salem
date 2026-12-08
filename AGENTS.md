@@ -1,35 +1,34 @@
 # AGENTS.md
 
 Guidelines for AI coding agents and human contributors working on Salem.
-Every approved decision goes into the **Decision log** below with its reason, so it is not re-discussed. The full rationale lives in [docs/plan.md](docs/plan.md).
+Every approved decision goes into the **Decision log** below, so it is not re-discussed. The reasoning lives in [docs/plan.md](docs/plan.md), with the phases still to do.
 
 ## Project
 
 Salem is an MIT-licensed, open-source iOS music player for large local libraries: thousands of FLAC/ALAC/AAC files with good tags and embedded covers. It is playlist-oriented: playlists are folder-based or custom, and each one has its own playback rules (shuffle, repeat, what happens when you come back to it).
 
-Music is synced from a server the user controls (WebDAV first; more backends such as SMB later) and always plays from the local copy. There is no backend of its own.
+Music is synced from a server the user controls (WebDAV; Subsonic next) and always plays from the local copy. There is no backend of its own.
 
 ## How to work here
 
-- Work in small, verifiable steps. Each step leaves the app building and the tests passing.
+- Small, verifiable steps: each one leaves the app building and the tests passing.
 - **Propose architecture changes before implementing them**: options, tradeoffs, recommendation. Record the outcome in the Decision log.
 - English for code, identifiers, comments, commit messages and docs.
-- Commit messages: `<chore|feat|fix|refactor|test>: <short description>`, e.g. `chore: add Swift Package Manager support`. One verifiable step per commit.
-- Prefer the CLI (`xcodegen`, `xcodebuild`, `swift test`, XcodeBuildMCP) to the Xcode GUI. Opening Xcode is never required for day-to-day work.
+- Commit messages: `<chore|feat|fix|refactor|test>: <short description>`. One verifiable step per commit.
+- CLI over the Xcode GUI (`make`, XcodeBuildMCP); opening Xcode is never required day to day.
 - Shell commands in docs must work in both POSIX shells and fish: no heredocs, no standalone `VAR=value` assignments.
+- Docs say why, not what the code already says: no implementation detail that a comment or the code holds.
 
 ## Requirements
 
-- macOS with Xcode 27 or later (provides the iOS 27 SDK, simulators and `swift format`), plus its Metal Toolchain for the visualizer's shader: `make metal` (~800 MB, once)
+- macOS with Xcode 27 or later, plus its Metal Toolchain for the visualizer's shader (`make metal`, once)
 - [XcodeGen](https://github.com/yonaskolb/XcodeGen): `brew install xcodegen`
-- Editor: any. For VS Code: the Swift extension (`swiftlang.swift-vscode`) plus [xcode-build-server](https://github.com/SolaWing/xcode-build-server) (`brew install xcode-build-server`) so SourceKit-LSP understands the app target. Its `buildServer.json` goes in `Salem/`, never the repo root (see README, Editor setup).
+- Editor setup (VS Code, xcode-build-server): README.
 
 ## Agent tooling
 
-- **[XcodeBuildMCP](https://github.com/getsentry/XcodeBuildMCP)** (needs Node): build, test, run on the simulator, screenshots, logs and LLDB, all without the Xcode GUI.
-  Claude Code picks it up from the committed `.mcp.json` (approve it on first launch). The version is pinned; bump it there on purpose, never use `@latest`. Other agents: `npx -y xcodebuildmcp@2.7.0 mcp`.
-- Optional: **Xcode's built-in MCP** (`xcrun mcpbridge`, Xcode 26.3+) adds Apple docs search and SwiftUI previews, but needs Xcode running.
-- Without MCP, the commands below are enough.
+- **[XcodeBuildMCP](https://github.com/getsentry/XcodeBuildMCP)**: build, test, run on the simulator, screenshots, logs, LLDB. Claude Code picks it up from the committed `.mcp.json`; its version is pinned there, never `@latest`. Other agents: `npx -y xcodebuildmcp@2.7.0 mcp`.
+- Optional: Xcode's MCP (`xcrun mcpbridge`) adds Apple docs search and SwiftUI previews, but needs Xcode running.
 
 ## Layout
 
@@ -48,99 +47,92 @@ Packages/SalemKit/       # local SPM package, one module per concern
 docs/                    # served by GitHub Pages from main; privacy.md is the privacy policy the app links to: keep its path
 ```
 
-Dependency direction: `Core` ← `Library` ← `Playback` and `Sync`; `Core` ← `Source*`. A backend sees only the `RemoteSource` contract in `Core`. The app target wires everything together. Logic that matters belongs in `SalemKit`, never in the app target.
+Dependency direction: `Core` ← `Library` ← `Playback` and `Sync`; `Core` ← `Source*`. A backend sees only the `RemoteSource` contract in `Core`. Logic that matters belongs in `SalemKit`, never in the app target.
 
 ## Commands
 
-The [Makefile](Makefile) is the single source of truth for commands; `make` lists the targets. Recipes run in `/bin/sh`, so they behave the same from fish or any POSIX shell. When a step needs a new command, add a target instead of documenting a raw command. `xcodebuild` writes to `build/` (gitignored), which is also where xcode-build-server reads the build log from.
+The [Makefile](Makefile) is the single source of truth; `make` lists every target. When a step needs a new command, add a target instead of documenting a raw command. Builds go to `build/` (gitignored).
 
 ```sh
-make metal                       # install Xcode's Metal Toolchain if missing (once; the visualizer's shader needs it)
-make test                        # SalemKit tests on macOS, no simulator (fast path; run after every change to SalemKit)
+make test                        # SalemKit tests on macOS, no simulator: run after every change to SalemKit
 make test FILTER=SalemCoreTests  # one test target, suite or test
-make build                       # regenerate the project (xcodegen) and build the app for the simulator
-make test-sim                    # SalemKit tests on the iOS simulator (the Salem scheme's test action)
-make run                         # build, then install and launch on the simulator
-make run-synthetic               # like run, on a made-up 20,000-track library (own folder, Documents not scanned)
-make bench                       # time the library's key queries on 20,000 made-up tracks (release build)
-make sim-music MUSIC=<folder>    # copy a folder into the app's Documents on the simulator (after make run)
-make device                      # build, install and launch on a connected iPhone (needs Config/Local.xcconfig, see README)
-make device-synthetic            # like device, on the made-up 20,000-track library
-make device-music MUSIC=<folder> # copy a folder into the app's Documents on the iPhone (after make device)
-make fixtures                    # regenerate the tiny test fixtures (needs ffmpeg and flac from Homebrew)
+make build                       # xcodegen + build for the simulator
+make run                         # build, install and launch on the simulator
+make run-synthetic               # like run, on a made-up 20,000-track library
+make device                      # build, install and launch on a connected iPhone (needs Config/Local.xcconfig)
+make fixtures                    # regenerate the test fixtures (needs ffmpeg and flac from Homebrew)
 make format                      # swift format in place
-make lint                        # swift format lint; fails on any warning
+make strings-export LANG=es      # sync the String Catalogs with the code; an XLIFF for translators (make strings-import reads it back)
 make check                       # lint + test + test-sim: run before proposing a commit (CI runs the same)
-make hooks                       # once per clone: pre-push hook runs lint + test
-make lsp                         # point SourceKit-LSP at the app build (Salem/buildServer.json)
-make clean                       # delete build/ and the package's .build/
 ```
 
-Every simulator target accepts `SIM="<device name>"` (default `iPhone 18 Pro`).
+Simulator targets accept `SIM="<device name>"` (default `iPhone 18 Pro`).
 
-Adding a module: create `Sources/<Name>/` and `Tests/<Name>Tests/` with at least one `.swift` file each, add it to `modules` in `Packages/SalemKit/Package.swift` (with its dependencies), then add it to the app's `dependencies` and the scheme's test targets in `project.yml`.
+Adding a module: create `Sources/<Name>/` and `Tests/<Name>Tests/` with at least one `.swift` file each, add it to `modules` in `Packages/SalemKit/Package.swift`, then to the app's `dependencies` and the scheme's test targets in `project.yml`.
 
 ## Conventions
 
 - Swift 6 language mode with complete strict concurrency checking. No warnings left behind.
-- **Tests**: Swift Testing (`import Testing`, `@Test`, `#expect`), not XCTest. One test target per module. Pure logic (queue, playlist rules, sync planner, tag parsers) must be deterministic: inject the random number generator and the clock; never call `Date()` or `.random` inside it.
-- No mocking frameworks. To fake a dependency, implement its protocol in the test target.
-- Dependencies go through SPM only. They must be MIT/BSD/Apache-compatible, or LGPL with an approved compliance plan (see docs/plan.md, D7). Pin versions with `exact:` in `Package.swift`, because the generated `.xcodeproj` (which holds the app's `Package.resolved`) is not committed. List each dependency in the Decision log and in `THIRD_PARTY_NOTICES.md`.
+- **Tests**: Swift Testing (`import Testing`, `@Test`, `#expect`), not XCTest. Pure logic (queue, playlist rules, sync planner, tag parsers) is deterministic: inject the random number generator and the clock; never call `Date()` or `.random` inside it.
+- No mocking frameworks: to fake a dependency, implement its protocol in the test target.
+- Dependencies through SPM only, MIT/BSD/Apache-compatible (LGPL only with an approved plan, D7), pinned with `exact:` in `Package.swift` (the generated project, which would hold `Package.resolved`, isn't committed). Each one goes in the Decision log and `THIRD_PARTY_NOTICES.md`.
 - Never commit music. Test fixtures are tiny generated files under `Tests/**/Fixtures/`.
-- **Schema changes are new migrations**, appended to `LibraryDatabase.migrator`; a migration already applied is never edited, so a library and its downloads survive an update. Debug builds wipe a database whose applied migrations changed (`eraseDatabaseOnSchemaChange`), a safety net for mistakes only.
+- **Schema changes are new migrations** appended to `LibraryDatabase.migrator`; an applied migration is never edited, so a library survives an update. Debug builds erase a database whose applied migrations changed (a safety net only).
+- **No UI text in SalemKit** (D28): it throws and returns values (an error enum, a notice's kind), and the app words them in [Salem/Wording.swift](Salem/Wording.swift), so the app's String Catalog is the only one. A failure saved in the database is saved as a value too.
 - `ponytail:` comments mark deliberate simplifications with a known ceiling and an upgrade path.
 
 ## UI copy & Settings guidelines
 
-- **One explanation per section**: a section footer or a row subtitle, never both for the same thing.
-- **Help text only when at least one holds**: the option's effect isn't visible right away (Play Subfolders); something would surprise the user (Personal Hotspot isn't Wi-Fi); there's an exception or override (playlists have their own Rules). Otherwise the label must be enough; if it isn't, change the label before adding a subtitle.
-- **Labels carry a verb when that makes them clearer**: "Download on Wi-Fi Only", not "Wi-Fi Only".
-- **Binary options are toggles**, not segmented controls.
-- **Three or more options**: a menu picker on one row, value on the right, as in iOS Settings. A full-width segmented control only when seeing every option at a glance really matters.
-- **iOS and Apple Music conventions aren't explained** (Shuffle, Repeat Off/All/One).
-- **Help text is short**: one sentence, ideally under 8 words. A concrete example beats an abstract explanation.
-- **Don't describe the UI** ("tap the Rules button"); name the destination: "in Rules".
-- **Settings in this order**: Playback, Sync and Visualizer, each a row that opens its own screen; then Appearance inline; About last.
+- **One explanation per section**: a section footer or a row subtitle, never both.
+- **Help text only when** the effect isn't visible right away (Play Subfolders), something would surprise the user (Personal Hotspot isn't Wi-Fi), or there's an override (playlists have their own Rules). Otherwise fix the label instead.
+- Help text is one short sentence, ideally under 8 words; a concrete example beats an abstract explanation.
+- Labels carry a verb when that's clearer: "Download on Wi-Fi Only", not "Wi-Fi Only".
+- Binary options are toggles. Three or more: a menu picker on one row, value on the right; a segmented control only when seeing every option at once matters.
+- iOS and Apple Music conventions aren't explained (Shuffle, Repeat Off/All/One).
+- Don't describe the UI ("tap the Rules button"); name the destination: "in Rules".
+- Settings order: Playback, Sync and Visualizer, each a row to its own screen; then Appearance inline; About last.
 
 ## Now Playing layout
 
-- **Each level of the screen holds one kind of element:**
-  - Metadata (format, quality) → next to the scrubber.
-  - Playback controls (shuffle, previous, play, next, repeat) → the transport row.
-  - Ways out to other views or devices (AirPlay, Up Next, the ··· menu of actions; later lyrics, an equalizer) → the bottom bar.
-- **No volume slider:** the hardware buttons and Control Center cover it.
-- **Never mix** information, state toggles and navigation in one row with the same style.
-- **Secondary controls are icon-only** (SF Symbols), always with an `accessibilityLabel`; state toggles (shuffle, repeat) also carry an `accessibilityValue`.
-- **Active state** = the accent color; **inactive** = `.secondary`.
-- **System components first:** `AVRoutePickerView` for AirPlay, `.sheet` with detents for secondary views, `Menu` for contextual actions, `.popover` for short details.
-- **Every playback control** stays in sync with `MPRemoteCommandCenter` / `MPNowPlayingInfoCenter` (lock screen, Control Center, CarPlay). Shuffle and repeat show only in CarPlay.
+- One kind of element per level: metadata (format, quality) next to the scrubber; playback controls (shuffle, previous, play, next, repeat) in the transport row; ways out (AirPlay, Up Next, the ··· menu; later lyrics) in the bottom bar. Never mix information, toggles and navigation in one row.
+- No volume slider: the hardware buttons and Control Center cover it.
+- Secondary controls are icon-only SF Symbols with an `accessibilityLabel`; state toggles also carry an `accessibilityValue`. Active = the accent color, inactive = `.secondary`.
+- System components first: `AVRoutePickerView`, `.sheet` with detents, `Menu`, `.popover`.
+- Every playback control stays in sync with `MPRemoteCommandCenter` / `MPNowPlayingInfoCenter` (lock screen, Control Center, CarPlay).
 
 ## Decision log
 
-| # | Decision | Status | Reason |
-|---|----------|--------|--------|
-| D1 | Minimum iOS 27 | Approved | Primary audience is current devices; no legacy availability checks. |
-| D2 | AVQueuePlayer behind a `PlaybackEngine` protocol; FLAC stored remuxed into MP4 (lossless, our own muxer) | Approved | Native and the most robust in the background. The spike showed native FLAC seeks seconds off and isn't gapless; FLAC-in-MP4 is sample-exact and gapless (plan D2). |
-| D3 | M4A tags via AVFoundation; FLAC via our own pure-Swift metadata parser | Approved | We need every Vorbis comment (ReplayGain, MusicBrainz IDs) and PICTURE blocks; the parser is small and testable, with no TagLib. |
-| D4 | GRDB (SQLite + FTS5) | Approved | Explicit SQL, full-text search, clear migrations, fast with large libraries. |
-| D5 | One local package `Packages/SalemKit`, one target per concern | Approved | Compiler-enforced module boundaries; pure modules test with `swift test`. |
-| D6 | XcodeGen `project.yml`; generated `.xcodeproj` is gitignored | Approved | CLI and editor workflow without the Xcode GUI; no `project.pbxproj` merge conflicts. |
-| D7 | WebDAV is the first and only sync backend in the MVP: HTTPS, or plain HTTP to the local network only | Approved | `URLSession` only: no dependencies, no LGPL, real background downloads. Local HTTP because a certificate needs a domain and a server on an IP is one command; credentials never cross the internet in clear text (plan D7). |
-| D8 | Sync strategy: manifest diff, content-addressed storage by SHA-256 (duplicates stored once, reference-counted deletes), no deletes after a partial listing | Approved | Overlapping source folders must not double disk usage; see plan D8. |
-| D9 | `RemoteSource` protocol; more backends after the MVP | Approved | New backends do not touch the planner, the database or the UI. |
-| D10 | Playlists with per-playlist rules (subfolders included by default); pure queue engine; state per playlist; custom playlists after the MVP | Approved | A folder playlist can cover a whole artist; see plan D10. |
-| D11 | CarPlay entitlement only in simulator builds until approved; tabs Playlists, Recent, Albums; Now Playing with shuffle, repeat, Up Next | Approved (amended in Phase 6) | Device signing fails with an unapproved entitlement. Xcode 27's simulator has no CarPlay window, so the system's Now Playing is checked with CarPlay Simulator and an iPhone over USB, and Salem's screens once the entitlement is approved (plan D11). |
-| D12 | ReplayGain from existing tags, no ffmpeg; attenuation only; album gain in order, track gain shuffled; one app-wide setting | Approved | Tags are computed upstream (e.g. rsgain). Raising a track needs a preamp or a limiter, and fidelity comes first. A per-playlist rule would mean editing every album to turn it off (plan D12). |
-| D13 | Swift Testing; XcodeBuildMCP for agent builds | Approved | Modern test framework; no Xcode GUI needed. |
-| D14 | An album is album artist (else artist) + album title, case-insensitive; discs join one album | Approved | Works with partial tags; a MusicBrainz ID would split an album when only some tracks carry it (plan D14). |
-| D15 | App-wide defaults and view preferences in `UserDefaults` | Approved | They are preferences, not library data. |
-| D16 | Covers stored as JPEG, downsampled (max 1,500 px) plus a 600 px thumbnail; only JPEG, PNG or HEIC in; the original is not kept | Approved | Bounded disk and decode cost; the original stays in Documents or on the server (plan D16). |
-| D17 | Play counts per track: one per listen (its end, or half of it played); albums and folders sum their tracks' | Approved | "Most Played" without a listening history; a retagged file starts over (plan D17). |
-| D18 | The `RemoteSource` contract lives in `SalemCore`; backends depend only on it, and `SalemSync` (planner, runner) on `SalemLibrary` | Approved | Each new backend sees only the contract: it can't reach the database and builds without GRDB. The runner needs the database and the blob store. |
-| D19 | Folders are hidden from albums by hand ("Hide From Albums" in Folders); a track forms no album when every copy of it is under a hidden folder | Approved | Playlists kept as folders don't fill Albums with one-track albums; no folder name to learn (plan D19). |
-| D20 | The Playlists shelf shows custom playlists and folders added to it by hand; playing a folder or album adds nothing | Approved | An album describes itself, and a folder played once isn't a chosen playlist; its rules and queue are kept either way (plan D20). |
-| D21 | Up Next edits the playing playlist's cycle only (reorder, remove, Play Next), saved with its queue until the cycle ends | Approved | Keeps every cycle a full permutation (D10) without a second queue; a queue of tracks from anywhere is a later phase (plan D21). |
-| D22 | Least Played First: a per-playlist rule under Shuffle, weighted by the app-wide play counts (Efraimidis–Spirakis); no "most played first" | Approved | Only what comes first changes; every cycle stays a full permutation. App-wide counts already hold the history and playlists overlap; most played first would feed itself (plan D22). |
-| D23 | Most Played: an automatic playlist first on the shelf; top 100 over the last 7 days, 30 days or all time, one playlist (rules, queue) per period | Approved | Rolling windows never start empty; the dated plays (migration v6) count a period, `trackPlay` all time. Its queue follows the ranking when it's played again, not on every play (plan D23). |
-| D24 | Visualizer: a read-only `MTAudioProcessingTap` on each item's mix, a `vDSP` FFT, drawn on the GPU (`Canvas` under a Metal shader) in place of the cover in Now Playing | Approved | Changes no sample, so fidelity and gapless stay; samples stamped with their track time keep the drawing in sync on any output; the tap copies nothing while no visualizer or playing mark is shown (plan D24). |
-| D25 | Listen without downloading = download on play into a cache of a size the user sets; no real streaming; a track not yet downloaded has a provisional ID, renamed to its SHA-256 on first download | Approved | Keeps D2's exact seeks and gapless with no server of our own to serve chunks; plays happen only on downloaded tracks, so D17's counts need no change. The cache (GB) evicts per track, least recently listened first, never folders kept downloaded (plan D25, Phase 10). |
+Reasons in [docs/plan.md](docs/plan.md), under the same number.
+
+| # | Decision |
+|---|----------|
+| D1 | Minimum iOS 27. |
+| D2 | AVQueuePlayer behind a `PlaybackEngine` protocol; FLAC stored remuxed into MP4 by our own muxer (native FLAC seeks seconds off and isn't gapless). |
+| D3 | M4A tags via AVFoundation; FLAC via our own parser (every Vorbis comment, no TagLib). |
+| D4 | GRDB (SQLite + FTS5). |
+| D5 | One local package `Packages/SalemKit`, one target per concern. |
+| D6 | XcodeGen `project.yml`; the generated `.xcodeproj` is gitignored. |
+| D7 | WebDAV first: HTTPS, or plain HTTP to the local network only. |
+| D8 | Sync by manifest diff; storage by SHA-256 (duplicates once, reference-counted deletes); no deletes after a partial listing. |
+| D9 | `RemoteSource` protocol; backends don't touch the planner, the database or the UI. |
+| D10 | Playlists with per-playlist rules (subfolders on by default); pure queue engine; every cycle a full permutation. |
+| D11 | CarPlay entitlement in simulator builds only until Apple approves it; tabs Playlists, Recent, Albums. |
+| D12 | ReplayGain from tags, attenuation only; album gain in order, track gain shuffled; one app-wide setting. |
+| D13 | Swift Testing; XcodeBuildMCP for agents. |
+| D14 | An album is album artist (else artist) + title, case-insensitive; discs join one album. |
+| D15 | Defaults and view preferences in `UserDefaults`. |
+| D16 | Covers as JPEG, 1,500 px plus a 600 px thumbnail; only JPEG, PNG or HEIC in; the original isn't kept. |
+| D17 | One play per listen (its end, or half of it); albums and folders sum their tracks'. |
+| D18 | The `RemoteSource` contract lives in `SalemCore`; `SalemSync` depends on `SalemLibrary`. |
+| D19 | Folders hidden from albums by hand. |
+| D20 | The Playlists shelf holds custom playlists and folders added by hand; playing adds nothing. |
+| D21 | Up Next edits the playing cycle only, saved until the cycle ends. |
+| D22 | Least Played First: a rule under Shuffle, weighted by app-wide plays; no "most played first". |
+| D23 | Most Played: an automatic playlist, top 100 over 7 days, 30 days or all time. |
+| D24 | Visualizer: a read-only tap on each item's mix, `vDSP` FFT, drawn on the GPU in place of the cover. |
+| D25 | Listen without downloading = download on play into a cache of a size the user sets; provisional IDs until the SHA-256 is known; no streaming. |
+| D26 | Audio formats: one `AudioFileFormat` type per format; one ID3 reader for MP3, WAV and AIFF; native only; WAV, AIFF and MP3 stored as they are; MP3 opened with precise timing (gapless from its LAME header). |
+| D27 | Lyrics: embedded only, synced when they carry LRC timestamps; no online lookup. |
+| D28 | Localization: String Catalogs, English source, Spanish first; SalemKit returns values, the app words them; XLIFF through `make`. |
+| D29 | Subsonic and OpenSubsonic as the second backend (`download`, never `stream`); no server of our own; several clouds through rclone's `union`. |
+| D30 | iPad and Mac from the same SwiftUI target (not Catalyst; macOS 27, Apple silicon; music from Sources); Apple Watch as a remote through WatchConnectivity. |

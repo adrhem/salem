@@ -35,11 +35,26 @@ public final class PlaybackController {
         Set([queue?.current, upcoming?.current, upcoming?.upNext.first].compactMap { $0 })
     }
 
+    /// Something the user should know about playback, as values the app words (plan D28).
     public struct Notice: Identifiable, Equatable, Sendable {
+        public enum Kind: Sendable {
+            /// No track left in the playlist can be played or downloaded now.
+            case nothingDownloaded
+            /// `track` isn't on this device and can't be downloaded now: skipped.
+            case notDownloaded
+            /// `track`'s download failed.
+            case couldNotPlay
+        }
+
         /// Each notice its own, so the same one twice shows twice.
         public let id = UUID()
-        public let title: String
-        public let detail: String
+        public let kind: Kind
+        /// The track's title; nil for none, or an untitled track.
+        public let track: String?
+        /// Why: `downloadBlocked`'s error, or the download's.
+        public let error: (any Error)?
+
+        public static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
     }
 
     /// Called after anything the system's Now Playing shows changed: the track, playing or paused, a seek, shuffle or
@@ -55,7 +70,7 @@ public final class PlaybackController {
     @ObservationIgnored public var fetch: ((TrackID) async throws -> TrackID)?
     /// Why a track not on this device can't be downloaded now (no connection, Wi-Fi only, its server out of reach);
     /// nil when it can. Such a track is skipped; call `availabilityChanged()` when this changes.
-    @ObservationIgnored public var downloadBlocked: (TrackID) -> String? = { _ in nil }
+    @ObservationIgnored public var downloadBlocked: (TrackID) -> (any Error)? = { _ in nil }
 
     @ObservationIgnored private var upcoming: QueueState?
     /// False from a load until the engine played or jumped: until then its `elapsed` may not be the loaded second yet,
@@ -332,7 +347,7 @@ public final class PlaybackController {
         if playing, let track = state.current, isOutOfReach(track) {
             // Skipped (plan D25). Not when paused: a restore at launch offline keeps its place.
             guard let next = after(state, rules: playlist?.rules ?? rules) else {
-                notice = Notice(title: "Nothing Downloaded to Play", detail: downloadBlocked(track) ?? "")
+                notice = Notice(kind: .nothingDownloaded, track: nil, error: downloadBlocked(track))
                 return
             }
             state = next
@@ -374,12 +389,11 @@ public final class PlaybackController {
     }
 
     private func sayOutOfReach(_ track: TrackID) {
-        notice = Notice(
-            title: "\u{201C}\(title(of: track))\u{201D} Isn't Downloaded", detail: downloadBlocked(track) ?? "")
+        notice = Notice(kind: .notDownloaded, track: title(of: track), error: downloadBlocked(track))
     }
 
-    private func title(of track: TrackID) -> String {
-        (attempt { try database.track(track) } ?? nil)?.title ?? "Untitled"
+    private func title(of track: TrackID) -> String? {
+        (attempt { try database.track(track) } ?? nil)?.title
     }
 
     /// Downloads the current track, then plays it from where it was left. If it fails, it stays paused and says why;
@@ -398,9 +412,7 @@ public final class PlaybackController {
                 log.error("Couldn't download track \(track): \(error)")
                 guard fetching == track else { return }
                 fetching = nil
-                notice = Notice(
-                    title: "Couldn\u{2019}t Play \u{201C}\(title(of: track))\u{201D}",
-                    detail: error.localizedDescription)
+                notice = Notice(kind: .couldNotPlay, track: title(of: track), error: error)
             }
         }
     }

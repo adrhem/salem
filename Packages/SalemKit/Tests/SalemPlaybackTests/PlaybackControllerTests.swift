@@ -478,7 +478,7 @@ extension PlaybackControllerTests {
         controller.play(["~b", "a"], in: album)
         #expect(controller.fetching == "~b")
         let (engine, relaunched, fetcher) = try onDemand(inserting: false)
-        relaunched.downloadBlocked = { _ in "No network connection." }
+        relaunched.downloadBlocked = { _ in CocoaError(.userCancelled) }
         relaunched.restore()
         #expect(relaunched.queue?.current == "~b" && relaunched.notice == nil && engine.playing == nil)
         #expect(relaunched.playlist != nil && fetcher.asked.isEmpty)
@@ -507,11 +507,12 @@ extension PlaybackControllerTests {
     /// itself, it says why and nothing changes. Back in reach, it's next again.
     @Test func tracksOutOfReachAreSkipped() async throws {
         let (engine, controller, fetcher) = try onDemand()
-        controller.downloadBlocked = { _ in "No network connection." }
+        controller.downloadBlocked = { _ in CocoaError(.userCancelled) }
         controller.play(["a", "~b", "d"], in: album)
         #expect(engine.playing == "a" && engine.queued == "d")
         controller.play(["a", "~b", "d"], in: album, startingAt: "~b")
-        #expect(controller.notice?.detail == "No network connection." && controller.queue?.current == "a")
+        #expect(controller.notice?.kind == .notDownloaded && controller.notice?.track == nil)  // no tags: untitled
+        #expect(controller.notice?.error is CocoaError && controller.queue?.current == "a")
         controller.next()
         controller.previous()
         #expect(engine.playing == "a")
@@ -524,9 +525,9 @@ extension PlaybackControllerTests {
 
     @Test func nothingInReachSaysSo() throws {
         let (engine, controller, _) = try onDemand()
-        controller.downloadBlocked = { _ in "Download on Wi-Fi Only is on." }
+        controller.downloadBlocked = { _ in CocoaError(.userCancelled) }
         controller.play(["~b", "~c"], in: album)
-        #expect(controller.notice?.title == "Nothing Downloaded to Play" && engine.playing == nil)
+        #expect(controller.notice?.kind == .nothingDownloaded && engine.playing == nil)
     }
 
     /// A controller whose tracks "~b" and "~c" are only on their server, downloaded through the fetcher; inserted

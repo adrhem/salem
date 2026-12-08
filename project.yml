@@ -5,6 +5,8 @@ name: Salem
 options:
   deploymentTarget:
     iOS: "27.0"
+  # English is the source language; every other one lives in Salem/*.xcstrings (plan D28).
+  developmentLanguage: en
 
 # Project level, so every target (including future ones) builds in Swift 6 mode.
 settings:
@@ -31,6 +33,10 @@ targets:
       Release: Config/Shared.xcconfig
     settings:
       TARGETED_DEVICE_FAMILY: "1" # iPhone only for now
+      # The compiler collects Text("..."), String(localized:) and the like into Localizable.xcstrings; the
+      # Info.plist's texts go in InfoPlist.xcstrings (plan D28).
+      SWIFT_EMIT_LOC_STRINGS: YES
+      LOCALIZATION_PREFERS_STRING_CATALOGS: YES
       # CarPlay in the Simulator only: device signing fails with this entitlement until Apple approves it (plan D11).
       CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]: Salem/Salem-CarPlay.entitlements
     # XcodeGen writes this Info.plist on every run (gitignored); edit the keys here.

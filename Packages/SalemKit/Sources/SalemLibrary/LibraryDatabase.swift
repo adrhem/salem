@@ -253,14 +253,15 @@ extension LibraryDatabase {
         try await writer.read { try Source.fetchOne($0, id: id) }
     }
 
-    /// The Documents source's row, created on first use.
-    public func documentsSource() async throws -> Source {
+    /// The Documents source's row, created on first use. `name` is what the app calls it, in the user's language
+    /// (plan D28): given at every launch, so a new language renames it, as its top folder shows the name.
+    public func documentsSource(named name: String? = nil) async throws -> Source {
         try await writer.write { db in
-            if let source = try Source.filter(Column("kind") == Source.Kind.documents.rawValue).fetchOne(db) {
-                return source
-            }
-            var source = Source(kind: .documents, name: "On This iPhone")
-            try source.insert(db)
+            var source =
+                try Source.filter(Column("kind") == Source.Kind.documents.rawValue).fetchOne(db)
+                ?? Source(kind: .documents, name: "")
+            if let name { source.name = name }
+            try source.save(db)
             return source
         }
     }

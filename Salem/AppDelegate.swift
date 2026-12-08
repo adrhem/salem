@@ -103,6 +103,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             systemControls = SystemControls(controller: player, database: database, artwork: artwork)
             self.player = player
             Task {
+                // Its top folder shows this name: given at every launch, it follows the user's language (plan D28).
+                _ = try? await database.documentsSource(named: String(localized: "On This iPhone"))
                 hiddenFromAlbums = (try? await database.foldersHiddenFromAlbums()) ?? []
                 notDownloaded = (try? await database.notDownloaded()) ?? []
                 await reloadPlaylists()
@@ -135,32 +137,42 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     }
 
     /// A server to browse while adding or editing it. Listings only, so on any network, Wi-Fi only or not.
-    func browser(url: URL, user: String, password: String) -> (any RemoteSource)? {
+    func browser(url: URL, user: String?, password: String?) -> (any RemoteSource)? {
         downloads.map { WebDAVSource(root: url, user: user, password: password, wifiOnly: false, downloads: $0) }
     }
 
-    /// A saved server to browse, signed in with its password from the Keychain.
+    /// A saved server to browse, signed in with its password from the Keychain if it has a user.
     func browser(for source: Source) throws -> (any RemoteSource)? {
-        guard let url = source.url, let user = source.user,
-            let password = try Keychain().password(for: url, user: user)
-        else { throw RemoteSourceError.unauthorized }
-        return browser(url: url, user: user, password: password)
+        guard let url = source.url else { throw RemoteSourceError.unauthorized }
+        return browser(url: url, user: source.user, password: try Self.password(of: source))
     }
 
-    /// Saves a new or changed server, with its password when given (the one stored is kept otherwise), and syncs it.
+    /// A saved server's password from the Keychain; nil for a server without users. Throws `unauthorized` if one with
+    /// a user has none stored.
+    private static func password(of source: Source) throws -> String? {
+        guard let url = source.url, let user = source.user else { return nil }
+        guard let password = try Keychain().password(for: url, user: user) else {
+            throw RemoteSourceError.unauthorized
+        }
+        return password
+    }
+
+    /// Saves a new or changed server, with its password when given (the one stored is kept otherwise; a server without
+    /// users has none), and syncs it.
     /// The database first: a password stored for a server that failed to save would stay in the Keychain for good.
     /// One that fails to store leaves the server asking to sign in.
     func save(_ source: Source, password: String?, replacing previous: Source? = nil) async throws {
-        guard let sync, let url = source.url, let user = source.user else { return }
+        guard let sync, let url = source.url else { return }
+        let user = source.user
         var source = source
         if source.id == nil {
             source.id = try await sync.library.database.add(source)
         } else {
             try await sync.library.database.update(source)
         }
-        if let password { try Keychain().setPassword(password, for: url, user: user) }
+        if let password, let user { try Keychain().setPassword(password, for: url, user: user) }
         if let old = previous?.url, let oldUser = previous?.user, old != url || oldUser != user {
-            if password == nil, let stored = try Keychain().password(for: old, user: oldUser) {
+            if password == nil, let user, let stored = try Keychain().password(for: old, user: oldUser) {
                 try Keychain().setPassword(stored, for: url, user: user)
             }
             if await !isPasswordShared(url: old, user: oldUser) {
@@ -211,11 +223,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         let onDemand = DownloadSession(configuration: playing, staging: library.appending(path: "staging-on-demand"))
         func remote(downloading downloads: DownloadSession) -> (Source) throws -> any RemoteSource {
             { source in
-                guard let url = source.url, let user = source.user,
-                    let password = try Keychain().password(for: url, user: user)
-                else { throw RemoteSourceError.unauthorized }
+                guard let url = source.url else { throw RemoteSourceError.unauthorized }
                 return WebDAVSource(
-                    root: url, user: user, password: password, wifiOnly: Self.wifiOnly, downloads: downloads)
+                    root: url, user: source.user, password: try Self.password(of: source), wifiOnly: Self.wifiOnly,
+                    downloads: downloads)
             }
         }
         let paused = UserDefaults.standard.array(forKey: Self.pausedKey) as? [SourceID] ?? []

@@ -6,13 +6,14 @@ import SwiftUI
 
 /// The current track, large. One kind of element per level (AGENTS.md, Now Playing layout): the cover; title, artist
 /// (a link to their albums) and album; the position with the format beside it; the playback controls; and a bottom
-/// bar of ways out (Up Next, AirPlay, a menu of actions). The cover takes the room that's left, so the rest fits an iPhone SE.
+/// bar of ways out (Up Next, AirPlay, lyrics, a menu of actions). The cover takes the room that's left, so the rest fits an iPhone SE.
 struct NowPlayingView: View {
     @Environment(AppDelegate.self) private var app
     @AppStorage(Accent.key) private var accent = Accent.red
     @AppStorage(AppDelegate.replayGainKey) private var replayGain = true
     @State private var showsCover = false
     @State private var showsUpNext = false
+    @State private var showsLyrics = false
     /// The cover or the visualizer in its place (plan D24), remembered (D15).
     @AppStorage("nowPlaying.page") private var page = Page.cover
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -28,7 +29,7 @@ struct NowPlayingView: View {
                     artwork(track, isPlaying: player.isPlaying)
                         .frame(maxHeight: .infinity)  // what's left: smaller on an SE, never pushing the controls out
                     VStack(spacing: 2) {
-                        Text(track.title ?? "Untitled").font(.title3.bold())
+                        Text(track.title ?? String(localized: "Untitled")).font(.title3.bold())
                         if let name = track.artist {
                             if let artist {
                                 Button(name) { go(to: artist) }.accessibilityHint("Shows their albums")
@@ -44,7 +45,8 @@ struct NowPlayingView: View {
                             FormatBadge(
                                 format: format, track: id,
                                 replayGain: replayGain
-                                    ? ReplayGain(tags: track.tags).summary(player.replayGainMode) : "Off")
+                                    ? ReplayGain(tags: track.tags).summary(player.replayGainMode)
+                                    : String(localized: "Off"))
                         }
                     }
                     HStack {
@@ -62,12 +64,21 @@ struct NowPlayingView: View {
                     }
                     .labelStyle(.iconOnly)
                     .tint(.primary)
-                    HStack(spacing: 72) {
+                    HStack {
                         Button("Up Next", systemImage: "list.bullet") { showsUpNext = true }
                             .labelStyle(.iconOnly)
                             .foregroundStyle(.secondary)
                             .frame(width: 44, height: 44)
+                        Spacer()
                         AirPlayButton(activeTint: accent.color).frame(width: 44, height: 44)
+                        Spacer()
+                        let hasLyrics = Lyrics(tags: track.tags) != nil
+                        Button("Lyrics", systemImage: "quote.bubble") { showsLyrics = true }
+                            .labelStyle(.iconOnly)
+                            .foregroundStyle(hasLyrics ? .secondary : .quaternary)
+                            .frame(width: 44, height: 44)
+                            .disabled(!hasLyrics)
+                        Spacer()
                         Menu {
                             AddToPlaylistMenu(addition: .tracks([id]))
                             // Not while that album is what plays: it's where you came from.
@@ -100,6 +111,11 @@ struct NowPlayingView: View {
                 }
                 .sheet(isPresented: $showsUpNext) {
                     UpNextView(player: player)
+                        .presentationDetents([.medium, .large])
+                        .presentationDragIndicator(.visible)
+                }
+                .sheet(isPresented: $showsLyrics) {
+                    LyricsView(player: player)
                         .presentationDetents([.medium, .large])
                         .presentationDragIndicator(.visible)
                 }
@@ -187,12 +203,91 @@ struct AirPlayButton: UIViewRepresentable {
         let picker = AVRoutePickerView()
         picker.prioritizesVideoDevices = false
         picker.tintColor = .secondaryLabel
-        picker.accessibilityLabel = "AirPlay"
+        picker.accessibilityLabel = String(localized: "AirPlay")
         return picker
     }
 
     func updateUIView(_ picker: AVRoutePickerView, context: Context) {
         picker.activeTintColor = UIColor(activeTint)
+    }
+}
+
+/// The playing track's lyrics (plan D27), following the track while open. Synced lyrics follow its time; a tap on a
+/// line plays from it.
+struct LyricsView: View {
+    let player: PlaybackController
+    @Environment(AppDelegate.self) private var app
+    /// The line tapped while paused: the timeline doesn't redraw then, so it's shown from here until playback goes on.
+    @State private var tapped: TimeInterval?
+
+    var body: some View {
+        let track = player.queue?.current.flatMap(app.track)
+        NavigationStack {
+            Group {
+                switch track.flatMap({ Lyrics(tags: $0.tags) }) {
+                case .synced(let lines):
+                    // A few times a second while playing, never while paused.
+                    TimelineView(.animation(minimumInterval: 0.25, paused: !player.isPlaying)) { _ in
+                        SyncedLyrics(
+                            lines: lines,
+                            current: Lyrics.synced(lines).line(
+                                at: player.isPlaying ? player.elapsed : tapped ?? player.elapsed)
+                        ) { time in
+                            player.seek(to: time)
+                            tapped = time
+                        }
+                    }
+                case .plain(let text):
+                    ScrollView {
+                        Text(text)
+                            .font(.title3)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding()
+                    }
+                case nil:
+                    ContentUnavailableView("No Lyrics", systemImage: "quote.bubble")
+                }
+            }
+            .navigationTitle(track?.title ?? String(localized: "Lyrics"))
+            .navigationBarTitleDisplayMode(.inline)
+        }
+        .onChange(of: player.isPlaying) { tapped = nil }
+        .onChange(of: player.queue?.current) { tapped = nil }
+    }
+}
+
+private struct SyncedLyrics: View {
+    let lines: [Lyrics.Line]
+    let current: Int?
+    let seek: (TimeInterval) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    ForEach(lines.indices, id: \.self) { index in
+                        Button {
+                            seek(lines[index].time)
+                        } label: {
+                            Text(lines[index].text.isEmpty ? "♪" : lines[index].text)
+                                .font(.title2.bold())
+                                .foregroundStyle(index == current ? .primary : .tertiary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(index == current ? .isSelected : [])
+                        .accessibilityHint("Plays from this line")
+                        .id(index)
+                    }
+                }
+                .padding()
+            }
+            .onChange(of: current, initial: true) { _, current in
+                withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo(current ?? 0, anchor: .center) }
+            }
+        }
     }
 }
 
@@ -297,18 +392,22 @@ struct UpNextView: View {
 
     private func row(_ track: Track, isCurrent: Bool) -> some View {
         TrackRow(
-            title: track.title ?? "Untitled", artist: track.artist, duration: track.duration, isCurrent: isCurrent,
+            title: track.title ?? String(localized: "Untitled"), artist: track.artist, duration: track.duration,
+            isCurrent: isCurrent,
             available: app.canPlay(track.blobID))
     }
 
     /// "Shuffled · Repeat All", "Least Played First · Repeat All"
     private var header: String {
         let rules = player.rules
-        let order = !rules.shuffle ? "In Order" : rules.leastPlayedFirst ? "Least Played First" : "Shuffled"
+        let order =
+            !rules.shuffle
+            ? String(localized: "In Order")
+            : rules.leastPlayedFirst ? String(localized: "Least Played First") : String(localized: "Shuffled")
         return switch rules.repeatMode {
         case .off: order
-        case .all: "\(order) · Repeat All"
-        case .one: "\(order) · Repeat One"
+        case .all: String(localized: "\(order) · Repeat All")
+        case .one: String(localized: "\(order) · Repeat One")
         }
     }
 }
@@ -361,9 +460,11 @@ extension AudioFormat {
 extension ReplayGain {
     /// What plays now: "Album −7.71 dB"; a positive gain isn't applied (plan D12, attenuation only).
     func summary(_ mode: Mode) -> String {
-        guard let gain = gain(mode) else { return "Not tagged" }
+        guard let gain = gain(mode) else { return String(localized: "Not tagged") }
         let decibels = gain.decibels.formatted(.number.precision(.fractionLength(2)).sign(strategy: .always()))
-        return "\(gain.mode == .album ? "Album" : "Track") \(decibels) dB\(gain.decibels > 0 ? ", not raised" : "")"
+        let shown =
+            gain.mode == .album ? String(localized: "Album \(decibels) dB") : String(localized: "Track \(decibels) dB")
+        return gain.decibels > 0 ? String(localized: "\(shown), not raised") : shown
     }
 }
 
@@ -375,18 +476,27 @@ struct FormatDetails: View {
 
     var body: some View {
         Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
-            row("Codec", "\(format.codec), \(format.isLossless ? "lossless" : "lossy")")
+            row(
+                "Codec",
+                format.isLossless
+                    ? String(localized: "\(format.codec), lossless") : String(localized: "\(format.codec), lossy"))
             if format.sampleRate > 0 {
                 row(
                     "Sample rate",
                     "\((Double(format.sampleRate) / 1000).formatted(.number.precision(.fractionLength(0...1)))) kHz")
             }
-            if let bitDepth = format.bitDepth { row("Bit depth", "\(bitDepth)-bit") }
+            if let bitDepth = format.bitDepth { row("Bit depth", String(localized: "\(bitDepth)-bit")) }
             if let channels = format.channels {
-                row("Channels", channels == 1 ? "Mono" : channels == 2 ? "Stereo" : "\(channels)")
+                row(
+                    "Channels",
+                    channels == 1
+                        ? String(localized: "Mono") : channels == 2 ? String(localized: "Stereo") : "\(channels)")
             }
             if let bitrate = format.bitrate { row("Bitrate", "\((bitrate / 1000).formatted()) kbps") }
-            row("Stored as", format.remuxed ? "Remuxed into MP4, sample-exact" : "The original file")
+            row(
+                "Stored as",
+                format.remuxed
+                    ? String(localized: "Remuxed into MP4, sample-exact") : String(localized: "The original file"))
             row("ReplayGain", replayGain)
             if let location {
                 row("Source", location.source)
@@ -397,7 +507,7 @@ struct FormatDetails: View {
         .padding()
     }
 
-    private func row(_ name: String, _ value: String) -> some View {
+    private func row(_ name: LocalizedStringKey, _ value: String) -> some View {
         GridRow {
             Text(name).foregroundStyle(.secondary)
             Text(value)
@@ -494,7 +604,7 @@ struct MiniPlayer: View {
                 .frame(width: 38, height: 38)
                 .clipShape(.rect(cornerRadius: 8))
             VStack(alignment: .leading, spacing: 1) {
-                Text(track?.title ?? "Untitled").font(.body.weight(.semibold))
+                Text(track?.title ?? String(localized: "Untitled")).font(.body.weight(.semibold))
                 if let artist = track?.artist {
                     Text(artist).font(.subheadline).foregroundStyle(.secondary)
                 }
