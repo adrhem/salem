@@ -9,6 +9,7 @@ import SwiftUI
 /// bar of ways out (Up Next, AirPlay, lyrics, a menu of actions). The cover takes the room that's left, so the rest fits an iPhone SE.
 struct NowPlayingView: View {
     @Environment(AppDelegate.self) private var app
+    @Environment(Navigation.self) private var navigation
     @AppStorage(Accent.key) private var accent = Accent.red
     @AppStorage(AppDelegate.replayGainKey) private var replayGain = true
     @State private var showsCover = false
@@ -129,7 +130,7 @@ struct NowPlayingView: View {
 
     /// Closes Now Playing and opens `destination` in the Library tab.
     private func go(to destination: some Hashable) {
-        app.show(destination)
+        navigation.show(destination)
         dismiss()
     }
 

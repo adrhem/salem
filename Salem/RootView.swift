@@ -6,11 +6,11 @@ import SwiftUI
 struct RootView: View {
     @Environment(AppDelegate.self) private var app
     @AppStorage(Accent.key) private var accent = Accent.red
+    @State private var navigation = Navigation()
     @State private var showsNowPlaying = false
 
     var body: some View {
-        @Bindable var app = app
-        TabView(selection: $app.tab) {
+        TabView(selection: $navigation.tab) {
             Tab("Library", systemImage: "music.note.square.stack", value: .library) { LibraryView() }
             Tab("Sources", systemImage: "externaldrive", value: .sources) { NavigationStack { SourcesView() } }
             Tab("Settings", systemImage: "gear", value: .settings) { NavigationStack { SettingsView() } }
@@ -31,15 +31,32 @@ struct RootView: View {
         // "New Playlist…" from any "Add to Playlist" menu; Now Playing, a sheet over this, has its own.
         .newPlaylistAlert(isActive: !showsNowPlaying)
         .noticeBanner(isActive: !showsNowPlaying)  // Now Playing, a sheet over this, has its own
-        .onChange(of: app.showsSyncSettings) { _, shows in
-            if shows { (app.tab, showsNowPlaying) = (.settings, false) }
+        .onChange(of: navigation.showsSyncSettings) { _, shows in
+            if shows { (navigation.tab, showsNowPlaying) = (.settings, false) }
         }
+        .environment(navigation)
         .tint(accent.color)
     }
 }
 
 enum AppTab: Hashable {
     case library, sources, settings
+}
+
+/// What a window shows: its tab and the screens open in it. One per window, since iPadOS opens several (plan D30).
+@Observable
+final class Navigation {
+    var tab = AppTab.library
+    /// The Library tab's screens: Now Playing opens an album or artist there (`show`).
+    var libraryPath = NavigationPath()
+    /// Settings › Sync is open: a notice that Download on Wi-Fi Only kept a track from playing opens it.
+    var showsSyncSettings = false
+
+    /// Opens an album or folder (a `PlaylistSource`) or an `Artist` in the Library tab, over what's open there.
+    func show(_ destination: some Hashable) {
+        tab = .library
+        libraryPath.append(destination)
+    }
 }
 
 /// The one accent color, chosen in Settings. System colors, so each adapts to dark mode and Increase Contrast.
@@ -104,6 +121,7 @@ private struct NewPlaylistAlert: ViewModifier {
 private struct NoticeBanner: ViewModifier {
     let isActive: Bool
     @Environment(AppDelegate.self) private var app
+    @Environment(Navigation.self) private var navigation
     @State private var shown: PlaybackController.Notice?
 
     func body(content: Content) -> some View {
@@ -129,7 +147,7 @@ private struct NoticeBanner: ViewModifier {
                     .glassEffect(.regular, in: .rect(cornerRadius: 20))
                     .padding(.horizontal)
                     .onTapGesture {
-                        if opensSettings { app.showsSyncSettings = true }
+                        if opensSettings { navigation.showsSyncSettings = true }
                         self.shown = nil
                     }
                     .accessibilityElement(children: .combine)

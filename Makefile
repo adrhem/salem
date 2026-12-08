@@ -8,9 +8,11 @@ MUSIC ?=
 ARGS ?=
 FIXTURES = Packages/SalemKit/Tests/SalemLibraryTests/Fixtures
 # UDID of the first physical device CoreDevice knows about (USB or Wi-Fi); `xcrun devicectl list devices` lists them.
-DEVICE ?= $(shell xcrun devicectl list devices --filter "Reality = 'physical'" --hide-default-columns --columns Identifier --hide-headers 2>/dev/null | awk 'NR == 1 {print $$1}')
+DEVICE ?= $(shell xcrun devicectl list devices --filter "Reality = 'physical' AND Platform = 'iOS'" --hide-default-columns --columns Identifier --hide-headers 2>/dev/null | awk 'NR == 1 {print $$1}')
 XCODEBUILD_BASE = xcodebuild -project Salem.xcodeproj -scheme Salem -derivedDataPath build
-XCODEBUILD = $(XCODEBUILD_BASE) -destination 'platform=iOS Simulator,name=$(SIM)'
+# SIM is a name or a UDID (`xcrun simctl list devices`): two simulators can share a name.
+SIM_KEY = $(if $(shell printf '%s' '$(SIM)' | grep -xE '[0-9A-F-]{36}'),id,name)
+XCODEBUILD = $(XCODEBUILD_BASE) -destination 'platform=iOS Simulator,$(SIM_KEY)=$(SIM)'
 APP = build/Build/Products/Debug-iphonesimulator/Salem.app
 DEVICE_APP = build/Build/Products/Debug-iphoneos/Salem.app
 BUNDLE_ID = /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier'
@@ -37,7 +39,7 @@ test-subsonic: ## The Subsonic backend against a running server (SUBSONIC=http:/
 bench: ## Time the library's key queries on 20,000 made-up tracks (release build, prints medians)
 	SALEM_BENCH=1 swift test --package-path Packages/SalemKit -c release -Xswiftc -enable-testing --filter LibraryBenchmark
 
-build: generate ## Build the app for the simulator (SIM=<device name>)
+build: generate ## Build the app for the simulator (SIM=<device name or UDID>)
 	$(XCODEBUILD) build
 
 test-sim: generate ## SalemKit tests on the iOS simulator (the Salem scheme's test action)
@@ -109,8 +111,8 @@ fixtures: ## Regenerate the tiny audio test fixtures (needs `brew install ffmpeg
 		-write_xing 0 -id3v2_version 0 -bitexact '$(FIXTURES)/cbr22.mp3'; \
 	ls -l '$(FIXTURES)'
 
-device: generate ## Build, install and launch on a connected iPhone (DEVICE=<UDID>)
-	@test -n "$(DEVICE)" || { echo 'No physical device found: connect and unlock the iPhone, or pass DEVICE=<UDID>.'; exit 1; }
+device: generate ## Build, install and launch on a connected iPhone or iPad, the first one listed (DEVICE=<UDID>)
+	@test -n "$(DEVICE)" || { echo 'No physical device found: connect and unlock the iPhone or iPad, or pass DEVICE=<UDID> (xcrun devicectl list devices).'; exit 1; }
 # With the Xcode account, xcodebuild registers the device and creates the certificate and profile on first use.
 	$(XCODEBUILD_BASE) -destination 'platform=iOS,id=$(DEVICE)' -allowProvisioningUpdates -allowProvisioningDeviceRegistration build
 	xcrun devicectl device install app --device '$(DEVICE)' $(DEVICE_APP)
@@ -119,8 +121,8 @@ device: generate ## Build, install and launch on a connected iPhone (DEVICE=<UDI
 device-synthetic: ## Like device, on the made-up 20,000-track library (debug builds only)
 	$(MAKE) device ARGS=--synthetic-library
 
-device-music: ## Copy a folder into the app's Documents on the iPhone; needs `make device` first (MUSIC=<folder>)
-	@test -n "$(DEVICE)" || { echo 'No physical device found: connect and unlock the iPhone, or pass DEVICE=<UDID>.'; exit 1; }
+device-music: ## Copy a folder into the app's Documents on the iPhone or iPad; needs `make device` first (MUSIC=<folder>)
+	@test -n "$(DEVICE)" || { echo 'No physical device found: connect and unlock the iPhone or iPad, or pass DEVICE=<UDID> (xcrun devicectl list devices).'; exit 1; }
 # Same MUSIC handling as sim-music. devicectl skips files already there unchanged, so a repeat copy is cheap.
 	@src="$(MUSIC)"; case "$$src" in "~/"*) src="$$HOME/$${src#??}" ;; esac; src="$${src%/}"; \
 	test -d "$$src" || { echo "Not a folder: '$$src'. Pass MUSIC=<folder>, e.g. MUSIC=\"\$$HOME/Music/Some Album\""; exit 1; }; \
