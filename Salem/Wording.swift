@@ -2,6 +2,7 @@ import SalemCore
 import SalemLibrary
 import SalemPlayback
 import SalemSourceHTTP
+import SalemSourceSubsonic
 import SalemSourceWebDAV
 import SalemSync
 
@@ -27,6 +28,9 @@ func message(for error: any Error) -> String {
     case HTTPError.status(let status) where status >= 500: String(localized: "The server had an error (\(status)).")
     case HTTPError.status(let status): String(localized: "The server answered with error \(status).")
     case WebDAVError.invalidResponse: String(localized: "That address isn't a WebDAV server.")
+    case SubsonicError.invalidResponse: String(localized: "That address isn't a Subsonic server.")
+    case SubsonicError.notFound: String(localized: "Not found on the server.")
+    case SubsonicError.failed(_, let words): String(localized: "The server says: \(words)")
     case HTTPError.noRanges: String(localized: "The server can't send part of a file.")
     default: error.localizedDescription
     }

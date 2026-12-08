@@ -314,7 +314,7 @@ public final class SyncCenter {
                 report = SyncRunner.Report(
                     added: scan.added, unchanged: scan.unchanged, removed: scan.removed, failures: scan.failures,
                     unlisted: scan.listingComplete ? [] : [""])
-            case .webdav:
+            case .webdav, .subsonic:
                 var runner = SyncRunner(
                     remote: try makeRemote(source), sourceID: id, roots: source.folders, kept: source.keptFolders,
                     library: library)

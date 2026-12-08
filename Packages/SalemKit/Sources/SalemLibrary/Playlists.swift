@@ -385,7 +385,7 @@ extension LibraryDatabase {
                 $0,
                 sql: """
                     SELECT syncEntry.* FROM syncEntry JOIN source ON source.id = syncEntry.sourceID
-                    WHERE syncEntry.blobID = ? AND source.kind = 'webdav' LIMIT 1
+                    WHERE syncEntry.blobID = ? AND source.kind != 'documents' LIMIT 1
                     """,
                 arguments: [track])
         }

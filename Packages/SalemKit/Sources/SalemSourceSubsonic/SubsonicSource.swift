@@ -31,8 +31,9 @@ public struct SubsonicSource: RemoteSource {
     private let credentials: Credentials
     private let session: URLSession
     let downloads: DownloadSession
-    /// The server's ID of each path listed so far.
-    let ids = IDs()
+    /// The server's ID of each path listed so far, shared by every source of the same server and user: a track played
+    /// on demand gets a source of its own, and finds its ID without listing from the root again.
+    let ids: IDs
 
     public init(
         root: URL, credentials: Credentials, wifiOnly: Bool = true, session: URLSession = .shared,
@@ -42,6 +43,7 @@ public struct SubsonicSource: RemoteSource {
         let address = root.absoluteString
         self.root = address.hasSuffix("/") ? root : URL(string: address + "/") ?? root
         self.credentials = credentials
+        ids = IDs.of(self.root, credentials)
         self.wifiOnly = wifiOnly
         self.session = session
         self.downloads = downloads
@@ -252,9 +254,27 @@ public struct SubsonicSource: RemoteSource {
     }
 }
 
-/// The server's ID of each path listed: a class, so copies of a source share it.
+/// The server's ID of each path listed: a class, so sources of the same server share it. Each listing refreshes what
+/// it lists, so after a sync it's as fresh as the paths themselves.
 final class IDs: Sendable {
     let map = Mutex<[RemotePath: String]>([:])
+
+    /// ponytail: one map per server and user for the life of the process, never dropped; a few MB for 20,000 tracks.
+    private static let all = Mutex<[String: IDs]>([:])
+
+    static func of(_ root: URL, _ credentials: SubsonicSource.Credentials) -> IDs {
+        let user =
+            switch credentials {
+            case .password(let user, _): user
+            case .apiKey(let key): key
+            }
+        let key = "\(root.absoluteString)\n\(user)"
+        return all.withLock { all in
+            let ids = all[key] ?? IDs()
+            all[key] = ids
+            return ids
+        }
+    }
 }
 
 /// Why a Subsonic request failed, besides `RemoteSourceError` (wrong credentials, no connection) and `HTTPError`.

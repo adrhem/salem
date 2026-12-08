@@ -34,7 +34,7 @@ struct SubsonicSourceTests {
         #expect(songs[0].modified == Date(timeIntervalSince1970: 1_796_764_033))  // 2026-12-08T21:07:13.871488037Z
     }
 
-    /// After a relaunch nothing is mapped yet: a folder deep down is found by listing from the root.
+    /// After a relaunch nothing is mapped yet: a folder deep down is found by listing from the root, once.
     @Test func gonicFindsADeepFolderFromTheRoot() async throws {
         let requests = Mutex<[String]>([])
         let host = Self.serving(Self.gonic) { id in requests.withLock { $0.append(id.isEmpty ? "root" : id) } }
@@ -44,6 +44,9 @@ struct SubsonicSourceTests {
                 "Artists/The Testers/Signals/01 Carrier.flac", "Artists/The Testers/Signals/02 Noise Floor.flac",
             ])
         #expect(requests.withLock { $0 } == ["root", "al-5", "al-6", "al-7"])
+        // Another source of the same server (a track played on demand) finds it at once.
+        _ = try await source(host).list("Artists/The Testers/Signals")
+        #expect(requests.withLock { $0 } == ["root", "al-5", "al-6", "al-7", "al-7"])
     }
 
     @Test func failuresSayWhy() async throws {

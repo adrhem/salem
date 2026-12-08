@@ -5,6 +5,7 @@ import SalemCore
 import SalemLibrary
 import SalemPlayback
 import SalemSourceHTTP
+import SalemSourceSubsonic
 import SalemSourceWebDAV
 import SalemSync
 import SwiftUI
@@ -138,14 +139,29 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     }
 
     /// A server to browse while adding or editing it. Listings only, so on any network, Wi-Fi only or not.
-    func browser(url: URL, user: String?, password: String?) -> (any RemoteSource)? {
-        downloads.map { WebDAVSource(root: url, user: user, password: password, wifiOnly: false, downloads: $0) }
+    func browser(_ kind: Source.Kind, url: URL, user: String?, password: String?) throws -> (any RemoteSource)? {
+        try downloads.map { try Self.remote(kind, url: url, user: user, password: password, wifiOnly: false, $0) }
     }
 
     /// A saved server to browse, signed in with its password from the Keychain if it has a user.
     func browser(for source: Source) throws -> (any RemoteSource)? {
         guard let url = source.url else { throw RemoteSourceError.unauthorized }
-        return browser(url: url, user: source.user, password: try Self.password(of: source))
+        return try browser(source.kind, url: url, user: source.user, password: try Self.password(of: source))
+    }
+
+    /// The backend for a server of `kind`. A Subsonic server always has a user: without one, it asks to sign in.
+    private static func remote(
+        _ kind: Source.Kind, url: URL, user: String?, password: String?, wifiOnly: Bool, _ downloads: DownloadSession
+    ) throws -> any RemoteSource {
+        switch kind {
+        case .subsonic:
+            guard let user, let password else { throw RemoteSourceError.unauthorized }
+            return SubsonicSource(
+                root: url, credentials: .password(user: user, password: password), wifiOnly: wifiOnly,
+                downloads: downloads)
+        case .webdav, .documents:
+            return WebDAVSource(root: url, user: user, password: password, wifiOnly: wifiOnly, downloads: downloads)
+        }
     }
 
     /// A saved server's password from the Keychain; nil for a server without users. Throws `unauthorized` if one with
@@ -225,9 +241,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         func remote(downloading downloads: DownloadSession) -> (Source) throws -> any RemoteSource {
             { source in
                 guard let url = source.url else { throw RemoteSourceError.unauthorized }
-                return WebDAVSource(
-                    root: url, user: source.user, password: try Self.password(of: source), wifiOnly: Self.wifiOnly,
-                    downloads: downloads)
+                return try Self.remote(
+                    source.kind, url: url, user: source.user, password: try Self.password(of: source),
+                    wifiOnly: Self.wifiOnly, downloads)
             }
         }
         let paused = UserDefaults.standard.array(forKey: Self.pausedKey) as? [SourceID] ?? []
