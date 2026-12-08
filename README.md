@@ -2,27 +2,26 @@
 
 A native, simple and stable music player for iOS, built for large local libraries and organized around playlists.
 
-> **Status:** the MVP is done (Phases 0–4): local playback, the library and WebDAV sync. Phase 5 added custom playlists and Up Next. Phase 6 builds CarPlay: the system's Now Playing works in any car, and Salem's own CarPlay screens wait for Apple's CarPlay entitlement. Phase 7 added ReplayGain, Phase 8 shuffle by plays, Phase 9 a visualizer, and Phase 10 listening without downloading. Next: WAV, AIFF and MP3, embedded lyrics and Spanish; Subsonic servers; iPad, Mac and Apple Watch; then the release. See [docs/plan.md](docs/plan.md).
+## Features
 
-## What works today
+- **Lossless playback:** FLAC, ALAC and AAC in the background, with the lock screen, Control Center and headphone controls. Sample-exact seeks and gapless albums (FLAC is stored remuxed into MP4, verified bit for bit).
+- **ReplayGain** from your tags (e.g. rsgain): album gain in order, track gain shuffled, only ever lowering the volume.
+- **Playlists with their own rules:** every folder (subfolders included), album and custom playlist has its own shuffle, repeat and what happens when you come back to it. Least Played First, and Most Played over 7 days, 30 days or all time.
+- **A correct shuffle:** every cycle a fresh order that never starts with the track just played; each playlist's queue and position survive restarts. Up Next to reorder, remove or play next.
+- **Library:** albums, artists, folders and playlists as lists or grids of covers; search as you type, ignoring case and accents. Smooth with 20,000 tracks.
+- **Sync from your WebDAV server:** choose folders, keep them downloaded or play them on demand into a cache of the size you set. Files in two folders are stored once; Wi-Fi only if you want.
+- **Now Playing:** format and quality, AirPlay, an oscilloscope and a spectrum in sync with what you hear.
+- **CarPlay:** the car's Now Playing with shuffle and repeat. Salem's own CarPlay screens are built and wait for Apple's entitlement.
 
-- **Playback:** FLAC, ALAC and AAC in the background, with the lock screen, Control Center and headphone controls. FLAC is stored remuxed into MP4 (lossless, verified bit for bit), so seeks are sample-exact and albums play gapless. ReplayGain from tags computed upstream (e.g. by rsgain): album gain in order, track gain shuffled, and it only ever lowers the volume.
-- **Library:** playlists (custom ones and folders added to them, the latest played first), albums and folders, each as a list or a grid of covers; search as you type across artists, albums, folders and songs, ignoring case and accents. Smooth with 20,000 tracks.
-- **Playlists:** every folder (subfolders included, so an artist's folder plays every album) and every album is a playlist with its own rules: shuffle, repeat, and whether coming back resumes or starts a new cycle. New playlists start from defaults set in Settings. A folder that holds playlists can be hidden from Albums. Custom playlists are made in the app: add albums, folders or songs, reorder and remove them.
-- **Sync:** add a WebDAV server, choose its folders, and Salem downloads them in the background and keeps them up to date: new and changed files are downloaded, deleted ones removed. A file in two folders is stored once. Pause a server, download on Wi-Fi only, and see progress and skipped files in Sources.
-- **Queue:** a correct shuffle (every cycle a fresh order that never starts with the track just played), and each playlist's queue and position are remembered, across restarts too. Up Next shows what plays next in the cycle, to reorder, remove or play next.
-- **Now Playing:** the format and quality beside the scrubber, AirPlay, Up Next, and Go to Album or Artist. Swipe the cover for an oscilloscope or a spectrum in sync with what you hear, styled in Settings; the playing mark in lists follows the music too.
-- **CarPlay:** in the car's Now Playing, play, pause, previous, next, scrubbing, shuffle and repeat. Salem's own screens (Playlists, Recent and Albums tabs; Up Next in Now Playing) are built and need Apple's CarPlay entitlement to show.
+## Coming soon
 
-## Goals
+- WAV, AIFF and MP3
+- Embedded lyrics
+- Spanish
+- Subsonic servers (Navidrome and others)
+- iPad, Mac and Apple Watch
 
-- Play FLAC and M4A (ALAC/AAC) in the background, with lock screen and Control Center controls, reading embedded tags and covers.
-- Sync selected folders from a WebDAV server you control to the device, incrementally. Playback is always from the local copy.
-- Playlists based on folders, or custom ones, each with its own playback rules.
-- A correct shuffle: every shuffle + repeat cycle gets a fresh order, and a new cycle never starts with the track that just played.
-- Queue and position survive app restarts, including launches from CarPlay.
-- CarPlay: browse playlists, recently played and albums; Now Playing with shuffle, repeat and Up Next.
-- Later: WAV, AIFF and MP3, embedded lyrics, Spanish, Subsonic servers (Navidrome and others), iPad, Mac and Apple Watch.
+See [docs/plan.md](docs/plan.md) for the plan and the reasoning behind each decision.
 
 ## Principles
 
@@ -51,7 +50,7 @@ make run SIM="iPhone 18 Pro Max"   # another simulator
 make run-synthetic   # launch on a made-up 20,000-track library (no audio), to try the library at scale
 ```
 
-The full list is in [AGENTS.md](AGENTS.md#commands); each target's raw command is in the [Makefile](Makefile).
+Each target's raw command is in the [Makefile](Makefile).
 
 CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs `make check` on every pull request to `main` and on every release; pull requests merge only when it passes.
 
