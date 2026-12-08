@@ -283,7 +283,7 @@ public struct LibraryScanner: Sendable {
         }
     }
 
-    /// Every `.flac` and `.m4a` under `root`, sorted by path, and whether the whole tree could be listed.
+    /// Every audio file (`audioFileExtensions`) under `root`, sorted by path, and whether the whole tree could be listed.
     func listAudioFiles(in root: URL) -> (files: [File], complete: Bool) {
         let keys: [URLResourceKey] = [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey]
         var complete = true

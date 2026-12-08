@@ -46,7 +46,7 @@ public struct AudioFormat: Codable, Equatable, Sendable {
     }
 
     /// Whether the codec keeps every sample as it was.
-    public var isLossless: Bool { codec == "FLAC" || codec == "ALAC" }
+    public var isLossless: Bool { ["FLAC", "ALAC", "WAV", "AIFF"].contains(codec) }
 
     /// From an MP4 audio track's format description and its data rate in bits per second. ALAC states its source
     /// bit depth in its format flags.
