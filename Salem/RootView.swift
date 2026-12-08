@@ -12,6 +12,9 @@ struct RootView: View {
     @AppStorage(Accent.key) private var accent = Accent.red
     @State private var navigation = Navigation()
     @State private var showsNowPlaying = false
+    /// Now Playing opens full screen where there's width (an iPad), as a sheet where there isn't (plan D30). Picked as
+    /// it opens: a presentation can't change style while it shows.
+    @State private var nowPlayingCovers = false
     /// New Playlist in the sidebar: its alert lives here, since a section's action can't present one.
     @State private var namingPlaylist = false
 
@@ -76,14 +79,19 @@ struct RootView: View {
         .tabBarMinimizeBehavior(.onScrollDown)  // the tabs shrink to one while scrolling down, back on scrolling up
         .tabViewBottomAccessory(isEnabled: app.player?.queue?.current != nil) {
             if let player = app.player {
-                MiniPlayer(player: player) { showsNowPlaying = true }
+                MiniPlayer(player: player) { (nowPlayingCovers, showsNowPlaying) = (sizeClass == .regular, true) }
             }
         }
-        .sheet(isPresented: $showsNowPlaying) {
+        .sheet(isPresented: nowPlaying(fullScreen: false)) {
             NowPlayingView()
                 .menuOrder(.fixed)
                 .tint(accent.color)
                 .presentationDragIndicator(.visible)  // the grabber: swipe down to close
+        }
+        .fullScreenCover(isPresented: nowPlaying(fullScreen: true)) {
+            NowPlayingView(coversScreen: true)
+                .menuOrder(.fixed)
+                .tint(accent.color)
         }
         // "New Playlist…" from any "Add to Playlist" menu; Now Playing, a sheet over this, has its own.
         .newPlaylistAlert(isActive: !showsNowPlaying)
@@ -93,6 +101,14 @@ struct RootView: View {
         }
         .environment(navigation)
         .tint(accent.color)
+    }
+
+    private func nowPlaying(fullScreen: Bool) -> Binding<Bool> {
+        Binding {
+            showsNowPlaying && nowPlayingCovers == fullScreen
+        } set: {
+            showsNowPlaying = $0
+        }
     }
 
     /// The custom playlists by name: a sidebar that reordered itself with every play would move under the pointer.
