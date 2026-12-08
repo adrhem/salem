@@ -54,7 +54,7 @@ CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs `make check` on e
 
 ### Getting music in
 
-From a server: set one up with [docs/webdav-server.md](docs/webdav-server.md), then add it in Sources and choose the folders to sync.
+From a server: set one up with [docs/servers.md](docs/servers.md), then add it in Sources and choose the folders to sync.
 
 By hand: Salem also reads music from its Documents folder, which is shared with your Mac and the Files app:
 

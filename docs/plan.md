@@ -183,7 +183,7 @@ protocol AudioFileFormat {
 - **Tags from the file only** (D3). Navidrome and Gonic never write files: the API's tags are the file's, and where one is missing it carries filler (`[Unknown Artist]`, the file name as the title), which Salem already does its own way. What the API adds is a folder's loose cover image, which Salem doesn't read over WebDAV either (an idea for both).
 - Auth: a token and salt (`md5(password + salt)`), or OpenSubsonic's API key where the server offers it (Navidrome does, Gonic doesn't); secrets in the Keychain; HTTPS, or plain HTTP to the local network only (D7), since they travel in the URL. Errors arrive as HTTP 200 with a code: 40, 41 and 44 mean wrong credentials.
 - The background download session and the HTTP helpers aren't WebDAV's: they live in `SalemSourceHTTP`, which both backends depend on. The app keeps one session.
-- Several clouds behind one source (Google Drive, Dropbox, OneDrive, a disk): rclone's `union` remote served as WebDAV, documented in `docs/webdav-server.md`. Each user's own credentials stay on their own server, so Salem needs no OAuth app review and no Google security assessment.
+- Several clouds behind one source (Google Drive, Dropbox, OneDrive, a disk): rclone's `union` remote served as WebDAV, documented in `docs/servers.md`. Each user's own credentials stay on their own server, so Salem needs no OAuth app review and no Google security assessment.
 
 ### D30. iPad, Mac and Apple Watch (Phases 13–15)
 
@@ -213,16 +213,9 @@ Ordered by dependency. Every step leaves something verifiable and a proposed com
 | 9 | Visualizer | D24 |
 | 10 | Listen without downloading; Settings as rows; the privacy policy | D25 |
 | 11 | WAV, AIFF and MP3; embedded lyrics; Spanish; credentials only when the server asks | D7, D26–D28 |
+| 12 | Subsonic servers (Navidrome, Gonic) as a second backend; the shared HTTP module; several clouds through rclone's `union` | D29 |
 
 **Left open from Phase 6:** once Apple approves the CarPlay entitlement, see Salem's screens (tabs, covers, playing marks, Up Next; one tap on shuffle or repeat changes it once), launch the app only from CarPlay and check the queue and position, then drop the `[sdk=iphonesimulator*]` condition. In a car, check that previous on the steering wheel goes back a track (the log shows which command arrives).
-
-### Phase 12: Subsonic and OpenSubsonic (D29)
-- [x] Spike against Navidrome 0.65 and Gonic 0.23 in Docker (results in D29).
-- [x] `SalemSourceHTTP`: the download session and HTTP helpers out of `SalemSourceWebDAV`, no change in behavior.
-- [x] `SalemSourceSubsonic`: list, download, ranged reads, auth; tested against recorded JSON responses, and against a running server with `make test-subsonic`.
-- [ ] Adding a server in Sources as WebDAV or Subsonic.
-- [ ] rclone's `union` remote and the Subsonic servers in `docs/webdav-server.md`.
-- **Verify:** on the simulator against Navidrome and Gonic in Docker: folders kept downloaded and on demand, gapless and exact seeks, play counts, a retag seen after the server rescans, offline.
 
 ### Phase 13: iPad and adaptive layout (D30)
 - [ ] `TARGETED_DEVICE_FAMILY` 1,2; `TabView` with `.sidebarAdaptable`; grids that take as many columns as fit; Now Playing in two columns where there's width (cover or visualizer beside the controls; lyrics as a side panel).
