@@ -12,6 +12,8 @@ struct RootView: View {
     @AppStorage(Accent.key) private var accent = Accent.red
     @State private var navigation = Navigation()
     @State private var showsNowPlaying = false
+    /// New Playlist in the sidebar: its alert lives here, since a section's action can't present one.
+    @State private var namingPlaylist = false
 
     var body: some View {
         TabView(selection: $navigation.tab) {
@@ -41,7 +43,9 @@ struct RootView: View {
                         }
                     }
                 }
-                .sectionActions { NewPlaylistButton() }
+                .sectionActions {
+                    Button("New Playlist", systemImage: "plus") { namingPlaylist = true }
+                }
             } else {
                 Tab("Library", systemImage: "music.note.square.stack", value: .library) {
                     LibraryView(tab: .library) { LibraryHome() }
@@ -52,6 +56,9 @@ struct RootView: View {
             Tab("Settings", systemImage: "gear", value: .settings) { NavigationStack { SettingsView() } }
         }
         .tabViewStyle(.sidebarAdaptable)
+        .nameAlert("New Playlist", button: "Create", isPresented: $namingPlaylist) { name in
+            Task { await app.createPlaylist(named: name) }
+        }
         .onChange(of: sizeClass, initial: true) { _, sizeClass in navigation.adapt(wide: sizeClass == .regular) }
         .onChange(of: app.customPlaylists) {
             // A deleted playlist's tab is gone: back to the shelf it was on.
