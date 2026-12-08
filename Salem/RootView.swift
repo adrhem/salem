@@ -29,7 +29,12 @@ struct RootView: View {
                         }
                     }
                 }
+                // Never empty, so New Playlist is there from the first launch: Most Played is always listed here,
+                // unlike on the shelf, where it waits for a first play (plan D23).
                 TabSection("Playlists") {
+                    Tab("Most Played", systemImage: "chart.bar", value: AppTab.mostPlayed) {
+                        LibraryView(tab: .mostPlayed) { MostPlayedView() }
+                    }
                     ForEach(sidebarPlaylists) { playlist in
                         Tab(playlist.title, systemImage: "music.note.list", value: AppTab.playlist(playlist.source)) {
                             LibraryView(tab: .playlist(playlist.source)) { CustomPlaylistView(source: playlist.source) }
@@ -88,15 +93,16 @@ struct RootView: View {
 enum AppTab: Hashable {
     /// The iPhone's Library, its shelves picked at the top.
     case library
-    /// A shelf, or a custom playlist, in the sidebar.
+    /// A shelf, Most Played, or a custom playlist, in the sidebar.
     case shelf(Shelf)
+    case mostPlayed
     case playlist(PlaylistSource)
     case sources, settings
 
     /// Whether it shows the library, where an album or artist opens.
     var isLibrary: Bool {
         switch self {
-        case .library, .shelf, .playlist: true
+        case .library, .shelf, .mostPlayed, .playlist: true
         case .sources, .settings: false
         }
     }
@@ -139,9 +145,12 @@ final class Navigation {
         case .shelf(let shelf):
             Shelf.remembered = shelf
             move(to: .library)
-        case .playlist(let source):
+        case .mostPlayed, .playlist:
             // ponytail: the playlist's own screen only; a NavigationPath can't be prefixed, so what was pushed over it
             // is dropped. An array of typed routes would keep it.
+            // Most Played's screen shows the period picked there, whatever this one says.
+            let source: PlaylistSource =
+                if case .playlist(let source) = tab { source } else { .mostPlayed(period: .month) }
             Shelf.remembered = .playlists
             paths[tab] = nil
             (tab, paths[.library]) = (.library, NavigationPath([source]))
