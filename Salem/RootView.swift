@@ -37,16 +37,19 @@ struct RootView: View {
                     Tab("Most Played", systemImage: "chart.bar", value: AppTab.mostPlayed) {
                         LibraryView(tab: .mostPlayed) { MostPlayedView() }
                     }
+                    .tabPlacement(.sidebarOnly)
                     ForEach(sidebarPlaylists) { playlist in
                         Tab(playlist.title, systemImage: "music.note.list", value: AppTab.playlist(playlist.source)) {
                             LibraryView(tab: .playlist(playlist.source)) { CustomPlaylistView(source: playlist.source) }
                         }
+                        .tabPlacement(.sidebarOnly)
                     }
                 }
                 .sectionActions {
                     Button("New Playlist", systemImage: "plus") { namingPlaylist = true }
                 }
-                .tabPlacement(.sidebarOnly)  // the Playlists shelf stands for it in the tab bar
+                // The section and each of its tabs: the Playlists shelf stands for them in the tab bar.
+                .tabPlacement(.sidebarOnly)
             } else {
                 Tab("Library", systemImage: "music.note.square.stack", value: .library) {
                     LibraryView(tab: .library) { LibraryHome() }
