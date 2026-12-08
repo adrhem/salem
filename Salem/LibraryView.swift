@@ -3,15 +3,17 @@ import SalemLibrary
 import SalemPlayback
 import SwiftUI
 
-/// The Library tab: playlists played, albums and folders, and search over all of it. Every playlist screen is reached
-/// by its `PlaylistSource`, an artist's by its `Artist`.
-struct LibraryView: View {
+/// A tab of the library, with its own screens: Library on the iPhone (playlists played, albums and folders, and search
+/// over all of it), or a shelf or a custom playlist in the sidebar (plan D30). Every playlist screen is reached by its
+/// `PlaylistSource`, an artist's by its `Artist`.
+struct LibraryView<Root: View>: View {
+    let tab: AppTab
+    @ViewBuilder let root: Root
     @Environment(Navigation.self) private var navigation
 
     var body: some View {
-        @Bindable var navigation = navigation
-        NavigationStack(path: $navigation.libraryPath) {
-            LibraryHome()
+        NavigationStack(path: navigation.path(of: tab)) {
+            root
                 .navigationDestination(for: PlaylistSource.self) { source in
                     switch source {
                     case .folder(let sourceID, let path): FolderView(folder: Folder(sourceID: sourceID, path: path))
@@ -205,6 +207,9 @@ enum Shelf: String, CaseIterable {
     case albums = "Albums"
     case folders = "Folders"
 
+    /// The shelf picked in Library, remembered (plan D15).
+    static let key = "librarySection"
+
     var title: LocalizedStringResource {
         switch self {
         case .playlists: "Playlists"
@@ -212,17 +217,30 @@ enum Shelf: String, CaseIterable {
         case .folders: "Folders"
         }
     }
+
+    /// Its symbol in the sidebar.
+    var systemImage: String {
+        switch self {
+        case .playlists: "music.note.list"
+        case .albums: "square.stack"
+        case .folders: "folder"
+        }
+    }
 }
 
-/// The library's top: one of three shelves, picked at the top and remembered; search replaces it while typing.
+/// The library's top: one of three shelves, picked at the top and remembered, or the one picked in the sidebar
+/// (`fixed`); search replaces it while typing.
 struct LibraryHome: View {
-    @AppStorage("librarySection") private var shelf = Shelf.playlists
+    var fixed: Shelf?
+    @AppStorage(Shelf.key) private var picked = Shelf.playlists
     @AppStorage("layout.playlists") private var playlistsLayout = Layout.grid
     @AppStorage("layout.albums") private var albumsLayout = Layout.grid
     @AppStorage("layout.folders") private var foldersLayout = Layout.list
     @AppStorage("order.albums") private var albumOrder = AlbumOrder.artist
     @AppStorage("order.folders") private var folderOrder = FolderOrder.name
     @State private var query = ""
+
+    private var shelf: Shelf { fixed ?? picked }
 
     var body: some View {
         Group {
@@ -239,7 +257,7 @@ struct LibraryHome: View {
                 }
             }
         }
-        .navigationTitle("Library")
+        .navigationTitle(fixed.map { Text($0.title) } ?? Text("Library"))
         .searchable(
             text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Titles, artists, albums"
         )
@@ -249,10 +267,12 @@ struct LibraryHome: View {
     /// unless the shelf is empty: nothing to sort or lay out.
     private func header(controls: Bool) -> some View {
         VStack(spacing: 10) {
-            Picker("Show", selection: $shelf) {
-                ForEach(Shelf.allCases, id: \.self) { Text($0.title) }
+            if fixed == nil {
+                Picker("Show", selection: $picked) {
+                    ForEach(Shelf.allCases, id: \.self) { Text($0.title) }
+                }
+                .pickerStyle(.segmented)
             }
-            .pickerStyle(.segmented)
             // Playlists can be created from here even when there are none yet.
             if controls || shelf == .playlists {
                 HStack {

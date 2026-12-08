@@ -1,19 +1,60 @@
+import SalemCore
+import SalemLibrary
 import SalemPlayback
 import SalemSync
 import SwiftUI
 
-/// The app's tabs, with the player docked above the tab bar while something is queued.
+/// The app's tabs, with the player docked above the tab bar while something is queued. Where there's width, a sidebar
+/// instead: the shelves and each custom playlist are tabs of their own (plan D30).
 struct RootView: View {
     @Environment(AppDelegate.self) private var app
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @AppStorage(Accent.key) private var accent = Accent.red
     @State private var navigation = Navigation()
     @State private var showsNowPlaying = false
 
     var body: some View {
         TabView(selection: $navigation.tab) {
-            Tab("Library", systemImage: "music.note.square.stack", value: .library) { LibraryView() }
+            if sizeClass == .regular {
+                TabSection("Library") {
+                    ForEach(Shelf.allCases, id: \.self) { shelf in
+                        Tab(value: AppTab.shelf(shelf)) {
+                            LibraryView(tab: .shelf(shelf)) { LibraryHome(fixed: shelf) }
+                        } label: {
+                            Label {
+                                Text(shelf.title)
+                            } icon: {
+                                Image(systemName: shelf.systemImage)
+                            }
+                        }
+                    }
+                }
+                TabSection("Playlists") {
+                    ForEach(sidebarPlaylists) { playlist in
+                        Tab(playlist.title, systemImage: "music.note.list", value: AppTab.playlist(playlist.source)) {
+                            LibraryView(tab: .playlist(playlist.source)) { CustomPlaylistView(source: playlist.source) }
+                        }
+                    }
+                }
+                .sectionActions { NewPlaylistButton() }
+            } else {
+                Tab("Library", systemImage: "music.note.square.stack", value: .library) {
+                    LibraryView(tab: .library) { LibraryHome() }
+                }
+            }
+            // In the sidebar, above the sections (iPadOS puts loose tabs first).
             Tab("Sources", systemImage: "externaldrive", value: .sources) { NavigationStack { SourcesView() } }
             Tab("Settings", systemImage: "gear", value: .settings) { NavigationStack { SettingsView() } }
+        }
+        .tabViewStyle(.sidebarAdaptable)
+        .onChange(of: sizeClass, initial: true) { _, sizeClass in navigation.adapt(wide: sizeClass == .regular) }
+        .onChange(of: app.customPlaylists) {
+            // A deleted playlist's tab is gone: back to the shelf it was on.
+            if case .playlist(let source) = navigation.tab,
+                !app.customPlaylists.contains(where: { $0.source == source })
+            {
+                navigation.tab = .shelf(.playlists)
+            }
         }
         .menuOrder(.fixed)  // New Playlist… first even in a menu that opens upward (iOS flips those by default)
         .tabBarMinimizeBehavior(.onScrollDown)  // the tabs shrink to one while scrolling down, back on scrolling up
@@ -37,25 +78,90 @@ struct RootView: View {
         .environment(navigation)
         .tint(accent.color)
     }
+
+    /// The custom playlists by name: a sidebar that reordered itself with every play would move under the pointer.
+    private var sidebarPlaylists: [PlaylistSummary] {
+        app.customPlaylists.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    }
 }
 
 enum AppTab: Hashable {
-    case library, sources, settings
+    /// The iPhone's Library, its shelves picked at the top.
+    case library
+    /// A shelf, or a custom playlist, in the sidebar.
+    case shelf(Shelf)
+    case playlist(PlaylistSource)
+    case sources, settings
+
+    /// Whether it shows the library, where an album or artist opens.
+    var isLibrary: Bool {
+        switch self {
+        case .library, .shelf, .playlist: true
+        case .sources, .settings: false
+        }
+    }
 }
 
-/// What a window shows: its tab and the screens open in it. One per window, since iPadOS opens several (plan D30).
-@Observable
+/// What a window shows: its tab and the screens open in each. One per window, since iPadOS opens several (plan D30).
+@MainActor @Observable
 final class Navigation {
     var tab = AppTab.library
-    /// The Library tab's screens: Now Playing opens an album or artist there (`show`).
-    var libraryPath = NavigationPath()
+    /// The screens open in each tab of the library: Now Playing opens an album or artist there (`show`).
+    var paths: [AppTab: NavigationPath] = [:]
     /// Settings › Sync is open: a notice that Download on Wi-Fi Only kept a track from playing opens it.
     var showsSyncSettings = false
+    /// Tabs or a sidebar (`adapt`).
+    private var wide = false
 
-    /// Opens an album or folder (a `PlaylistSource`) or an `Artist` in the Library tab, over what's open there.
+    func path(of tab: AppTab) -> Binding<NavigationPath> {
+        Binding {
+            self.paths[tab] ?? NavigationPath()
+        } set: {
+            self.paths[tab] = $0
+        }
+    }
+
+    /// Opens an album or folder (a `PlaylistSource`) or an `Artist` over what's open in the library: in the tab
+    /// showing, or else the iPhone's Library or the shelf it remembers.
     func show(_ destination: some Hashable) {
-        tab = .library
-        libraryPath.append(destination)
+        if !tab.isLibrary { tab = wide ? .shelf(Shelf.remembered) : .library }
+        paths[tab, default: NavigationPath()].append(destination)
+    }
+
+    /// Moves between the tabs and the sidebar as the window's width changes (an iPad window resized, rotated or
+    /// split), keeping what was open: the iPhone's Library becomes the shelf it showed, and back.
+    func adapt(wide: Bool) {
+        guard wide != self.wide else { return }
+        self.wide = wide
+        switch tab {
+        case .library:
+            move(to: .shelf(Shelf.remembered))
+        case .shelf(let shelf):
+            Shelf.remembered = shelf
+            move(to: .library)
+        case .playlist(let source):
+            // ponytail: the playlist's own screen only; a NavigationPath can't be prefixed, so what was pushed over it
+            // is dropped. An array of typed routes would keep it.
+            Shelf.remembered = .playlists
+            paths[tab] = nil
+            (tab, paths[.library]) = (.library, NavigationPath([source]))
+        case .sources, .settings:
+            break
+        }
+    }
+
+    /// Selects `new` with the screens open in the tab showing.
+    private func move(to new: AppTab) {
+        paths[new] = paths.removeValue(forKey: tab)
+        tab = new
+    }
+}
+
+extension Shelf {
+    /// The shelf the iPhone's Library shows, picked there or last in the sidebar.
+    static var remembered: Shelf {
+        get { UserDefaults.standard.string(forKey: key).flatMap(Shelf.init) ?? .playlists }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: key) }
     }
 }
 
