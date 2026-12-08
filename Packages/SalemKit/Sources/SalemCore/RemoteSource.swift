@@ -28,7 +28,7 @@ public struct RemoteEntry: Hashable, Sendable {
     }
 }
 
-/// A server Salem syncs from (plan D9): one implementation per protocol (`SalemSourceWebDAV`, later SMB). The
+/// A server Salem syncs from (plan D9): one implementation per protocol (`SalemSourceWebDAV`, `SalemSourceSubsonic`). The
 /// planner, the runner and the UI don't know which one is underneath.
 public protocol RemoteSource: Sendable {
     /// The direct children of the folder at `path`, files and folders, without the folder itself.

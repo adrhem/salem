@@ -1,6 +1,6 @@
 import SalemCore
 import SalemLibrary
-import SalemSourceWebDAV
+import SalemSourceHTTP
 import SalemSync
 import SwiftUI
 
@@ -10,7 +10,8 @@ struct SourcesView: View {
     @Environment(AppDelegate.self) private var app
     @State private var sources: [SourceSummary] = []
     @State private var loaded = false
-    @State private var adding = false
+    /// The kind of server being added.
+    @State private var adding: Source.Kind?
     @State private var removing: Source?
 
     var body: some View {
@@ -26,22 +27,36 @@ struct SourcesView: View {
                             SourceCard(summary: summary)
                         }
                         .swipeActions {
-                            if summary.source.kind == .webdav {
+                            if summary.source.kind != .documents {
                                 Button("Remove", systemImage: "trash") { removing = summary.source }.tint(.red)
                                 PauseButton(source: summary.source)
                             }
                         }
                     }
                 }
-                if !sources.contains(where: { $0.source.kind == .webdav }) { AddServerSection(adding: $adding) }
+                if !sources.contains(where: { $0.source.kind != .documents }) { AddServerSection(adding: $adding) }
             }
         }
         .navigationTitle("Sources")
         .toolbar {
-            Button("Add Server", systemImage: "plus") { adding = true }
+            Menu("Add Server", systemImage: "plus") {
+                Button("WebDAV") { adding = .webdav }
+                Button {
+                    adding = .subsonic
+                } label: {
+                    Text("Subsonic")
+                    Text("Navidrome, Gonic and others")
+                }
+            }
         }
-        .sheet(isPresented: $adding) {
-            ServerForm(editing: nil) { adding = false }
+        .sheet(
+            isPresented: Binding {
+                adding != nil
+            } set: {
+                if !$0 { adding = nil }
+            }
+        ) {
+            if let adding { ServerForm(kind: adding, editing: nil) { self.adding = nil } }
         }
         .confirmRemoving($removing) { await load() }
         .refreshable { await app.refresh() }
@@ -73,7 +88,7 @@ struct SourceSummary: Identifiable, Equatable {
     /// "3 folders · 1,204 tracks · 32 GB".
     var line: String {
         var parts: [String] = []
-        if source.kind == .webdav { parts.append(String(localized: "\(source.folders.count) folders")) }
+        if source.kind != .documents { parts.append(String(localized: "\(source.folders.count) folders")) }
         parts.append(String(localized: "\(files) tracks"))
         if files > 0 { parts.append(bytes.formatted(.byteCount(style: .file))) }
         return parts.joined(separator: " · ")
@@ -161,7 +176,7 @@ struct SourceStatus {
             return
         case nil: break
         }
-        if source.kind == .webdav && source.folders.isEmpty {
+        if source.kind != .documents && source.folders.isEmpty {
             text = String(localized: "No folders chosen")
             action = .chooseFolders
             return
@@ -214,7 +229,7 @@ struct SourceStatus {
 
 /// No servers and no files yet: what Salem plays, and the two ways to bring music in.
 private struct EmptySources: View {
-    @Binding var adding: Bool
+    @Binding var adding: Source.Kind?
 
     var body: some View {
         Section {
@@ -237,11 +252,12 @@ private struct EmptySources: View {
 
 /// Until there's a server: the way to add one.
 private struct AddServerSection: View {
-    @Binding var adding: Bool
+    @Binding var adding: Source.Kind?
 
     var body: some View {
         Section {
-            Button("Add WebDAV Server", systemImage: "server.rack") { adding = true }
+            Button("Add WebDAV Server", systemImage: "server.rack") { adding = .webdav }
+            Button("Add Subsonic Server", systemImage: "music.note.house") { adding = .subsonic }
         } footer: {
             Text("Syncs the folders you choose from your own server.")
         }
@@ -296,7 +312,7 @@ private struct SourceDetail: View {
                         Button("Sync Now") { Task { await app.sync?.sync(source, retryingFailures: true) } }
                             .disabled(status.isSyncing)
                     }
-                    if source.kind == .webdav && status.action != .resume {
+                    if source.kind != .documents && status.action != .resume {
                         PauseButton(source: source).labelStyle(.titleOnly)
                     }
                 } footer: {
@@ -306,7 +322,7 @@ private struct SourceDetail: View {
                         if !isNews { Text(status.text).multilineTextAlignment(.trailing) }
                     }
                 }
-                if source.kind == .webdav {
+                if source.kind != .documents {
                     let folders = source.folders.sorted(
                         using: KeyPathComparator(\.self, comparator: .localizedStandard))
                     Section {
@@ -324,9 +340,14 @@ private struct SourceDetail: View {
                         }
                         Button("Choose Folders…") { choosing = true }
                     } header: {
-                        Text("Folders")
+                        // The toggles' column, named where they are; each toggle says it to VoiceOver already.
+                        HStack {
+                            Text("Folders")
+                            Spacer()
+                            if !folders.isEmpty { Text("Keep Downloaded").accessibilityHidden(true) }
+                        }
                     } footer: {
-                        Text("On: kept downloaded. Off: downloaded when played.")
+                        Text("Off: downloaded when played.")
                     }
                 }
                 if !skipped.isEmpty {
@@ -340,7 +361,7 @@ private struct SourceDetail: View {
                         }
                     }
                 }
-                if source.kind == .webdav {
+                if source.kind != .documents {
                     Section("Account") {
                         LabeledContent("Address", value: source.url?.absoluteString ?? "")
                         if let user = source.user { LabeledContent("User", value: user) }
@@ -357,7 +378,7 @@ private struct SourceDetail: View {
         .navigationTitle(summary?.source.name ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $editing) {
-            if let source = summary?.source { ServerForm(editing: source) { editing = false } }
+            if let source = summary?.source { ServerForm(kind: source.kind, editing: source) { editing = false } }
         }
         .sheet(isPresented: $choosing) {
             if let source = summary?.source { FolderChooser(source: source) { choosing = false } }
@@ -466,6 +487,7 @@ private struct ConfirmRemoving: ViewModifier {
 /// Adds a server (then its folders are chosen), or edits one: name, address, and a user and password once the server
 /// asks for them; checked by listing the server before saving.
 private struct ServerForm: View {
+    let kind: Source.Kind
     let editing: Source?
     let onDone: () -> Void
     @Environment(AppDelegate.self) private var app
@@ -475,7 +497,7 @@ private struct ServerForm: View {
     @State private var password = ""
     @State private var error: String?
     @State private var connecting = false
-    /// The server asked to sign in (a `401`), or the one edited has a user.
+    /// The server asked to sign in (a `401`), the one edited has a user, or it's Subsonic (always with a user).
     @State private var showsCredentials = false
     @FocusState private var focusesUser: Bool
     /// Signed in while adding: its folders are chosen next.
@@ -497,15 +519,21 @@ private struct ServerForm: View {
             Form {
                 Section {
                     TextField("Name", text: $name, prompt: Text(host ?? String(localized: "Name")))
-                    TextField("Address", text: $address, prompt: Text("music.example.com or 192.168.1.20"))
-                        .keyboardType(.URL)
-                        .textContentType(.URL)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
+                    TextField(
+                        "Address", text: $address,
+                        prompt: Text(
+                            kind == .subsonic
+                                ? "music.example.com or 192.168.1.20:4533" : "music.example.com or 192.168.1.20"
+                        )
+                    )
+                    .keyboardType(.URL)
+                    .textContentType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
                 } header: {
                     Text("Server")
                 } footer: {
-                    if showsCredentials, let url, WebDAVSource.isOnLocalNetwork(url) {
+                    if showsCredentials, let url, HTTP.isOnLocalNetwork(url) {
                         Text("Not encrypted: others on your network can see the password.")
                     }
                 }
@@ -528,7 +556,9 @@ private struct ServerForm: View {
                     if let error { Text(error).foregroundStyle(.red) }
                 }
             }
-            .navigationTitle(editing == nil ? "Add WebDAV Server" : "Edit Server")
+            .navigationTitle(
+                editing != nil ? "Edit Server" : kind == .subsonic ? "Add Subsonic Server" : "Add WebDAV Server"
+            )
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -539,7 +569,9 @@ private struct ServerForm: View {
                         ProgressView()
                     } else {
                         Button(editing == nil ? "Next" : "Save", role: .confirm) { Task { await connect() } }
-                            .disabled(url == nil || (!user.isEmpty && editing?.user == nil && password.isEmpty))
+                            .disabled(
+                                url == nil || (kind == .subsonic && user.isEmpty)
+                                    || (!user.isEmpty && editing?.user == nil && password.isEmpty))
                     }
                 }
             }
@@ -554,9 +586,10 @@ private struct ServerForm: View {
         }
         .interactiveDismissDisabled(connecting)
         .onAppear {
+            showsCredentials = kind == .subsonic
             guard let editing else { return }
             (name, address, user) = (editing.name, editing.url?.absoluteString ?? "", editing.user ?? "")
-            showsCredentials = editing.user != nil
+            showsCredentials = showsCredentials || editing.user != nil
         }
     }
 
@@ -566,7 +599,7 @@ private struct ServerForm: View {
         let typed = address.trimmingCharacters(in: .whitespaces)
         guard !typed.isEmpty else { return nil }
         if typed.contains("://") { return URL(string: typed) }
-        if let local = URL(string: "http://" + typed), WebDAVSource.isOnLocalNetwork(local) { return local }
+        if let local = URL(string: "http://" + typed), HTTP.isOnLocalNetwork(local) { return local }
         return URL(string: "https://" + typed)
     }
 
@@ -587,7 +620,8 @@ private struct ServerForm: View {
                 old.url.flatMap { url in old.user.flatMap { try? Keychain().password(for: url, user: $0) } }
             }
             let check = user == nil ? nil : password ?? stored
-            guard user == nil || check != nil, let remote = app.browser(url: url, user: user, password: check) else {
+            guard user == nil || check != nil, let remote = try app.browser(kind, url: url, user: user, password: check)
+            else {
                 throw RemoteSourceError.unauthorized
             }
             do {
@@ -598,7 +632,7 @@ private struct ServerForm: View {
                 return
             }
             let trimmed = name.trimmingCharacters(in: .whitespaces)
-            var source = editing ?? Source(kind: .webdav, name: "")
+            var source = editing ?? Source(kind: kind, name: "")
             (source.name, source.url, source.user) = (
                 trimmed.isEmpty ? host ?? String(localized: "Server") : trimmed, url, user
             )

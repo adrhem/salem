@@ -401,6 +401,16 @@
         }
       }
     },
+    "Add Subsonic Server" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agregar servidor Subsonic"
+          }
+        }
+      }
+    },
     "Add to Playlist" : {
       "localizations" : {
         "es" : {
@@ -1143,6 +1153,16 @@
         }
       }
     },
+    "Keep Downloaded" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mantener descargadas"
+          }
+        }
+      }
+    },
     "Last 7 Days" : {
       "localizations" : {
         "es" : {
@@ -1313,6 +1333,16 @@
         }
       }
     },
+    "music.example.com or 192.168.1.20:4533" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "music.example.com o 192.168.1.20:4533"
+          }
+        }
+      }
+    },
     "Name" : {
       "localizations" : {
         "es" : {
@@ -1339,6 +1369,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nombre Z–A"
+          }
+        }
+      }
+    },
+    "Navidrome, Gonic and others" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Navidrome, Gonic y otros"
           }
         }
       }
@@ -1623,6 +1663,16 @@
         }
       }
     },
+    "Off: downloaded when played." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No: se descargan al reproducir."
+          }
+        }
+      }
+    },
     "On" : {
       "localizations" : {
         "es" : {
@@ -1659,16 +1709,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "En este iPhone"
-          }
-        }
-      }
-    },
-    "On: kept downloaded. Off: downloaded when played." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sí: se mantiene descargada. No: se descarga al reproducirse."
           }
         }
       }
@@ -2383,6 +2423,16 @@
         }
       }
     },
+    "Subsonic" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Subsonic"
+          }
+        }
+      }
+    },
     "Sync" : {
       "localizations" : {
         "es" : {
@@ -2429,6 +2479,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sincroniza las carpetas que elijas de tu propio servidor."
+          }
+        }
+      }
+    },
+    "That address isn't a Subsonic server." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esa dirección no es un servidor Subsonic."
           }
         }
       }
@@ -2519,6 +2579,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "El servidor tuvo un error (%lld)."
+          }
+        }
+      }
+    },
+    "The server says: %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El servidor dice: %@"
           }
         }
       }
@@ -2689,6 +2759,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tamaño de onda"
+          }
+        }
+      }
+    },
+    "WebDAV" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WebDAV"
           }
         }
       }

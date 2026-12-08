@@ -30,6 +30,10 @@ generate: ## Regenerate Salem.xcodeproj from project.yml
 test: ## SalemKit tests on macOS, no simulator (FILTER=<target, suite or test>)
 	swift test --package-path Packages/SalemKit $(if $(FILTER),--filter $(FILTER))
 
+# Silent (@): make would print the command, and the password in it.
+test-subsonic: ## The Subsonic backend against a running server (SUBSONIC=http://<user>:<password>@<host>:<port>)
+	@SALEM_SUBSONIC='$(SUBSONIC)' swift test --package-path Packages/SalemKit --filter LiveServerTests
+
 bench: ## Time the library's key queries on 20,000 made-up tracks (release build, prints medians)
 	SALEM_BENCH=1 swift test --package-path Packages/SalemKit -c release -Xswiftc -enable-testing --filter LibraryBenchmark
 

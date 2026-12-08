@@ -317,10 +317,11 @@ extension LibraryDatabase {
     }
 }
 
-/// Where files come from: the app's Documents folder (copied in by hand, before sync) or a server (Phase 4).
+/// Where files come from: the app's Documents folder (copied in by hand, before sync) or a server: WebDAV (Phase 4) or
+/// Subsonic (plan D29).
 public struct Source: Codable, Identifiable, Equatable, Sendable, FetchableRecord, MutablePersistableRecord {
     public enum Kind: String, Codable, Sendable {
-        case documents, webdav
+        case documents, webdav, subsonic
     }
 
     /// Nil until inserted; SQLite assigns it.
@@ -328,7 +329,8 @@ public struct Source: Codable, Identifiable, Equatable, Sendable, FetchableRecor
     public var kind: Kind
     /// What the library calls it: a server's name, "On This iPhone" for Documents.
     public var name: String
-    /// A server's address: the folder its paths are relative to. Nil for Documents.
+    /// A server's address: the folder its paths are relative to (WebDAV), or the one that holds `rest/` (Subsonic). Nil
+    /// for Documents.
     public var url: URL?
     /// The user a server is signed in as; the password is in the Keychain (plan D8.11).
     public var user: String?

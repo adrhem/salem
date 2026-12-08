@@ -1,6 +1,8 @@
 import SalemCore
 import SalemLibrary
 import SalemPlayback
+import SalemSourceHTTP
+import SalemSourceSubsonic
 import SalemSourceWebDAV
 import SalemSync
 
@@ -20,13 +22,17 @@ func message(for error: any Error) -> String {
     case OnDemandError.notOnAServer: String(localized: "It's no longer on the server.")
     case OnDemandError.unreachable, RemoteSourceError.unreachable: String(localized: "Can't reach the server.")
     case RemoteSourceError.unauthorized: String(localized: "Wrong user or password.")
-    case WebDAVError.notHTTPS: String(localized: "Use https://, or http:// only for a server on your network.")
-    case WebDAVError.status(403): String(localized: "The server doesn't allow access.")
-    case WebDAVError.status(404): String(localized: "Not found on the server.")
-    case WebDAVError.status(let status) where status >= 500: String(localized: "The server had an error (\(status)).")
-    case WebDAVError.status(let status): String(localized: "The server answered with error \(status).")
+    case HTTPError.notHTTPS: String(localized: "Use https://, or http:// only for a server on your network.")
+    case HTTPError.status(403): String(localized: "The server doesn't allow access.")
+    case HTTPError.status(404): String(localized: "Not found on the server.")
+    case HTTPError.status(let status) where status >= 500: String(localized: "The server had an error (\(status)).")
+    case HTTPError.status(let status): String(localized: "The server answered with error \(status).")
     case WebDAVError.invalidResponse: String(localized: "That address isn't a WebDAV server.")
-    case WebDAVError.noRanges: String(localized: "The server can't send part of a file.")
+    case SubsonicError.invalidResponse: String(localized: "That address isn't a Subsonic server.")
+    case SubsonicError.notFound: String(localized: "Not found on the server.")
+    case SubsonicError.failed(_, let words) where !words.isEmpty: String(localized: "The server says: \(words)")
+    case SubsonicError.failed(let code, _): String(localized: "The server answered with error \(code).")
+    case HTTPError.noRanges: String(localized: "The server can't send part of a file.")
     default: error.localizedDescription
     }
 }

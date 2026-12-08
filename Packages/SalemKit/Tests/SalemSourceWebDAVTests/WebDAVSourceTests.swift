@@ -1,5 +1,6 @@
 import Foundation
 import SalemCore
+import SalemSourceHTTP
 import Synchronization
 import Testing
 
@@ -98,15 +99,6 @@ struct WebDAVSourceTests {
             try source("example.com").request("", directory: true).value(forHTTPHeaderField: "Authorization") != nil)
     }
 
-    /// URLSession ends a cancelled task with `URLError.cancelled`: a cancellation, not a file the server failed to send
-    /// (that would be remembered as the file's failure).
-    @Test func aCancelledRequestIsACancellation() async {
-        await #expect(throws: CancellationError.self) { try await WebDAVSource.reaching { throw URLError(.cancelled) } }
-        await #expect(throws: RemoteSourceError.unreachable) {
-            try await WebDAVSource.reaching { throw URLError(.timedOut) }
-        }
-    }
-
     /// A listing without the folder itself can't be trusted: read as an empty folder, it would delete every file.
     @Test func aListingWithoutTheFolderItselfIsInvalid() async throws {
         let host = FakeWebDAV.serve { _ in
@@ -126,12 +118,12 @@ struct WebDAVSourceTests {
         }
         let source = source(host)
         await #expect(throws: RemoteSourceError.unauthorized) { try await source.list("Locked") }
-        await #expect(throws: WebDAVError.status(403)) { try await source.list("Hidden") }
+        await #expect(throws: HTTPError.status(403)) { try await source.list("Hidden") }
         await #expect(throws: RemoteSourceError.unreachable) { try await source.list("Away") }
         await #expect(throws: WebDAVError.invalidResponse) { try await source.list("Broken") }
 
         let plain = self.source(host, root: "http://\(host)/music/")
-        await #expect(throws: WebDAVError.notHTTPS) { try await plain.list("") }
+        await #expect(throws: HTTPError.notHTTPS) { try await plain.list("") }
     }
 
     /// A range of a file: the bytes asked for, with the credentials; a server that sends the whole file is refused.
@@ -149,23 +141,9 @@ struct WebDAVSourceTests {
         let source = source(host)
         let entry = RemoteEntry(path: "Albums/01 Intro.flac", size: 100, modified: .distantPast)
         #expect(try await source.read(entry, range: 10..<20) == file[10..<20])
-        await #expect(throws: WebDAVError.noRanges) {
+        await #expect(throws: HTTPError.noRanges) {
             try await source.read(RemoteEntry(path: "Whole.flac", size: 100, modified: .distantPast), range: 0..<10)
         }
-    }
-
-    @Test func plainHTTPOnlyOnTheLocalNetwork() {
-        let local = [
-            "http://192.168.1.20:8080/", "http://10.0.0.5/", "http://172.20.1.1/", "http://127.0.0.1/",
-            "http://169.254.3.4/", "http://nas.local/music", "http://nas:8080/", "http://localhost/",
-            "http://[fe80::1%25en0]/", "http://[fd12::1]/", "http://[::1]/",
-        ]
-        let remote = [
-            "http://8.8.8.8/", "http://172.32.0.1/", "http://music.example.com/", "http://[2001:db8::1]/",
-            "https://192.168.1.20/",  // https needs no exception
-        ]
-        for address in local { #expect(WebDAVSource.isOnLocalNetwork(URL(string: address)!), "\(address)") }
-        for address in remote { #expect(!WebDAVSource.isOnLocalNetwork(URL(string: address)!), "\(address)") }
     }
 
     @Test func downloadsToTheGivenFileReplacingItAndKeepsItOnAnError() async throws {
@@ -183,7 +161,7 @@ struct WebDAVSourceTests {
         try await source.download(file("Albums/It Is (Explicit)/01 #1 ?50%.flac"), to: local)
         #expect(try Data(contentsOf: local) == Data("audio".utf8))
 
-        await #expect(throws: WebDAVError.status(404)) { try await source.download(file("gone.flac"), to: local) }
+        await #expect(throws: HTTPError.status(404)) { try await source.download(file("gone.flac"), to: local) }
         #expect(try Data(contentsOf: local) == Data("audio".utf8))
         #expect(try FileManager.default.contentsOfDirectory(atPath: staging(of: source).path).isEmpty)
     }
@@ -199,7 +177,7 @@ struct WebDAVSourceTests {
         let source = source(host)
         let kept = file("a.flac", size: 4)
         try FileManager.default.createDirectory(at: staging(of: source), withIntermediateDirectories: true)
-        try Data("kept".utf8).write(to: source.downloads.delegate.stagedURL(for: source.key(for: kept)))
+        try Data("kept".utf8).write(to: source.downloads.stagedURL(for: source.key(for: kept)))
         let local = URL.temporaryDirectory.appending(path: "download-\(UUID().uuidString).flac")
         defer { try? FileManager.default.removeItem(at: local) }
 
@@ -275,7 +253,7 @@ struct WebDAVSourceTests {
     }
 
     func staging(of source: WebDAVSource) -> URL {
-        source.downloads.delegate.staging
+        source.downloads.staging
     }
 
     func file(_ path: RemotePath, size: Int64 = 5) -> RemoteEntry {

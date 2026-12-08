@@ -1,0 +1,59 @@
+{
+  "subsonic-response": {
+    "status": "ok",
+    "version": "1.16.1",
+    "type": "gonic",
+    "serverVersion": "0.23.0",
+    "openSubsonic": true,
+    "directory": {
+      "id": "al-6",
+      "parent": "al-5",
+      "name": "The Testers",
+      "child": [
+        {
+          "id": "al-8",
+          "artist": "",
+          "artists": [],
+          "displayArtist": "",
+          "albumArtists": [],
+          "displayAlbumArtist": "",
+          "contributors": [],
+          "displayComposer": "",
+          "created": "2026-12-08T21:07:06.657207178Z",
+          "genres": [],
+          "isDir": true,
+          "isVideo": false,
+          "parent": "al-6",
+          "title": "Split",
+          "mediaType": "album",
+          "musicBrainzId": "",
+          "isrc": [],
+          "replayGain": null,
+          "played": ""
+        },
+        {
+          "id": "al-7",
+          "artist": "",
+          "artists": [],
+          "displayArtist": "",
+          "albumArtists": [],
+          "displayAlbumArtist": "",
+          "contributors": [],
+          "displayComposer": "",
+          "created": "2026-12-08T21:07:06.606898134Z",
+          "genres": [],
+          "isDir": true,
+          "isVideo": false,
+          "parent": "al-6",
+          "title": "Signals",
+          "mediaType": "album",
+          "year": 2021,
+          "musicBrainzId": "",
+          "isrc": [],
+          "replayGain": null,
+          "played": ""
+        }
+      ]
+    }
+  }
+}

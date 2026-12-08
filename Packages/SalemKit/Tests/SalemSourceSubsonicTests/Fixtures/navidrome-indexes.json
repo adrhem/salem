@@ -1,0 +1,43 @@
+{
+  "subsonic-response": {
+    "status": "ok",
+    "version": "1.16.1",
+    "type": "navidrome",
+    "serverVersion": "0.65.0 (b2debbb3)",
+    "openSubsonic": true,
+    "indexes": {
+      "index": [
+        {
+          "name": "G",
+          "artist": [
+            {
+              "id": "4gksE5luJ0tovJmH3lr1t7",
+              "name": "Guest",
+              "coverArt": "ar-4gksE5luJ0tovJmH3lr1t7_460a5c11787f7bea"
+            }
+          ]
+        },
+        {
+          "name": "T",
+          "artist": [
+            {
+              "id": "6sGcaw27TpU961rZmotIVj",
+              "name": "The Testers"
+            }
+          ]
+        },
+        {
+          "name": "[Unknown]",
+          "artist": [
+            {
+              "id": "6QiT23Pg8GAJHZop58uMKH",
+              "name": "[Unknown Artist]"
+            }
+          ]
+        }
+      ],
+      "lastModified": 1796764066000,
+      "ignoredArticles": "The El La Los Las Le Les Os As O A"
+    }
+  }
+}

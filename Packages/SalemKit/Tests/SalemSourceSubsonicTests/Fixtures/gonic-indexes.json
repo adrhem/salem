@@ -1,0 +1,41 @@
+{
+  "subsonic-response": {
+    "status": "ok",
+    "version": "1.16.1",
+    "type": "gonic",
+    "serverVersion": "0.23.0",
+    "openSubsonic": true,
+    "indexes": {
+      "lastModified": 0,
+      "ignoredArticles": "",
+      "index": [
+        {
+          "name": "a",
+          "artist": [
+            {
+              "id": "al-5",
+              "name": "Artists",
+              "albumCount": 1,
+              "musicBrainzId": "",
+              "disambiguation": "",
+              "roles": []
+            }
+          ]
+        },
+        {
+          "name": "l",
+          "artist": [
+            {
+              "id": "al-9",
+              "name": "Loose",
+              "albumCount": 0,
+              "musicBrainzId": "",
+              "disambiguation": "",
+              "roles": []
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

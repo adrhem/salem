@@ -13,7 +13,7 @@ import Synchronization
 /// thousands of tasks turns out sluggish on a phone, hand them over in batches. A cancelled `download` leaves its task
 /// running: the file lands in staging for the next sync, and staged files nobody picks up are deleted after 7 days.
 public final class DownloadSession: Sendable {
-    let session: URLSession
+    package let session: URLSession
     let delegate: Delegate
 
     /// - Parameters:
@@ -26,6 +26,10 @@ public final class DownloadSession: Sendable {
         delegate.removeStale(olderThan: .now.addingTimeInterval(-7 * 24 * 3600))
     }
 
+    /// Where a download under `key` is staged, and the folder they wait in: for tests of the backends.
+    package func stagedURL(for key: String) -> URL { delegate.stagedURL(for: key) }
+    package var staging: URL { delegate.staging }
+
     /// Runs `handler` on the main thread once the system has delivered every event of a background launch: pass it
     /// the completion handler of `application(_:handleEventsForBackgroundURLSession:completionHandler:)`.
     public func onEventsDelivered(_ handler: @escaping @Sendable () -> Void) {
@@ -34,7 +38,7 @@ public final class DownloadSession: Sendable {
 
     /// Downloads `request` to `local`, replacing anything there. `key` names this version of the file: one already
     /// downloaded under it is used at once, and one still downloading is waited for. A status other than 200 throws
-    /// `HTTPStatusError`.
+    /// `HTTPError.status`.
     public func download(_ request: URLRequest, key: String, to local: URL) async throws {
         let running = await runningAtStart()
         let staged = delegate.stagedURL(for: key)
@@ -133,7 +137,7 @@ public final class DownloadSession: Sendable {
             guard let key = downloadTask.taskDescription else { return }
             let status = (downloadTask.response as? HTTPURLResponse)?.statusCode ?? 0
             do {
-                guard status == 200 else { throw HTTPStatusError(status: status) }  // an error page isn't the file
+                guard status == 200 else { throw HTTPError.status(status) }  // an error page isn't the file
                 let staged = stagedURL(for: key)
                 try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
                 try? FileManager.default.removeItem(at: staged)
@@ -164,9 +168,4 @@ public final class DownloadSession: Sendable {
             DispatchQueue.main.async { handler?() }
         }
     }
-}
-
-/// A download answered with a status other than 200.
-public struct HTTPStatusError: Error, Equatable {
-    public let status: Int
 }

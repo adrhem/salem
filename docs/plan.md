@@ -176,10 +176,14 @@ protocol AudioFileFormat {
 ### D29. Subsonic and OpenSubsonic as the second backend; no server of our own (Phase 12)
 
 - Navidrome, Gonic and others already index a library and serve it; a server of our own would compete with them for years. Salem talks to them instead, as one more `RemoteSource` (D9, D18): `SalemSourceSubsonic`.
-- `getIndexes` and `getMusicDirectory` browse the server's folders, so folder playlists (D10) work as with WebDAV. `download` returns the original file (never `stream`, which may transcode), so D2, D8 and D25 hold.
-- Tracks on demand (D25) take their tags and covers from the API (`getSong`, `getCoverArt`), with no ranged reads; the file's own tags replace them once downloaded (D3: every tag).
-- Auth: a token and salt (`md5(password + salt)`), or OpenSubsonic's API key where the server offers it; secrets in the Keychain; HTTPS, or plain HTTP to the local network only (D7).
-- Several clouds behind one source (Google Drive, Dropbox, OneDrive, a disk): rclone's `union` remote served as WebDAV, documented in `docs/webdav-server.md`. Each user's own credentials stay on their own server, so Salem needs no OAuth app review and no Google security assessment.
+- `getIndexes` and `getMusicDirectory` browse the server's tree, which is what the server makes of it: Gonic and Airsonic list the real folders; Navidrome (0.65) lists artist › album from the tags, and its song `path` is made up (the real one only with the admin's `reportRealPath`, and absolute). Accepted: on Navidrome a folder playlist (D10) is an album. Whoever wants the real folders serves the same folder over WebDAV.
+- A `RemotePath` is built from the folder names walked, never from the song's `path`. The backend maps paths to the server's IDs as it lists, and walks from the root for one it hasn't seen: no change to the contract or the schema.
+- **Changes:** the API has no date per file (Navidrome's `created` is when it imported the file, Gonic's the first scan's mtime), and a retag that keeps the size (rsgain) changes neither `size` nor `created`. So `modified` is `created`, and the ETag is a hash of what the server says about the song (tags, ReplayGain, size), without each user's own data (plays, stars, rating), the server's IDs (a rebuilt index renumbers them) or `coverArt` (on Navidrome it can name the album's cover, so a new `cover.jpg` would download the album again): a retag is seen once the server rescans it, if the server shows the tag that changed (Gonic 0.23 sends no ReplayGain, so an rsgain pass goes unseen there). Rejected: a `HEAD` per file for its `Last-Modified`, one request per track per sync.
+- `download` returns the original file, byte for byte (never `stream`, which may transcode), and answers ranged requests on Navidrome and Gonic. So D2, D8 and D25 hold as with WebDAV: tracks on demand read their tags and covers from the file through ranges, never from the API.
+- **Tags from the file only** (D3). Navidrome and Gonic never write files: the API's tags are the file's, and where one is missing it carries filler (`[Unknown Artist]`, the file name as the title), which Salem already does its own way. What the API adds is a folder's loose cover image, which Salem doesn't read over WebDAV either (an idea for both).
+- Auth: a token and salt (`md5(password + salt)`), or OpenSubsonic's API key where the server offers it (Navidrome does, Gonic doesn't); secrets in the Keychain; HTTPS, or plain HTTP to the local network only (D7), since they travel in the URL. Errors arrive as HTTP 200 with a code: 40, 41 and 44 mean wrong credentials.
+- The background download session and the HTTP helpers aren't WebDAV's: they live in `SalemSourceHTTP`, which both backends depend on. The app keeps one session.
+- Several clouds behind one source (Google Drive, Dropbox, OneDrive, a disk): rclone's `union` remote served as WebDAV, documented in `docs/servers.md`. Each user's own credentials stay on their own server, so Salem needs no OAuth app review and no Google security assessment.
 
 ### D30. iPad, Mac and Apple Watch (Phases 13–15)
 
@@ -209,15 +213,9 @@ Ordered by dependency. Every step leaves something verifiable and a proposed com
 | 9 | Visualizer | D24 |
 | 10 | Listen without downloading; Settings as rows; the privacy policy | D25 |
 | 11 | WAV, AIFF and MP3; embedded lyrics; Spanish; credentials only when the server asks | D7, D26–D28 |
+| 12 | Subsonic servers (Navidrome, Gonic) as a second backend; the shared HTTP module; several clouds through rclone's `union` | D29 |
 
 **Left open from Phase 6:** once Apple approves the CarPlay entitlement, see Salem's screens (tabs, covers, playing marks, Up Next; one tap on shuffle or repeat changes it once), launch the app only from CarPlay and check the queue and position, then drop the `[sdk=iphonesimulator*]` condition. In a car, check that previous on the steering wheel goes back a track (the log shows which command arrives).
-
-### Phase 12: Subsonic and OpenSubsonic (D29)
-- [ ] Spike against Navidrome in Docker: its folders against the files' paths, and what the planner's diff (D8) can compare per file (size, a date).
-- [ ] `SalemSourceSubsonic` (list, download, auth), and adding a server in Sources as WebDAV or Subsonic.
-- [ ] Tracks on demand with tags and covers from the API.
-- [ ] rclone's `union` remote in `docs/webdav-server.md`.
-- **Verify:** on the iPhone against Navidrome on the homelab: folders kept downloaded and on demand, gapless and exact seeks, play counts, offline.
 
 ### Phase 13: iPad and adaptive layout (D30)
 - [ ] `TARGETED_DEVICE_FAMILY` 1,2; `TabView` with `.sidebarAdaptable`; grids that take as many columns as fit; Now Playing in two columns where there's width (cover or visualizer beside the controls; lyrics as a side panel).
