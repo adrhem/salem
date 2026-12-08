@@ -55,6 +55,19 @@ struct MP3FileTests {
         #expect(throws: CocoaError.self) { try MP3File.audioStart(of: Data(repeating: 0xFF, count: 100)) }
     }
 
+    /// An ID3v2.2 tag (iTunes, before 2009), larger than the first window: its frames aren't read, but it's skipped to
+    /// find the audio after it.
+    @Test func skipsAVersion22Tag() async throws {
+        let size = 70_000
+        let tag = Data("ID3".utf8) + Data([2, 0, 0]) + Data((0..<4).map { UInt8(size >> (7 * (3 - $0)) & 0x7F) })
+        let file = tag + Data(count: size) + (try Data(contentsOf: fixture("cbr22")))
+        let metadata = try await TrackMetadata.reading(fileExtension: "mp3", size: Int64(file.count)) {
+            file.subdata(in: Int($0.lowerBound)..<Int($0.upperBound))
+        }
+        #expect(metadata.tags.isEmpty && metadata.format?.sampleRate == 22_050)
+        #expect(abs(metadata.duration - (try await read("cbr22")).duration) < 0.000_1)
+    }
+
     func read(_ name: String) async throws -> TrackMetadata {
         let file = try Data(contentsOf: fixture(name))
         return try await TrackMetadata.reading(fileExtension: "mp3", size: Int64(file.count)) {

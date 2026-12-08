@@ -144,6 +144,8 @@ public struct WebDAVSource: RemoteSource {
             return try await body()
         } catch let error as URLError where unreachable.contains(error.code) {
             throw RemoteSourceError.unreachable
+        } catch let error as URLError where error.code == .cancelled {
+            throw CancellationError()  // URLSession's word for a cancelled task: not the file's fault, nor the server's
         }
     }
 
@@ -173,7 +175,7 @@ public struct WebDAVSource: RemoteSource {
             return RemoteEntry(
                 path: path.dropFirst(rootPath.count).trimmingCharacters(in: ["/"]),
                 isDirectory: response.isCollection,
-                size: response.length.flatMap { Int64($0) } ?? 0,
+                size: response.length.flatMap { Int64($0) }.map { max(0, $0) } ?? 0,
                 // A server without dates: every listing reads the same, so nothing looks changed by it.
                 modified: response.modified.flatMap(dates.date) ?? .distantPast,
                 etag: response.etag)

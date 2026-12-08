@@ -91,6 +91,25 @@ struct PCMFilesTests {
         noFormat.replaceSubrange(12..<16, with: Array("junk".utf8))
         await #expect(throws: CocoaError.self) { try await read(noFormat, "wav") }
         await #expect(throws: CocoaError.self) { try await read(Data("RIFF".utf8), "wav") }
+        await #expect(throws: CocoaError.self) { try await read(Data(), "wav") }  // a server's listing said 0 bytes
+
+        // A forged sample rate, about 2^70 Hz: thrown, not an `Int` overflow.
+        var aiff = try Data(contentsOf: fixture("sowt", "aiff"))
+        let rate = try #require(aiff.firstRange(of: Data("COMM".utf8))).lowerBound + 16
+        aiff.replaceSubrange(rate..<rate + 2, with: [0x40, 0x45])
+        await #expect(throws: CocoaError.self) { try await read(aiff, "aiff") }
+    }
+
+    /// Zeros after the last chunk (or audio past a `data` chunk whose size was never written) end the walk: read by
+    /// ranges, each would cost a request per 8 bytes.
+    @Test func theWalkStopsAtWhatIsntAChunk() async throws {
+        let wav = try Data(contentsOf: fixture("tagged", "wav")) + Data(count: 100_000)
+        var reads = 0
+        let metadata = try await TrackMetadata.reading(fileExtension: "wav", size: Int64(wav.count), prefix: 64) {
+            reads += 1
+            return wav.subdata(in: Int($0.lowerBound)..<Int($0.upperBound))
+        }
+        #expect(reads < 10 && abs(metadata.duration - 0.1) < 0.000_1)
     }
 
     func read(_ name: String, _ fileExtension: String) async throws -> TrackMetadata {

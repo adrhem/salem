@@ -212,14 +212,13 @@ struct AirPlayButton: UIViewRepresentable {
     }
 }
 
-/// What played before the current track in this cycle (History, above) and what plays after it (plan D21), in order.
-/// It opens on the current track. A tap plays a track now; Play Next brings a played one back; Edit reorders and
-/// removes. Changes last until the playlist starts over.
 /// The playing track's lyrics (plan D27), following the track while open. Synced lyrics follow its time; a tap on a
 /// line plays from it.
 struct LyricsView: View {
     let player: PlaybackController
     @Environment(AppDelegate.self) private var app
+    /// The line tapped while paused: the timeline doesn't redraw then, so it's shown from here until playback goes on.
+    @State private var tapped: TimeInterval?
 
     var body: some View {
         let track = player.queue?.current.flatMap(app.track)
@@ -230,8 +229,13 @@ struct LyricsView: View {
                     // A few times a second while playing, never while paused.
                     TimelineView(.animation(minimumInterval: 0.25, paused: !player.isPlaying)) { _ in
                         SyncedLyrics(
-                            lines: lines, current: Lyrics.synced(lines).line(at: player.elapsed)
-                        ) { player.seek(to: $0) }
+                            lines: lines,
+                            current: Lyrics.synced(lines).line(
+                                at: player.isPlaying ? player.elapsed : tapped ?? player.elapsed)
+                        ) { time in
+                            player.seek(to: time)
+                            tapped = time
+                        }
                     }
                 case .plain(let text):
                     ScrollView {
@@ -248,6 +252,8 @@ struct LyricsView: View {
             .navigationTitle(track?.title ?? String(localized: "Lyrics"))
             .navigationBarTitleDisplayMode(.inline)
         }
+        .onChange(of: player.isPlaying) { tapped = nil }
+        .onChange(of: player.queue?.current) { tapped = nil }
     }
 }
 
@@ -285,6 +291,9 @@ private struct SyncedLyrics: View {
     }
 }
 
+/// What played before the current track in this cycle (History, above) and what plays after it (plan D21), in order.
+/// It opens on the current track. A tap plays a track now; Play Next brings a played one back; Edit reorders and
+/// removes. Changes last until the playlist starts over.
 struct UpNextView: View {
     let player: PlaybackController
     @Environment(AppDelegate.self) private var app

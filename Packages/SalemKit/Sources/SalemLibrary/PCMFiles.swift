@@ -96,7 +96,8 @@ enum AIFFFile: AudioFileFormat {
         guard ["NONE", "sowt", "twos", "fl32", "FL32", "fl64", "FL64"].contains(compression) else {
             throw CocoaError(.fileReadUnsupportedScheme)
         }
-        guard sampleRate.isFinite, sampleRate >= 1 else { throw CocoaError(.fileReadCorruptFile) }
+        // A forged rate would overflow `Int` below; no audio is sampled at 10 MHz.
+        guard sampleRate >= 1, sampleRate < 10_000_000 else { throw CocoaError(.fileReadCorruptFile) }
         let id3 = (file.body("ID3 ") ?? file.body("id3 ")).flatMap(ID3Tag.init)
         return TrackMetadata(
             duration: Double(frames) / sampleRate, tags: id3?.tags ?? [:], cover: id3?.cover,
@@ -151,6 +152,9 @@ struct Chunks {
         var offset: Int64 = 12
         while offset + 8 <= size {
             let chunk = Array(try await bytes(offset..<offset + 8))
+            // Not a chunk ID (four printable ASCII characters): zeros after the last chunk, or audio after a `data`
+            // chunk whose size was never written. Walking it would read 8 bytes per request.
+            guard chunk[0..<4].allSatisfy({ (0x20...0x7E).contains($0) }) else { break }
             let id = String(decoding: chunk[0..<4], as: UTF8.self)
             // A size past the end (a recorder's placeholder, or a cut file): the chunk runs to the end.
             let length = min(uInt32(chunk[4..<8]), size - offset - 8)

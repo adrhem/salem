@@ -494,7 +494,7 @@ struct PlaylistTile: View {
     @ViewBuilder private var subtitle: some View {
         switch (showsKind, summary.source) {
         case (true, .custom): Label("Playlist", systemImage: "music.note.list")
-        case (true, .folder): Label(summary.detail ?? "Folder", systemImage: "folder")
+        case (true, .folder): Label(summary.detail ?? String(localized: "Folder"), systemImage: "folder")
         case (true, .mostPlayed): Label(summary.detail ?? "", systemImage: "chart.bar")
         default: Text(summary.detail ?? " ")
         }

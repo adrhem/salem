@@ -84,6 +84,8 @@ extension TrackMetadata {
         _ read: (Range<Int64>) async throws -> Data
     ) async throws -> TrackMetadata {
         guard let format = audioFileFormat(fileExtension) else { throw CocoaError(.fileReadUnsupportedScheme) }
+        // The size comes from a server's listing: an empty file has no tags, a negative size would be a range that traps.
+        guard size > 0 else { throw CocoaError(.fileReadCorruptFile) }
         return try await format.metadata(size: size, prefix: prefix, read: read)
     }
 }

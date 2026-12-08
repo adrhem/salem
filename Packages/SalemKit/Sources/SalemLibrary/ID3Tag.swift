@@ -11,10 +11,10 @@ struct ID3Tag: Equatable {
     var cover: Data?
 
     /// The whole tag's length from its first 10 bytes (the header, the frames and a v2.4 footer); nil if they aren't a
-    /// v2.3 or v2.4 header.
+    /// v2.2, v2.3 or v2.4 header. A v2.2 tag, whose frames aren't read, is still skipped to reach the audio after it.
     static func length(header: some Collection<UInt8>) -> Int? {
         let bytes = Array(header.prefix(10))
-        guard bytes.count == 10, bytes[0..<3].elementsEqual("ID3".utf8), bytes[3] == 3 || bytes[3] == 4,
+        guard bytes.count == 10, bytes[0..<3].elementsEqual("ID3".utf8), (2...4).contains(bytes[3]),
             bytes[6..<10].allSatisfy({ $0 < 0x80 })
         else { return nil }
         return 10 + synchsafe(bytes[6..<10]) + (bytes[3] == 4 && bytes[5] & 0x10 != 0 ? 10 : 0)
@@ -24,7 +24,7 @@ struct ID3Tag: Equatable {
     /// 1999: ponytail, no tags).
     init?(_ data: Data) {
         let bytes = Array(data)
-        guard let length = Self.length(header: bytes) else { return nil }
+        guard let length = Self.length(header: bytes), bytes[3] >= 3 else { return nil }
         let (version, flags) = (bytes[3], bytes[5])
         var body = Array(bytes[10..<min(bytes.count, length)])
         // v2.3 unsynchronizes the whole tag; v2.4 each frame, flagged in the frame.
