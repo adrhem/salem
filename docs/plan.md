@@ -188,6 +188,9 @@ protocol AudioFileFormat {
 ### D30. iPad, Mac and Apple Watch (Phases 13–15)
 
 - **iPad:** the same app (`TARGETED_DEVICE_FAMILY` 1,2). Layouts follow size classes, not the device: a sidebar where there's width, tabs where there isn't, so a foldable iPhone and iPad windows need nothing more. The iPad takes every orientation and window size (iPadOS 26 deprecated `UIRequiresFullScreen`); the iPhone stays portrait.
+- **The sidebar** (iPad now, the Mac's later): the shelves (Playlists, Albums, Folders), each custom playlist by name, Sources and Settings. Where there's no width, the tabs and the iPhone's shelf picker stay as they are; search stays in the content, not a search tab, which would add a button to the iPhone's tab bar.
+- **Now Playing** stays a full-screen sheet, in two columns where there's width: the cover or visualizer beside the controls, and Up Next or the lyrics as a panel, picked with the same bottom-bar buttons that open them as sheets on the iPhone (D27). No volume slider, no tab of file details (the format badge has them). Now Playing docked as a side column while browsing waits until the two-column sheet has been used on an iPad: it would keep the visualizer drawing, and an iPad in portrait is still regular width.
+- **Navigation per window:** iPadOS offers a new window (the scene manifest allows several, for CarPlay), so the tab and the screens open belong to each window, not to the app.
 - **Mac:** a native SwiftUI app from the same target (XcodeGen's `supportedDestinations`), not Mac Catalyst, which reads as a large iPad: menus, keyboard shortcuts and windows as a Mac app has them. macOS 27, so Apple silicon only. SalemKit already builds and tests on macOS; iOS-only code (`AVAudioSession`, CarPlay, UIKit) stays behind `#if os(iOS)`. Music comes from Sources as on the iPhone (D8 unchanged), not from a local folder read in place: the library lives on the user's server.
 - **Bit-perfect on the Mac** (spike): iOS follows the file's sample rate (Phase 6's logs), but macOS keeps the output device's rate and resamples. A player for a DAC sets the device's nominal rate per track (`kAudioDevicePropertyNominalSampleRate`); a change of rate between tracks costs a gap, accepted.
 - **Apple Watch:** a remote for the iPhone through WatchConnectivity: Now Playing (play/pause, previous, next, shuffle, repeat) and the Playlists shelf to start one. No playback or music on the watch. watchOS's own Now Playing already controls Salem with no code; the app adds shuffle, repeat and choosing what plays.
@@ -218,8 +221,9 @@ Ordered by dependency. Every step leaves something verifiable and a proposed com
 **Left open from Phase 6:** once Apple approves the CarPlay entitlement, see Salem's screens (tabs, covers, playing marks, Up Next; one tap on shuffle or repeat changes it once), launch the app only from CarPlay and check the queue and position, then drop the `[sdk=iphonesimulator*]` condition. In a car, check that previous on the steering wheel goes back a track (the log shows which command arrives).
 
 ### Phase 13: iPad and adaptive layout (D30)
-- [ ] `TARGETED_DEVICE_FAMILY` 1,2; `TabView` with `.sidebarAdaptable`; grids that take as many columns as fit; Now Playing in two columns where there's width (cover or visualizer beside the controls; lyrics as a side panel).
-- [ ] Every orientation and window size on the iPad; the iPhone stays portrait.
+- [ ] `TARGETED_DEVICE_FAMILY` 1,2; every orientation and window size on the iPad, the iPhone stays portrait; navigation state per window.
+- [ ] `TabView` with `.sidebarAdaptable`: the shelves and the custom playlists in the sidebar.
+- [ ] Now Playing in two columns where there's width; Up Next or lyrics as its side panel.
 - [ ] Keyboard shortcuts (space to play or pause, ⌘← and ⌘→ to skip) and pointer hover, shared with the Mac.
 - [ ] `make device` reaches an iPad as well as an iPhone.
 - **Verify:** on the maintainer's iPad: windows from the smallest to full screen, rotation, the 20,000-track synthetic library scrolling smoothly, a hardware keyboard.
