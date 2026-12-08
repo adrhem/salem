@@ -59,21 +59,12 @@ public struct WebDAVSource: RemoteSource {
         }
     }
 
-    /// A `GET` with a `Range` header, in the foreground: a few bytes for a track's tags (plan D25). A server that
-    /// ignores the header answers `200` with the whole file, which is dropped as soon as its status is seen.
     public func read(_ entry: RemoteEntry, range: Range<Int64>) async throws -> Data {
-        var request = try request(entry.path, directory: false)
-        request.setValue("bytes=\(range.lowerBound)-\(range.upperBound - 1)", forHTTPHeaderField: "Range")
-        return try await HTTP.reaching {
-            let (bytes, response) = try await session.bytes(for: request)
-            let status = (response as? HTTPURLResponse)?.statusCode
-            if status == 200 { throw HTTPError.noRanges }
-            try Self.check(status, expected: 206)
-            var data = Data(capacity: range.count)
-            for try await byte in bytes { data.append(byte) }
-            guard data.count == range.count else { throw WebDAVError.invalidResponse }
-            return data
-        }
+        let data = try await HTTP.read(
+            request(entry.path, directory: false), range: range, session: session,
+            check: { try Self.check($0, expected: 206) })
+        guard data.count == range.count else { throw WebDAVError.invalidResponse }
+        return data
     }
 
     /// ponytail: by address, so a second source on the same server whose folder is inside this one's loses its

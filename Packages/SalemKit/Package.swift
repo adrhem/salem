@@ -19,6 +19,7 @@ let modules: [(name: String, dependencies: [Target.Dependency])] = [
     ("SalemSync", ["SalemCore", "SalemLibrary"]),
     ("SalemSourceHTTP", ["SalemCore"]),
     ("SalemSourceWebDAV", ["SalemCore", "SalemSourceHTTP"]),
+    ("SalemSourceSubsonic", ["SalemCore", "SalemSourceHTTP"]),
 ]
 
 /// Copies `Tests/<target>/Fixtures` into the test bundle when that folder exists.

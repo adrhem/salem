@@ -1,0 +1,107 @@
+{
+  "subsonic-response": {
+    "status": "ok",
+    "version": "1.16.1",
+    "type": "navidrome",
+    "serverVersion": "0.65.0 (b2debbb3)",
+    "openSubsonic": true,
+    "directory": {
+      "child": [
+        {
+          "id": "1HiT71AwMWBLlFrqQLORCt",
+          "parent": "6sGcaw27TpU961rZmotIVj",
+          "isDir": true,
+          "title": "A/B Sides",
+          "name": "A/B Sides",
+          "album": "A/B Sides",
+          "artist": "The Testers",
+          "duration": 2,
+          "created": "2026-12-08T21:07:13.865552368Z",
+          "artistId": "6sGcaw27TpU961rZmotIVj",
+          "songCount": 1,
+          "bpm": 0,
+          "comment": "",
+          "sortName": "a/b sides",
+          "mediaType": "album",
+          "musicBrainzId": "",
+          "isrc": [],
+          "genres": [],
+          "replayGain": {},
+          "channelCount": 0,
+          "samplingRate": 0,
+          "bitDepth": 0,
+          "moods": [],
+          "artists": [
+            {
+              "id": "6sGcaw27TpU961rZmotIVj",
+              "name": "The Testers"
+            }
+          ],
+          "displayArtist": "The Testers",
+          "albumArtists": [
+            {
+              "id": "6sGcaw27TpU961rZmotIVj",
+              "name": "The Testers"
+            }
+          ],
+          "displayAlbumArtist": "The Testers",
+          "contributors": [],
+          "displayComposer": "",
+          "explicitStatus": "",
+          "groupings": [],
+          "works": [],
+          "movements": []
+        },
+        {
+          "id": "1bCUrjzP1GqJtsIfMgnasC",
+          "parent": "6sGcaw27TpU961rZmotIVj",
+          "isDir": true,
+          "title": "Signals",
+          "name": "Signals",
+          "album": "Signals",
+          "artist": "The Testers",
+          "year": 2021,
+          "duration": 4,
+          "created": "2026-12-08T21:07:13.871059162Z",
+          "artistId": "6sGcaw27TpU961rZmotIVj",
+          "songCount": 2,
+          "bpm": 0,
+          "comment": "",
+          "sortName": "signals",
+          "mediaType": "album",
+          "musicBrainzId": "",
+          "isrc": [],
+          "genres": [],
+          "replayGain": {},
+          "channelCount": 0,
+          "samplingRate": 0,
+          "bitDepth": 0,
+          "moods": [],
+          "artists": [
+            {
+              "id": "6sGcaw27TpU961rZmotIVj",
+              "name": "The Testers"
+            }
+          ],
+          "displayArtist": "The Testers",
+          "albumArtists": [
+            {
+              "id": "6sGcaw27TpU961rZmotIVj",
+              "name": "The Testers"
+            }
+          ],
+          "displayAlbumArtist": "The Testers",
+          "contributors": [],
+          "displayComposer": "",
+          "explicitStatus": "",
+          "groupings": [],
+          "works": [],
+          "movements": []
+        }
+      ],
+      "id": "6sGcaw27TpU961rZmotIVj",
+      "name": "The Testers",
+      "albumCount": 2
+    }
+  }
+}

@@ -1,0 +1,117 @@
+{
+  "subsonic-response": {
+    "status": "ok",
+    "version": "1.16.1",
+    "type": "navidrome",
+    "serverVersion": "0.65.0 (b2debbb3)",
+    "openSubsonic": true,
+    "directory": {
+      "child": [
+        {
+          "id": "03oQMw8obCXC9EHO5bBuhL",
+          "parent": "7vrmBox6A9EKxwrIH93byL",
+          "isDir": false,
+          "title": "At The Root",
+          "album": "[Unknown Album]",
+          "artist": "Guest",
+          "size": 33102,
+          "contentType": "audio/mpeg",
+          "suffix": "mp3",
+          "duration": 2,
+          "bitRate": 130,
+          "path": "Guest/[Unknown Album]/At The Root.mp3",
+          "created": "2026-12-08T21:07:13.862536284Z",
+          "albumId": "7vrmBox6A9EKxwrIH93byL",
+          "artistId": "4gksE5luJ0tovJmH3lr1t7",
+          "type": "music",
+          "bpm": 0,
+          "comment": "",
+          "sortName": "at the root",
+          "mediaType": "song",
+          "musicBrainzId": "",
+          "isrc": [],
+          "genres": [],
+          "replayGain": {},
+          "channelCount": 2,
+          "samplingRate": 44100,
+          "bitDepth": 0,
+          "moods": [],
+          "artists": [
+            {
+              "id": "4gksE5luJ0tovJmH3lr1t7",
+              "name": "Guest"
+            }
+          ],
+          "displayArtist": "Guest",
+          "albumArtists": [
+            {
+              "id": "4gksE5luJ0tovJmH3lr1t7",
+              "name": "Guest"
+            }
+          ],
+          "displayAlbumArtist": "Guest",
+          "contributors": [],
+          "displayComposer": "",
+          "explicitStatus": "",
+          "groupings": [],
+          "works": [],
+          "movements": []
+        },
+        {
+          "id": "2A9s5L3Esrn5zbmQTi39R0",
+          "parent": "7vrmBox6A9EKxwrIH93byL",
+          "isDir": false,
+          "title": "Single",
+          "album": "[Unknown Album]",
+          "artist": "Guest",
+          "size": 33097,
+          "contentType": "audio/mpeg",
+          "suffix": "mp3",
+          "duration": 2,
+          "bitRate": 130,
+          "path": "Guest/[Unknown Album]/Single.mp3",
+          "created": "2026-12-08T21:07:13.869498245Z",
+          "albumId": "7vrmBox6A9EKxwrIH93byL",
+          "artistId": "4gksE5luJ0tovJmH3lr1t7",
+          "type": "music",
+          "bpm": 0,
+          "comment": "",
+          "sortName": "single",
+          "mediaType": "song",
+          "musicBrainzId": "",
+          "isrc": [],
+          "genres": [],
+          "replayGain": {},
+          "channelCount": 2,
+          "samplingRate": 44100,
+          "bitDepth": 0,
+          "moods": [],
+          "artists": [
+            {
+              "id": "4gksE5luJ0tovJmH3lr1t7",
+              "name": "Guest"
+            }
+          ],
+          "displayArtist": "Guest",
+          "albumArtists": [
+            {
+              "id": "4gksE5luJ0tovJmH3lr1t7",
+              "name": "Guest"
+            }
+          ],
+          "displayAlbumArtist": "Guest",
+          "contributors": [],
+          "displayComposer": "",
+          "explicitStatus": "",
+          "groupings": [],
+          "works": [],
+          "movements": []
+        }
+      ],
+      "id": "7vrmBox6A9EKxwrIH93byL",
+      "name": "[Unknown Album]",
+      "parent": "4gksE5luJ0tovJmH3lr1t7",
+      "songCount": 2
+    }
+  }
+}

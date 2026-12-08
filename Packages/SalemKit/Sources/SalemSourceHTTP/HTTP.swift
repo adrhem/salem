@@ -42,6 +42,25 @@ public enum HTTP {
         }
     }
 
+    /// `request` with a `Range` header, in the foreground: a few bytes for a track's tags (plan D25). A server that
+    /// ignores the header answers `200` with the whole file, which is dropped as soon as its status is seen. Any other
+    /// status goes to `check`, which throws unless it's `206`. The bytes as they came: the caller checks the count.
+    public static func read(
+        _ request: URLRequest, range: Range<Int64>, session: URLSession, check: (Int?) throws -> Void
+    ) async throws -> Data {
+        var request = request
+        request.setValue("bytes=\(range.lowerBound)-\(range.upperBound - 1)", forHTTPHeaderField: "Range")
+        return try await reaching {
+            let (bytes, response) = try await session.bytes(for: request)
+            let status = (response as? HTTPURLResponse)?.statusCode
+            if status == 200 { throw HTTPError.noRanges }
+            try check(status)
+            var data = Data(capacity: range.count)
+            for try await byte in bytes { data.append(byte) }
+            return data
+        }
+    }
+
     static let unreachable: Set<URLError.Code> = [
         .notConnectedToInternet, .networkConnectionLost, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed,
         .timedOut, .dataNotAllowed, .internationalRoamingOff,

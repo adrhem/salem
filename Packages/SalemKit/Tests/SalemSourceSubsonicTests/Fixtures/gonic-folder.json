@@ -1,0 +1,97 @@
+{
+  "subsonic-response": {
+    "status": "ok",
+    "version": "1.16.1",
+    "type": "gonic",
+    "serverVersion": "0.23.0",
+    "openSubsonic": true,
+    "directory": {
+      "id": "al-7",
+      "parent": "al-6",
+      "name": "Signals",
+      "child": [
+        {
+          "id": "tr-4",
+          "album": "Signals",
+          "albumId": "al-7",
+          "artist": "The Testers",
+          "artistId": "ar-3",
+          "artists": [
+            {
+              "id": "ar-3",
+              "name": "The Testers"
+            }
+          ],
+          "displayArtist": "The Testers",
+          "albumArtists": [],
+          "displayAlbumArtist": "",
+          "contributors": [],
+          "displayComposer": "",
+          "bitRate": 124,
+          "contentType": "audio/flac",
+          "created": "2026-12-08T21:07:06.606898134Z",
+          "duration": 2,
+          "genres": [],
+          "isDir": false,
+          "isVideo": false,
+          "parent": "al-7",
+          "path": "Artists/The Testers/Signals/01 Carrier.flac",
+          "size": 39398,
+          "suffix": "flac",
+          "title": "Carrier",
+          "track": 1,
+          "type": "music",
+          "mediaType": "song",
+          "year": 2021,
+          "musicBrainzId": "",
+          "isrc": [],
+          "replayGain": null,
+          "played": ""
+        },
+        {
+          "id": "tr-5",
+          "album": "Signals",
+          "albumId": "al-7",
+          "artist": "The Testers",
+          "artistId": "ar-3",
+          "artists": [
+            {
+              "id": "ar-3",
+              "name": "The Testers"
+            }
+          ],
+          "displayArtist": "The Testers",
+          "albumArtists": [],
+          "displayAlbumArtist": "",
+          "contributors": [],
+          "displayComposer": "",
+          "bitRate": 124,
+          "contentType": "audio/flac",
+          "created": "2026-12-08T21:07:06.633195018Z",
+          "duration": 2,
+          "genres": [],
+          "isDir": false,
+          "isVideo": false,
+          "parent": "al-7",
+          "path": "Artists/The Testers/Signals/02 Noise Floor.flac",
+          "size": 39506,
+          "suffix": "flac",
+          "title": "Noise / Floor",
+          "track": 2,
+          "type": "music",
+          "mediaType": "song",
+          "year": 2021,
+          "musicBrainzId": "",
+          "isrc": [],
+          "replayGain": {
+            "trackGain": -3.2,
+            "trackPeak": 0,
+            "albumGain": 0,
+            "albumPeak": 0
+          },
+          "played": ""
+        }
+      ]
+    }
+  }
+}

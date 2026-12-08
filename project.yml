@@ -81,6 +81,8 @@ targets:
         product: SalemSourceHTTP
       - package: SalemKit
         product: SalemSourceWebDAV
+      - package: SalemKit
+        product: SalemSourceSubsonic
 
 schemes:
   Salem:
@@ -96,3 +98,4 @@ schemes:
         - package: SalemKit/SalemSyncTests
         - package: SalemKit/SalemSourceHTTPTests
         - package: SalemKit/SalemSourceWebDAVTests
+        - package: SalemKit/SalemSourceSubsonicTests
