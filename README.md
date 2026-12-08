@@ -2,7 +2,7 @@
 
 A native, simple and stable music player for iOS, built for large local libraries and organized around playlists.
 
-> **Status:** the MVP is done (Phases 0–4): local playback, the library and WebDAV sync. Phase 5 added custom playlists and Up Next. Phase 6 builds CarPlay: the system's Now Playing works in any car, and Salem's own CarPlay screens wait for Apple's CarPlay entitlement. Phase 7 added ReplayGain, Phase 8 shuffle by plays, and Phase 9 a visualizer. Next: listening without downloading and more sync sources, then the release. See [docs/plan.md](docs/plan.md).
+> **Status:** the MVP is done (Phases 0–4): local playback, the library and WebDAV sync. Phase 5 added custom playlists and Up Next. Phase 6 builds CarPlay: the system's Now Playing works in any car, and Salem's own CarPlay screens wait for Apple's CarPlay entitlement. Phase 7 added ReplayGain, Phase 8 shuffle by plays, Phase 9 a visualizer, and Phase 10 listening without downloading. Next: WAV, AIFF and MP3, embedded lyrics and Spanish; Subsonic servers; iPad, Mac and Apple Watch; then the release. See [docs/plan.md](docs/plan.md).
 
 ## What works today
 
@@ -22,7 +22,7 @@ A native, simple and stable music player for iOS, built for large local librarie
 - A correct shuffle: every shuffle + repeat cycle gets a fresh order, and a new cycle never starts with the track that just played.
 - Queue and position survive app restarts, including launches from CarPlay.
 - CarPlay: browse playlists, recently played and albums; Now Playing with shuffle, repeat and Up Next.
-- Later: listening without downloading first, more sync backends (SMB, ...).
+- Later: WAV, AIFF and MP3, embedded lyrics, Spanish, Subsonic servers (Navidrome and others), iPad, Mac and Apple Watch.
 
 ## Principles
 
