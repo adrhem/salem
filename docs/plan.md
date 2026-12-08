@@ -131,10 +131,12 @@ Playing a folder or an album makes it a playlist (rules, queue) but doesn't put 
 ```swift
 protocol AudioFileFormat {
     static var extensions: Set<String> { get }
-    /// Tags, cover and format from ranges of the file, without its audio (D25).
-    static func metadata(size: Int64, read: (Range<Int64>) async throws -> Data) async throws -> TrackMetadata
-    /// The file the player plays (a clone, a remux or a lossless encode), verified; its metadata and extension.
-    static func store(_ original: URL, at destination: URL) async throws -> (metadata: TrackMetadata, fileExtension: String)
+    /// The extension of the file the player plays: known before it's written, as AVFoundation reads a file's type from it.
+    static var storedExtension: String { get }
+    /// Tags, cover and format from ranges of the file, without its audio (D25); `prefix` bytes are read first.
+    static func metadata(size: Int64, prefix: Int64, read: (Range<Int64>) async throws -> Data) async throws -> TrackMetadata
+    /// Writes the file the player plays (a clone, a remux or a lossless encode) at `destination`, verified.
+    static func store(_ original: URL, at destination: URL) async throws -> TrackMetadata
 }
 ```
 
@@ -206,7 +208,7 @@ Ordered by dependency. Every step leaves something verifiable and a proposed com
 
 ### Phase 11: Formats, embedded lyrics and Spanish (D26, D27, D28)
 Simplest first, one commit per step. If the MP3 spike goes badly, MP3 moves to a phase of its own and the rest ships.
-- [ ] The format contract (D26) with FLAC and M4A only, no change in behavior: the existing tests are the net.
+- [x] The format contract (D26) with FLAC and M4A only, no change in behavior: the existing tests are the net.
 - [ ] Embedded lyrics (D27): the LRC reader in SalemCore (pure, tested), the view from Now Playing's bottom bar.
 - [ ] WAV and AIFF: the ID3 reader, the RIFF and IFF chunk walk (whole file and by ranges), their fixtures.
 - [ ] MP3: the spike (seeks with the seek tap, gapless with split tones, CBR and VBR, with and without a LAME header), then the format.

@@ -1,5 +1,6 @@
 import Foundation
 import SalemCore
+import SalemLibrary
 
 // SalemSync: sync planner and runner, Keychain.
 
