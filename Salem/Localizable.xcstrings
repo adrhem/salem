@@ -973,6 +973,16 @@
         }
       }
     },
+    "Exit Full Screen" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Salir de pantalla completa"
+          }
+        }
+      }
+    },
     "Find in Playlist" : {
       "localizations" : {
         "es" : {
@@ -1019,6 +1029,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Cuadros por segundo"
+          }
+        }
+      }
+    },
+    "Full Screen" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pantalla completa"
           }
         }
       }

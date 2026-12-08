@@ -12,9 +12,12 @@ struct RootView: View {
     @AppStorage(Accent.key) private var accent = Accent.red
     @State private var navigation = Navigation()
     @State private var showsNowPlaying = false
-    /// Now Playing opens full screen where there's width (an iPad), as a sheet where there isn't (plan D30). Picked as
-    /// it opens: a presentation can't change style while it shows.
+    /// Now Playing opens full screen where there's width (an iPad), unless a sheet was chosen there, and as a sheet
+    /// where there isn't (plan D30). Picked as it opens: a presentation can't change style while it shows.
     @State private var nowPlayingCovers = false
+    @AppStorage("nowPlaying.fullScreen") private var prefersFullScreen = true
+    /// Now Playing closed to open again in the other style (`resize`).
+    @State private var resizing = false
     /// New Playlist in the sidebar: its alert lives here, since a section's action can't present one.
     @State private var namingPlaylist = false
 
@@ -79,17 +82,19 @@ struct RootView: View {
         .tabBarMinimizeBehavior(.onScrollDown)  // the tabs shrink to one while scrolling down, back on scrolling up
         .tabViewBottomAccessory(isEnabled: app.player?.queue?.current != nil) {
             if let player = app.player {
-                MiniPlayer(player: player) { (nowPlayingCovers, showsNowPlaying) = (sizeClass == .regular, true) }
+                MiniPlayer(player: player) {
+                    (nowPlayingCovers, showsNowPlaying) = (sizeClass == .regular && prefersFullScreen, true)
+                }
             }
         }
-        .sheet(isPresented: nowPlaying(fullScreen: false)) {
-            NowPlayingView()
+        .sheet(isPresented: nowPlaying(fullScreen: false), onDismiss: reopen) {
+            NowPlayingView(resize: sheetResize)
                 .menuOrder(.fixed)
                 .tint(accent.color)
                 .presentationDragIndicator(.visible)  // the grabber: swipe down to close
         }
-        .fullScreenCover(isPresented: nowPlaying(fullScreen: true)) {
-            NowPlayingView(coversScreen: true)
+        .fullScreenCover(isPresented: nowPlaying(fullScreen: true), onDismiss: reopen) {
+            NowPlayingView(coversScreen: true) { resize() }
                 .menuOrder(.fixed)
                 .tint(accent.color)
         }
@@ -101,6 +106,24 @@ struct RootView: View {
         }
         .environment(navigation)
         .tint(accent.color)
+    }
+
+    /// Switches Now Playing between full screen and a sheet, and remembers it: it closes, and opens again in the
+    /// other style once it's gone (`reopen`).
+    private func resize() {
+        prefersFullScreen.toggle()
+        (resizing, showsNowPlaying) = (true, false)
+    }
+
+    /// The sheet switches to full screen only where there's width for it.
+    private var sheetResize: (() -> Void)? {
+        guard sizeClass == .regular else { return nil }
+        return { resize() }
+    }
+
+    private func reopen() {
+        guard resizing else { return }
+        (resizing, nowPlayingCovers, showsNowPlaying) = (false, prefersFullScreen, true)
     }
 
     private func nowPlaying(fullScreen: Bool) -> Binding<Bool> {

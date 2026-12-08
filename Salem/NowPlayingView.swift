@@ -18,6 +18,8 @@ struct NowPlayingView: View {
     @State private var showsLyrics = false
     /// Presented full screen (an iPad), not as a sheet: a close button, since it can't be swiped down.
     var coversScreen = false
+    /// Switches between full screen and a sheet where there's room for both (an iPad); nil on the iPhone.
+    var resize: (() -> Void)?
     /// What shows under the controls in two columns, remembered (D15).
     @AppStorage("nowPlaying.panel") private var panel = Panel.upNext
     @State private var landscape = false
@@ -62,7 +64,7 @@ struct NowPlayingView: View {
                         .padding(.bottom, 8)
                     }
                 }
-                .padding(.top, coversScreen ? 64 : 32)  // full screen: under the close button
+                .padding(.top, coversScreen || resize != nil ? 64 : 32)  // under the buttons in the corners
                 .task(id: track.albumKey) {
                     var found: (AlbumID?, Artist?) = (nil, nil)
                     if let key = track.albumKey, let database = app.scanner?.database {
@@ -93,6 +95,21 @@ struct NowPlayingView: View {
                     .buttonStyle(.glass)
                     .buttonBorderShape(.circle)
                     .padding()
+            }
+        }
+        .overlay(alignment: .topTrailing) {
+            if let resize {
+                Button(
+                    coversScreen ? "Exit Full Screen" : "Full Screen",
+                    systemImage: coversScreen
+                        ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                    action: resize
+                )
+                .labelStyle(.iconOnly)
+                .font(.title3)
+                .buttonStyle(.glass)
+                .buttonBorderShape(.circle)
+                .padding()
             }
         }
         .onGeometryChange(for: Bool.self) {
