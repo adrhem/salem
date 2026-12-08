@@ -10,13 +10,15 @@ import PackageDescription
 let grdb: Target.Dependency = .product(name: "GRDB", package: "GRDB.swift")
 
 // Each module and what it may import. This is the dependency
-// direction from AGENTS.md: Core <- Library <- Playback and Sync; Core <- Source* (backends see only the contract).
+// direction from AGENTS.md: Core <- Library <- Playback and Sync; Core <- SourceHTTP <- Source* (backends see only the
+// contract).
 let modules: [(name: String, dependencies: [Target.Dependency])] = [
     ("SalemCore", []),
     ("SalemLibrary", ["SalemCore", grdb]),
     ("SalemPlayback", ["SalemCore", "SalemLibrary"]),
     ("SalemSync", ["SalemCore", "SalemLibrary"]),
-    ("SalemSourceWebDAV", ["SalemCore"]),
+    ("SalemSourceHTTP", ["SalemCore"]),
+    ("SalemSourceWebDAV", ["SalemCore", "SalemSourceHTTP"]),
 ]
 
 /// Copies `Tests/<target>/Fixtures` into the test bundle when that folder exists.

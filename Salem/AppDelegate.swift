@@ -4,6 +4,7 @@ import Observation
 import SalemCore
 import SalemLibrary
 import SalemPlayback
+import SalemSourceHTTP
 import SalemSourceWebDAV
 import SalemSync
 import SwiftUI

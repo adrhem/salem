@@ -1,5 +1,6 @@
 import SalemCore
 import SalemLibrary
+import SalemSourceHTTP
 import SalemSourceWebDAV
 import SalemSync
 import SwiftUI
@@ -505,7 +506,7 @@ private struct ServerForm: View {
                 } header: {
                     Text("Server")
                 } footer: {
-                    if showsCredentials, let url, WebDAVSource.isOnLocalNetwork(url) {
+                    if showsCredentials, let url, HTTP.isOnLocalNetwork(url) {
                         Text("Not encrypted: others on your network can see the password.")
                     }
                 }
@@ -566,7 +567,7 @@ private struct ServerForm: View {
         let typed = address.trimmingCharacters(in: .whitespaces)
         guard !typed.isEmpty else { return nil }
         if typed.contains("://") { return URL(string: typed) }
-        if let local = URL(string: "http://" + typed), WebDAVSource.isOnLocalNetwork(local) { return local }
+        if let local = URL(string: "http://" + typed), HTTP.isOnLocalNetwork(local) { return local }
         return URL(string: "https://" + typed)
     }
 
