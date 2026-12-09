@@ -1227,16 +1227,16 @@
                   "value" : "Its music is deleted from this iPad."
                 }
               },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Its music is deleted from this iPhone."
-                }
-              },
               "mac" : {
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "Its music is deleted from this Mac."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Its music is deleted from this iPhone."
                 }
               }
             }
@@ -1251,16 +1251,16 @@
                   "value" : "Su música se borra de este iPad."
                 }
               },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Su música se borra de este iPhone."
-                }
-              },
               "mac" : {
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "Su música se borra de esta Mac."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Su música se borra de este iPhone."
                 }
               }
             }
@@ -1404,6 +1404,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hecho por"
+          }
+        }
+      }
+    },
+    "Match Sample Rate" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Igualar frecuencia de muestreo"
           }
         }
       }
@@ -1689,16 +1699,16 @@
                   "value" : "Not on This iPad"
                 }
               },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Not on This iPhone"
-                }
-              },
               "mac" : {
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "Not on This Mac"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Not on This iPhone"
                 }
               }
             }
@@ -1713,16 +1723,16 @@
                   "value" : "No está en este iPad"
                 }
               },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "No está en este iPhone"
-                }
-              },
               "mac" : {
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "No está en esta Mac"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "No está en este iPhone"
                 }
               }
             }
@@ -1971,16 +1981,16 @@
                   "value" : "On This iPad"
                 }
               },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "On This iPhone"
-                }
-              },
               "mac" : {
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "On This Mac"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "On This iPhone"
                 }
               }
             }
@@ -1995,16 +2005,16 @@
                   "value" : "En este iPad"
                 }
               },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "En este iPhone"
-                }
-              },
               "mac" : {
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "En esta Mac"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "En este iPhone"
                 }
               }
             }
@@ -2538,6 +2548,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Servidor"
+          }
+        }
+      }
+    },
+    "Sets the output to each track's rate." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pone la salida a la frecuencia de cada pista."
           }
         }
       }

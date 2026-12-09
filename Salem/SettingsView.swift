@@ -59,6 +59,9 @@ struct PlaybackSettings: View {
     @AppStorage(PlaybackRules.DefaultsKey.leastPlayedFirst) private var leastPlayedFirst =
         PlaybackRules().leastPlayedFirst
     @AppStorage(AppDelegate.replayGainKey) private var replayGain = true
+    #if os(macOS)
+        @AppStorage(AppDelegate.matchSampleRateKey) private var matchSampleRate = true
+    #endif
     @Environment(AppDelegate.self) private var app
 
     var body: some View {
@@ -84,6 +87,13 @@ struct PlaybackSettings: View {
             } footer: {
                 Text("Lowers loud tracks; whole albums in order.")
             }
+            #if os(macOS)
+                Section {
+                    Toggle("Match Sample Rate", isOn: $matchSampleRate)
+                } footer: {
+                    Text("Sets the output to each track's rate.")
+                }
+            #endif
         }
         .navigationTitle("Playback")
     }

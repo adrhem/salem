@@ -141,6 +141,9 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
                 await reloadPlaylists()
             }
             if !isSynthetic { startSync(scanner, in: library) }
+            #if os(macOS)
+                matchSampleRate(of: player)
+            #endif
             player.restore()  // after `startSync`: what plays next depends on what can be downloaded (plan D25)
         } catch {
             log.fault("Couldn't open the library: \(error)")
@@ -453,6 +456,25 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
     static var cacheLimit: Int64 {
         Int64(UserDefaults.standard.object(forKey: cacheSizeKey) as? Int ?? 10) * 1_000_000_000
     }
+
+    #if os(macOS)
+        /// "Match Sample Rate" in Settings › Playback (plan D30), on unless turned off.
+        static let matchSampleRateKey = "playback.matchSampleRate"
+        static var matchesSampleRate: Bool {
+            UserDefaults.standard.object(forKey: matchSampleRateKey) as? Bool ?? true
+        }
+
+        /// Sets the output device to each track's rate as it becomes the current one (plan D30).
+        private func matchSampleRate(of player: PlaybackController) {
+            Task { [weak self] in
+                for await id in Observations({ player.queue?.current }) {
+                    guard Self.matchesSampleRate, let rate = id.flatMap({ self?.track($0) })?.format?.sampleRate
+                    else { continue }
+                    OutputSampleRate.match(Double(rate))
+                }
+            }
+        }
+    #endif
 
     /// "ReplayGain" in Settings (plan D12, D15), on unless turned off.
     static let replayGainKey = "playback.replayGain"
