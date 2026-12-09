@@ -108,6 +108,7 @@ struct VisualizerWindow: View {
     @State private var showsUpNext = false
     /// Hides the controls once the pointer rests; each move starts it again.
     @State private var hiding: Task<Void, Never>?
+    @State private var isFullScreen = false
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -147,11 +148,32 @@ struct VisualizerWindow: View {
             }
         }
         .contextMenu {
+            if let player = app.player {
+                PlayPauseButton(player: player)
+                Button("Next", systemImage: "forward.fill") { player.next() }
+                Button("Previous", systemImage: "backward.fill") { player.previous() }
+                Divider()
+            }
+            Button(
+                isFullScreen ? "Exit Full Screen" : "Enter Full Screen",
+                systemImage: isFullScreen
+                    ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right"
+            ) {
+                // Its own window, found by its scene's ID: a right click doesn't make it the key window.
+                NSApp.windows.first { $0.identifier?.rawValue == MacWindow.visualizer }?.toggleFullScreen(nil)
+            }
+            Divider()
             Picker("Show", selection: $page) {
                 Label("Oscilloscope", systemImage: "waveform.path").tag(NowPlayingArtwork.Page.oscilloscope)
                 Label("Spectrum", systemImage: "chart.bar.fill").tag(NowPlayingArtwork.Page.spectrum)
             }
             .pickerStyle(.inline)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didEnterFullScreenNotification)) {
+            if ($0.object as? NSWindow)?.identifier?.rawValue == MacWindow.visualizer { isFullScreen = true }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didExitFullScreenNotification)) {
+            if ($0.object as? NSWindow)?.identifier?.rawValue == MacWindow.visualizer { isFullScreen = false }
         }
         .tint(accent.color)
     }
