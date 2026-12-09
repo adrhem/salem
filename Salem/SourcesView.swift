@@ -384,7 +384,7 @@ private struct SourceDetail: View {
                         ForEach(folders, id: \.self) { folder in
                             Toggle(folder, isOn: keeping(folder, of: source))
                                 .accessibilityLabel("Keep \(folder) Downloaded")
-                                // The Mac's way to remove one, where there's no swipe.
+                                // The Mac's way to remove one, where there's no swipe; a long press on iOS.
                                 .contextMenu {
                                     Button("Remove Folder", systemImage: "minus.circle", role: .destructive) {
                                         remove([folder], from: source)

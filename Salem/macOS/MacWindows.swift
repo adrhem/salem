@@ -18,7 +18,9 @@ enum MacWindow {
     @MainActor static func showMain(_ openWindow: OpenWindowAction) {
         // SwiftUI names a group's windows after its ID: "main-AppWindow-1".
         let windows = NSApp.windows.filter { $0.identifier?.rawValue.hasPrefix(main + "-") == true }
-        NSApp.activate()  // from the menu bar's icon, Salem may be behind
+        // From the menu bar's icon, Salem may be behind, or hidden (⌘H): a hidden app's windows aren't visible.
+        if NSApp.isHidden { NSApp.unhide(nil) }
+        NSApp.activate()
         if let window = windows.first(where: \.isVisible) ?? windows.first(where: \.isMiniaturized) {
             if window.isMiniaturized { window.deminiaturize(nil) }
             window.makeKeyAndOrderFront(nil)
@@ -72,15 +74,24 @@ struct MiniPlayerWindow: View {
     /// Whether it offers Float on Top: not in the menu bar.
     var pins = true
     @Environment(AppDelegate.self) private var app
+    @Environment(\.openWindow) private var openWindow
     @AppStorage(MacWindow.floatsKey) private var floats = true
     @AppStorage(Accent.key) private var accent = Accent.red
 
     var body: some View {
         HStack(spacing: 12) {
             if let player = app.player, let id = player.queue?.current, let track = app.track(id) {
-                NowPlayingArtwork(track: track, isPlaying: player.isPlaying, picksPage: false)
-                    .frame(width: 96, height: 96)
-                    .clipShape(.rect(cornerRadius: 8))
+                Group {
+                    if pins {
+                        NowPlayingArtwork(track: track, isPlaying: player.isPlaying, picksPage: false)
+                    } else {
+                        // The cover only in the menu bar: its panel may not tell a visualizer it closed, which would
+                        // keep the audio tap copying (plan D24).
+                        Cover(url: app.coverURL(of: track, thumbnail: true))
+                    }
+                }
+                .frame(width: 96, height: 96)
+                .clipShape(.rect(cornerRadius: 8))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(track.title ?? String(localized: "Untitled")).font(.headline)
                     Text(track.artist ?? " ").foregroundStyle(.secondary)
@@ -117,6 +128,7 @@ struct MiniPlayerWindow: View {
                 Toggle("Float on Top", isOn: $floats)
             }
         }
+        .onAppear { app.openWindow = openWindow }  // for the menu bar icon's menu, when no library window opened
         .tint(accent.color)
     }
 
@@ -180,7 +192,9 @@ struct VisualizerWindow: View {
         .onContinuousHover { phase in
             switch phase {
             case .active: reveal()
-            case .ended: hide()
+            case .ended:
+                hiding?.cancel()  // or it would hide the pointer over another window
+                hide()
             }
         }
         .contextMenu {
@@ -209,6 +223,8 @@ struct VisualizerWindow: View {
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didExitFullScreenNotification)) {
             if ($0.object as? NSWindow)?.identifier?.rawValue == MacWindow.visualizer { isFullScreen = false }
         }
+        .onAppear { app.openWindow = openWindow }  // for the menu bar icon's menu, when no library window opened
+        .onDisappear { hiding?.cancel() }
         .tint(accent.color)
     }
 
