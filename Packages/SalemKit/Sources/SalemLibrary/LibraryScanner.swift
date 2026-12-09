@@ -368,12 +368,18 @@ public struct LibraryScanner: Sendable {
         }
     }
 
-    /// Saves `entry`. A path whose track was provisional (plan D25) hands what refers to it to the stored one.
-    private static func point(_ entry: SyncEntry, _ db: Database) throws {
+    /// Saves `entry`. A path whose track was provisional (plan D25) hands what refers to it to the stored one. A path
+    /// new here may be in a custom playlist from another device already, under the provisional ID it'd get (plan D31).
+    static func point(_ entry: SyncEntry, _ db: Database) throws {
         let previous = try SyncEntry.fetchOne(db, key: ["sourceID": entry.sourceID, "path": entry.path])?.blobID
         try entry.save(db)
         if let previous, previous != entry.blobID, Blob.isProvisional(previous) {
             try LibraryDatabase.promote(previous, to: entry.blobID, db)
+        } else if previous == nil {
+            let provisional = Blob.provisionalID(sourceID: entry.sourceID, path: entry.path)
+            if provisional != entry.blobID {
+                try LibraryDatabase.rename(provisional, to: entry.blobID, inCustomPlaylists: db)
+            }
         }
     }
 

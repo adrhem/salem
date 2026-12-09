@@ -17,19 +17,19 @@ extension LibraryDatabase {
         }
     }
 
-    /// Every track's plays, those never played left out: what a shuffle weighs (Phase 10). One row per track played,
+    /// Every track's plays on every device (plan D31), those never played left out: what a shuffle weighs (Phase 10). One row per track played,
     /// so it stays small next to the library.
     public func allPlays() throws -> [TrackID: Int] {
         try writer.read { db in
             var plays: [TrackID: Int] = [:]
-            let rows = try Row.fetchCursor(db, sql: "SELECT blobID, count FROM trackPlay")
+            let rows = try Row.fetchCursor(db, sql: "SELECT blobID, count FROM everyTrackPlay")
             while let row = try rows.next() { plays[row[0]] = row[1] }
             return plays
         }
     }
 
     /// The `limit` tracks played most over `period` up to `now`, with their plays: most played first, then the latest
-    /// played (plan D23). All time counts every play, those from before dates were kept (`trackPlay`); a period counts
+    /// played (plan D23), on every device (D31). All time counts every play, those from before dates were kept (`trackPlay`); a period counts
     /// the dated ones (`play`). Only tracks in the library: a file gone takes its plays with it.
     public func mostPlayed(_ period: PlayPeriod, now: Date, limit: Int = 100) async throws -> [(
         track: TrackID, plays: Int
@@ -44,12 +44,12 @@ extension LibraryDatabase {
         let sql =
             start == nil
             ? """
-            SELECT trackPlay.blobID, count FROM trackPlay JOIN track ON track.blobID = trackPlay.blobID
+            SELECT plays.blobID, count FROM everyTrackPlay AS plays JOIN track ON track.blobID = plays.blobID
             ORDER BY count DESC, lastPlayedAt DESC LIMIT ?
             """
             : """
-            SELECT play.blobID, COUNT(*) FROM play JOIN track ON track.blobID = play.blobID WHERE playedAt >= ?
-            GROUP BY play.blobID ORDER BY COUNT(*) DESC, MAX(playedAt) DESC LIMIT ?
+            SELECT play.blobID, COUNT(*) FROM everyPlay AS play JOIN track ON track.blobID = play.blobID
+            WHERE playedAt >= ? GROUP BY play.blobID ORDER BY COUNT(*) DESC, MAX(playedAt) DESC LIMIT ?
             """
         let arguments: StatementArguments = start.map { [$0, limit] } ?? [limit]
         return try Row.fetchAll(db, sql: sql, arguments: arguments).map { (track: $0[0], plays: $0[1]) }
@@ -58,7 +58,7 @@ extension LibraryDatabase {
     /// How many times `track` was played.
     public func plays(of track: TrackID) throws -> Int {
         try writer.read {
-            try Int.fetchOne($0, sql: "SELECT count FROM trackPlay WHERE blobID = ?", arguments: [track])
+            try Int.fetchOne($0, sql: "SELECT count FROM everyTrackPlay WHERE blobID = ?", arguments: [track])
         }
             ?? 0
     }
@@ -74,8 +74,8 @@ extension LibraryDatabase {
             let rows = try Row.fetchCursor(
                 db,
                 sql: """
-                    SELECT syncEntry.path, trackPlay.count, syncEntry.blobID
-                    FROM syncEntry JOIN trackPlay ON trackPlay.blobID = syncEntry.blobID
+                    SELECT syncEntry.path, plays.count, syncEntry.blobID
+                    FROM syncEntry JOIN everyTrackPlay AS plays ON plays.blobID = syncEntry.blobID
                     WHERE sourceID = ? AND path >= ? AND path < ?
                     """, arguments: [folder.sourceID, low, high])
             while let row = try rows.next() {

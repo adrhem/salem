@@ -1,0 +1,342 @@
+import Foundation
+import GRDB
+import SalemCore
+
+// Sync between devices (plan D31): what this library shares, as a `SharedState` in IDs every device agrees on, and
+// applying another device's. Each shared record carries when it last changed and on which device (`changedAt`,
+// `changedBy`, set where it's written); a deletion leaves a tombstone.
+extension LibraryDatabase {
+    /// How long a play's date is shared: Most Played's longest period (D23). Older plays travel as counts.
+    static let recentPlays: TimeInterval = 30 * 86_400
+
+    /// What this library shares, as of `now`.
+    public func sharedState(now: Date) async throws -> SharedState {
+        try await writer.read { try Self.sharedState(now: now, $0) }
+    }
+
+    /// This device's ID among those that share a library.
+    public func deviceID() async throws -> UUID {
+        try await writer.read { try Self.device($0) }
+    }
+
+    /// Notes the shared preferences as they are now: a value that differs from the last one synced is a change made
+    /// here, stamped `now`.
+    public func notePreferences(_ preferences: [String: PreferenceValue], now: Date) async throws {
+        try await writer.write { db in
+            let known = try Self.sharedState(now: now, db).preferences
+            for (key, value) in preferences where known[key]?.value != value {
+                try Self.savePreference(key, value, Stamp(date: now, device: Self.device(db)), db)
+            }
+        }
+    }
+
+    /// Takes every record of `state` changed later than here (plan D31): sources, playlists, hidden folders and
+    /// preferences, deletions included; other devices' plays are kept as their largest counts. Returns the preferences
+    /// that changed, for the app to set. A playlist or hidden folder of a source this library hasn't got is left out.
+    @discardableResult
+    public func apply(_ state: SharedState, now: Date) async throws -> [String: PreferenceValue] {
+        try await writer.write { db in
+            let local = try Self.sharedState(now: now, db)
+            let device = try Self.device(db)
+            func isNewer<Value>(_ record: Stamped<Value>, than mine: Stamped<Value>?) -> Bool {
+                mine.map { record.stamp > $0.stamp } ?? true
+            }
+
+            for (key, record) in state.sources where key != Source.documentsSharedID {
+                guard isNewer(record, than: local.sources[key]) else { continue }
+                var source = try Source.filter(Column("sharedID") == key).fetchOne(db)
+                if let shared = record.value, let kind = Source.Kind(rawValue: shared.kind) {
+                    if source == nil { source = Source(kind: kind, name: shared.name) }
+                    source!.sharedID = key
+                    source!.name = shared.name
+                    source!.url = shared.url
+                    source!.user = shared.user
+                    source!.folders = shared.folders
+                    try source!.save(db)
+                    try Self.restamp("source", key, record.stamp, where: "sharedID = ?", [key], db)
+                } else {
+                    if let id = source?.id { _ = try Source.deleteOne(db, id: id) }
+                    try Self.bury("source", key, record.stamp, db)
+                }
+            }
+
+            let sources = try Self.sourceIDs(db)
+            for (key, record) in state.playlists {
+                guard isNewer(record, than: local.playlists[key]),
+                    let source = Self.playlistSource(sharedKey: key, sources: sources)
+                else { continue }
+                let column = try Self.key(of: source)
+                guard let shared = record.value else {
+                    try db.execute(sql: "DELETE FROM playlist WHERE source = ?", arguments: [column])
+                    try Self.bury("playlist", key, record.stamp, db)
+                    continue
+                }
+                var playlist =
+                    try Playlist.filter(Column("source") == column).fetchOne(db)
+                    ?? Playlist(source: source, rules: shared.rules)
+                playlist.rules = shared.rules
+                try playlist.save(db)
+                try db.execute(
+                    sql: "UPDATE playlist SET listed = ?, name = ? WHERE id = ?",
+                    arguments: [shared.listed, shared.name, playlist.id])
+                if let tracks = shared.tracks {
+                    try db.execute(sql: "DELETE FROM playlistTrack WHERE playlistID = ?", arguments: [playlist.id])
+                    var seen = Set<TrackID>()
+                    for track in try tracks.compactMap({ try Self.trackID(of: $0, sources: sources, db) })
+                    where seen.insert(track).inserted {
+                        try db.execute(
+                            sql: "INSERT INTO playlistTrack (playlistID, position, blobID) VALUES (?, ?, ?)",
+                            arguments: [playlist.id, seen.count - 1, track])
+                    }
+                }
+                try Self.restamp("playlist", key, record.stamp, where: "id = ?", [playlist.id], db)
+            }
+
+            for (key, record) in state.hiddenFromAlbums {
+                guard isNewer(record, than: local.hiddenFromAlbums[key]),
+                    let folder = Self.folder(sharedKey: key, sources: sources)
+                else { continue }
+                if record.value == true {
+                    try db.execute(
+                        sql: "INSERT OR IGNORE INTO hiddenFromAlbums (sourceID, path) VALUES (?, ?)",
+                        arguments: [folder.sourceID, folder.path])
+                    try Self.restamp(
+                        "hidden", key, record.stamp, where: "sourceID = ? AND path = ?",
+                        [folder.sourceID, folder.path],
+                        db)
+                } else {
+                    try db.execute(
+                        sql: "DELETE FROM hiddenFromAlbums WHERE sourceID = ? AND path = ?",
+                        arguments: [folder.sourceID, folder.path])
+                    try Self.bury("hidden", key, record.stamp, db)
+                }
+            }
+
+            var preferences: [String: PreferenceValue] = [:]
+            for (key, record) in state.preferences where isNewer(record, than: local.preferences[key]) {
+                guard let value = record.value else { continue }
+                try Self.savePreference(key, value, record.stamp, db)
+                preferences[key] = value
+            }
+
+            let since = now.addingTimeInterval(-Self.recentPlays).timeIntervalSince1970
+            for (other, plays) in state.plays where other != device.uuidString {
+                for (track, play) in plays where !Blob.isProvisional(track) {
+                    try db.execute(
+                        sql: """
+                            INSERT INTO devicePlay (device, blobID, count, lastPlayedAt) VALUES (?, ?, ?, ?)
+                            ON CONFLICT (device, blobID) DO UPDATE SET count = MAX(count, excluded.count),
+                                lastPlayedAt = MAX(lastPlayedAt, excluded.lastPlayedAt)
+                            """, arguments: [other, track, play.count, play.last.timeIntervalSince1970])
+                    for date in play.recent.map(\.timeIntervalSince1970) where date >= since {
+                        try db.execute(
+                            sql: "INSERT OR IGNORE INTO devicePlayDate (device, blobID, playedAt) VALUES (?, ?, ?)",
+                            arguments: [other, track, date])
+                    }
+                }
+            }
+            try db.execute(sql: "DELETE FROM devicePlayDate WHERE playedAt < ?", arguments: [since])
+            return preferences
+        }
+    }
+
+    static func sharedState(now: Date, _ db: Database) throws -> SharedState {
+        var state = SharedState()
+        let sources = try Source.fetchAll(db)
+        let sharedIDs = Dictionary(uniqueKeysWithValues: sources.compactMap { s in s.id.map { ($0, s.sharedID) } })
+        let stamps = try Row.fetchAll(db, sql: "SELECT * FROM tombstone")
+        for row in stamps {
+            let stamp = try Self.stamp(of: row)!
+            let key: String = row["key"]
+            switch row["kind"] as String {
+            case "source": state.sources[key] = Stamped(nil, stamp)
+            case "playlist": state.playlists[key] = Stamped(nil, stamp)
+            case "hidden": state.hiddenFromAlbums[key] = Stamped(nil, stamp)
+            default: break
+            }
+        }
+        // A record changed after its tombstone was made again: it's the later one that counts.
+        func put<Value>(_ record: Stamped<Value>, _ key: String, in records: inout [String: Stamped<Value>]) {
+            if records[key].map({ record.stamp > $0.stamp }) ?? true { records[key] = record }
+        }
+
+        for row in try Row.fetchAll(db, sql: "SELECT * FROM source WHERE kind != 'documents'") {
+            let source = try Source(row: row)
+            guard let stamp = try Self.stamp(of: row) else { continue }
+            let shared = SharedSource(
+                kind: source.kind.rawValue, name: source.name, url: source.url, user: source.user,
+                folders: source.folders)
+            put(Stamped(shared, stamp), source.sharedID, in: &state.sources)
+        }
+
+        var tracks: [Int64: [TrackID]] = [:]
+        for row in try Row.fetchAll(db, sql: "SELECT playlistID, blobID FROM playlistTrack ORDER BY position") {
+            tracks[row[0], default: []].append(row[1])
+        }
+        var locations: [TrackID: (sourceID: SourceID, path: String)] = [:]
+        for row in try Row.fetchAll(
+            db,
+            sql: """
+                SELECT blobID, sourceID, MIN(path) FROM syncEntry
+                WHERE blobID IN (SELECT blobID FROM playlistTrack) GROUP BY blobID
+                """)
+        {
+            locations[row[0]] = (row[1], row[2])
+        }
+        for row in try Row.fetchAll(db, sql: "SELECT * FROM playlist WHERE changedAt IS NOT NULL") {
+            let playlist = try Playlist(row: row)
+            guard let stamp = try Self.stamp(of: row), let id = playlist.id,
+                let key = Self.sharedKey(of: playlist.source, sharedIDs: sharedIDs)
+            else { continue }
+            var shared = SharedPlaylist(rules: playlist.rules, listed: row["listed"], name: row["name"])
+            if case .custom = playlist.source {
+                shared.tracks = (tracks[id] ?? []).map { track in
+                    let location = Blob.location(ofProvisional: track) ?? locations[track]
+                    return SharedTrack(
+                        id: Blob.isProvisional(track) ? nil : track,
+                        source: location.flatMap { sharedIDs[$0.sourceID] }, path: location?.path)
+                }
+            }
+            put(Stamped(shared, stamp), key, in: &state.playlists)
+        }
+
+        for row in try Row.fetchAll(db, sql: "SELECT * FROM hiddenFromAlbums WHERE changedAt IS NOT NULL") {
+            guard let stamp = try Self.stamp(of: row), let source = sharedIDs[row["sourceID"]] else { continue }
+            put(Stamped(true, stamp), "\(source)/\(row["path"] as String)", in: &state.hiddenFromAlbums)
+        }
+
+        for row in try Row.fetchAll(db, sql: "SELECT * FROM sharedPreference") {
+            let value = try JSONDecoder().decode(PreferenceValue.self, from: Data((row["value"] as String).utf8))
+            state.preferences[row["key"]] = Stamped(value, try Self.stamp(of: row)!)
+        }
+
+        let since = now.addingTimeInterval(-Self.recentPlays).timeIntervalSince1970
+        let device = try Self.device(db).uuidString
+        for (table, dates, own) in [("trackPlay", "play", true), ("devicePlay", "devicePlayDate", false)] {
+            var recent: [String: [TrackID: [Date]]] = [:]
+            for row in try Row.fetchAll(
+                db,
+                sql: own
+                    ? "SELECT ? AS device, blobID, playedAt FROM \(dates) WHERE playedAt >= ? ORDER BY playedAt"
+                    : "SELECT device, blobID, playedAt FROM \(dates) WHERE playedAt >= ? ORDER BY playedAt",
+                arguments: own ? [device, since] : [since])
+            {
+                recent[row[0], default: [:]][row[1], default: []].append(Date(timeIntervalSince1970: row[2]))
+            }
+            for row in try Row.fetchAll(
+                db,
+                sql: own
+                    ? "SELECT ? AS device, blobID, count, lastPlayedAt FROM \(table)"
+                    : "SELECT device, blobID, count, lastPlayedAt FROM \(table)",
+                arguments: own ? [device] : [])
+            {
+                let (device, track): (String, TrackID) = (row[0], row[1])
+                state.plays[device, default: [:]][track] = DevicePlays(
+                    count: row[2], last: Date(timeIntervalSince1970: row[3]), recent: recent[device]?[track] ?? [])
+            }
+        }
+        return state
+    }
+
+    static func device(_ db: Database) throws -> UUID {
+        try String.fetchOne(db, sql: "SELECT id FROM device").flatMap(UUID.init(uuidString:))!
+    }
+
+    /// Stamps the rows of `table` matching `condition` as changed now on this device.
+    static func stamp(_ table: String, where condition: String, _ arguments: StatementArguments, _ db: Database) throws
+    {
+        try db.execute(
+            sql: "UPDATE \(table) SET changedAt = ?, changedBy = (SELECT id FROM device) WHERE \(condition)",
+            arguments: [Date().timeIntervalSinceReferenceDate] + arguments)
+    }
+
+    /// Notes that the record `key` of `kind` was deleted here, now.
+    static func bury(_ kind: String, _ key: String, _ db: Database) throws {
+        try bury(kind, key, Stamp(date: Date(), device: device(db)), db)
+    }
+
+    private static func bury(_ kind: String, _ key: String, _ stamp: Stamp, _ db: Database) throws {
+        try db.execute(
+            sql: "INSERT OR REPLACE INTO tombstone (kind, key, changedAt, changedBy) VALUES (?, ?, ?, ?)",
+            arguments: [kind, key, stamp.date.timeIntervalSinceReferenceDate, stamp.device.uuidString])
+    }
+
+    /// Gives the rows of a record taken from another device that device's stamp, and drops its tombstone.
+    private static func restamp(
+        _ kind: String, _ key: String, _ stamp: Stamp, where condition: String, _ arguments: StatementArguments,
+        _ db: Database
+    ) throws {
+        let table = ["source": "source", "playlist": "playlist", "hidden": "hiddenFromAlbums"][kind]!
+        try db.execute(
+            sql: "UPDATE \(table) SET changedAt = ?, changedBy = ? WHERE \(condition)",
+            arguments: [stamp.date.timeIntervalSinceReferenceDate, stamp.device.uuidString] + arguments)
+        try db.execute(sql: "DELETE FROM tombstone WHERE kind = ? AND key = ?", arguments: [kind, key])
+    }
+
+    private static func savePreference(_ key: String, _ value: PreferenceValue, _ stamp: Stamp, _ db: Database) throws {
+        try db.execute(
+            sql: "INSERT OR REPLACE INTO sharedPreference (key, value, changedAt, changedBy) VALUES (?, ?, ?, ?)",
+            arguments: [
+                key, String(decoding: try JSONEncoder().encode(value), as: UTF8.self),
+                stamp.date.timeIntervalSinceReferenceDate, stamp.device.uuidString,
+            ])
+    }
+
+    private static func stamp(of row: Row) throws -> Stamp? {
+        guard let date: Double = row["changedAt"], let device = UUID(uuidString: row["changedBy"]) else { return nil }
+        return Stamp(date: Date(timeIntervalSinceReferenceDate: date), device: device)
+    }
+
+    private static func sourceIDs(_ db: Database) throws -> [String: SourceID] {
+        Dictionary(
+            uniqueKeysWithValues: try Row.fetchAll(db, sql: "SELECT sharedID, id FROM source").map { ($0[0], $0[1]) })
+    }
+
+    /// What every device calls the playlist of `source`; nil for a folder of a source without a shared ID.
+    static func sharedKey(of source: PlaylistSource, sharedIDs: [SourceID: String]) -> String? {
+        switch source {
+        case .folder(let id, let path): sharedIDs[id].map { "folder/\($0)/\(path)" }
+        case .album(let id): "album/\(id)"
+        case .custom(let id): "custom/\(id.uuidString)"
+        case .mostPlayed(let period): "mostPlayed/\(period.rawValue)"
+        }
+    }
+
+    static func sharedKey(of source: PlaylistSource, _ db: Database) throws -> String? {
+        sharedKey(of: source, sharedIDs: Dictionary(uniqueKeysWithValues: try sourceIDs(db).map { ($1, $0) }))
+    }
+
+    static func playlistSource(sharedKey key: String, sources: [String: SourceID]) -> PlaylistSource? {
+        let parts = key.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+        guard parts.count == 2 else { return nil }
+        switch parts[0] {
+        case "folder": return folder(sharedKey: parts[1], sources: sources).map(PlaylistSource.folder)
+        case "album": return .album(id: parts[1])
+        case "custom": return UUID(uuidString: parts[1]).map { .custom(id: $0) }
+        case "mostPlayed": return PlayPeriod(rawValue: parts[1]).map { .mostPlayed(period: $0) }
+        default: return nil
+        }
+    }
+
+    /// The folder `<source's shared ID>/<path>` names here; nil if this library hasn't got that source.
+    static func folder(sharedKey key: String, sources: [String: SourceID]) -> Folder? {
+        let parts = key.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+        guard parts.count == 2, let id = sources[parts[0]] else { return nil }
+        return Folder(sourceID: id, path: parts[1])
+    }
+
+    /// What this library calls a track of another device's custom playlist: its SHA-256 if the file is here; else the
+    /// track at its path, as this device may play it on demand; else, on a server, the provisional ID its path will get
+    /// (plan D25), which the scanner hands to the stored track if it's downloaded directly; else its SHA-256.
+    private static func trackID(of track: SharedTrack, sources: [String: SourceID], _ db: Database) throws -> TrackID? {
+        if let id = track.id, try Blob.exists(db, id: id) { return id }
+        guard let shared = track.source, let sourceID = sources[shared], let path = track.path else { return track.id }
+        if let id = try String.fetchOne(
+            db, sql: "SELECT blobID FROM syncEntry WHERE sourceID = ? AND path = ?", arguments: [sourceID, path])
+        {
+            return id
+        }
+        return shared == Source.documentsSharedID && track.id != nil
+            ? track.id : Blob.provisionalID(sourceID: sourceID, path: path)
+    }
+}

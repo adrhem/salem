@@ -55,7 +55,7 @@ public enum AlbumOrder: String, CaseIterable, Sendable {
         case .titleDescending: "\(title) DESC, \(artist)"
         // Never played sums to NULL, which DESC puts last.
         case .plays:
-            "sum((SELECT count FROM trackPlay WHERE trackPlay.blobID = track.blobID)) DESC, \(artist), \(title)"
+            "sum((SELECT count FROM everyTrackPlay AS p WHERE p.blobID = track.blobID)) DESC, \(artist), \(title)"
         }
     }
 }
@@ -91,15 +91,25 @@ extension LibraryDatabase {
     /// shown again either way: hidden, it's covered by `folder`; shown, it goes with it.
     public func setHiddenFromAlbums(_ folder: Folder, _ hidden: Bool) async throws {
         try await writer.write { db in
-            try db.execute(
+            // Each folder shown again leaves a tombstone, so other devices show it too (plan D31).
+            let shown = try String.fetchAll(
+                db,
                 sql: """
                     DELETE FROM hiddenFromAlbums WHERE sourceID = ?
                       AND (path = ? OR ? = '' OR substr(path, 1, length(?) + 1) = ? || '/')
+                    RETURNING path
                     """, arguments: [folder.sourceID, folder.path, folder.path, folder.path, folder.path])
+            let source = try String.fetchOne(
+                db, sql: "SELECT sharedID FROM source WHERE id = ?", arguments: [folder.sourceID])
+            for path in shown where !(hidden && path == folder.path) {
+                if let source { try Self.bury("hidden", "\(source)/\(path)", db) }
+            }
             if hidden {
                 try db.execute(
                     sql: "INSERT INTO hiddenFromAlbums (sourceID, path) VALUES (?, ?)",
                     arguments: [folder.sourceID, folder.path])
+                try Self.stamp(
+                    "hiddenFromAlbums", where: "sourceID = ? AND path = ?", [folder.sourceID, folder.path], db)
             }
         }
     }
