@@ -202,6 +202,35 @@ struct PlayNextButton: View {
     }
 }
 
+/// A song's Go to Album and Go to Artist, as in Now Playing; not to the album it's listed in.
+struct GoToButtons: View {
+    let track: TrackID
+    /// The playlist it's listed in, if any.
+    var source: PlaylistSource?
+    @Environment(AppDelegate.self) private var app
+    @Environment(Navigation.self) private var navigation
+
+    var body: some View {
+        // ponytail: shown for any song with an album, found on a click; one whose album or artist is gone (hidden
+        // from Albums, plan D19) opens nothing. Finding them as the menu opens would hide those.
+        if let album = app.track(track)?.albumKey {
+            if source != .album(id: album) {
+                Button("Go to Album", systemImage: "square.stack") {
+                    go { try await $0.album(album).map { PlaylistSource.album(id: $0.id) } }
+                }
+            }
+            Button("Go to Artist", systemImage: "music.microphone") { go { try await $0.artist(of: album) } }
+        }
+    }
+
+    private func go<Destination: Hashable & Sendable>(
+        to find: @escaping @Sendable (LibraryDatabase) async throws -> Destination?
+    ) {
+        guard let database = app.scanner?.database else { return }
+        Task { if let destination = try? await find(database) { navigation.show(destination) } }
+    }
+}
+
 /// Creates a custom playlist, asking its name.
 struct NewPlaylistButton: View {
     @Environment(AppDelegate.self) private var app
@@ -938,6 +967,7 @@ struct TrackList: View {
                 .contextMenu {
                     PlayNextButton(source: .folder(folder), track: entry.track.blobID)
                     AddToPlaylistMenu(addition: .tracks([entry.track.blobID]))
+                    GoToButtons(track: entry.track.blobID)
                 }
             }
         }
@@ -1085,6 +1115,9 @@ struct SongRow: View {
                 available: app.canPlay(track.blobID))
         }
         .tint(.primary)
-        .contextMenu { AddToPlaylistMenu(addition: .tracks([track.blobID])) }
+        .contextMenu {
+            AddToPlaylistMenu(addition: .tracks([track.blobID]))
+            GoToButtons(track: track.blobID)
+        }
     }
 }

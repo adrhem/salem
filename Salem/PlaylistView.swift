@@ -180,6 +180,7 @@ struct AlbumView: View {
                             .contextMenu {
                                 PlayNextButton(source: .album(id: id), track: track.blobID)
                                 AddToPlaylistMenu(addition: .tracks([track.blobID]))
+                                GoToButtons(track: track.blobID, source: .album(id: id))
                             }
                         }
                     }
@@ -341,6 +342,7 @@ struct CustomPlaylistView: View {
                             .contextMenu {
                                 PlayNextButton(source: source, track: track.blobID)
                                 AddToPlaylistMenu(addition: .tracks([track.blobID]), excluding: source)
+                                GoToButtons(track: track.blobID, source: source)
                             }
                         } else {
                             Text("Not on This iPhone").foregroundStyle(.secondary)
@@ -665,6 +667,7 @@ struct MostPlayedView: View {
                             .contextMenu {
                                 PlayNextButton(source: source, track: row.id)
                                 AddToPlaylistMenu(addition: .tracks([row.id]))
+                                GoToButtons(track: row.id, source: source)
                             }
                         }
                     } footer: {

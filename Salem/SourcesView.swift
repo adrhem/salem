@@ -4,6 +4,10 @@ import SalemSourceHTTP
 import SalemSync
 import SwiftUI
 
+#if os(macOS)
+    import AppKit
+#endif
+
 /// Where music comes from: one card per source (this iPhone's Documents, then each server), each opening its detail.
 /// Without servers or files, how to bring music in.
 struct SourcesView: View {

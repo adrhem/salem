@@ -126,6 +126,9 @@ struct TrackTable: View {
         if !ids.isEmpty {
             AddToPlaylistMenu(addition: .tracks(ids), excluding: remove == nil ? nil : source)
         }
+        if ids.count == 1, let id = ids.first {
+            GoToButtons(track: id, source: source)
+        }
         if let remove, !ids.isEmpty {
             Divider()
             Button("Remove from Playlist", systemImage: "minus.circle", role: .destructive) { remove(ids) }

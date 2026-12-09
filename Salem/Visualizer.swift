@@ -1,6 +1,10 @@
 import SalemPlayback
 import SwiftUI
 
+#if os(macOS)
+    import AppKit
+#endif
+
 /// The visualizers' settings (D15), changed in Settings → Visualizer: their keys, and their defaults.
 enum VisualizerStyle {
     /// The oscilloscope's glow, 0 (none) to 1.
