@@ -135,6 +135,14 @@ public final class AVQueuePlayerEngine: PlaybackEngine {
         if let tap { tap.gain = volume } else { current?.audioMix = Self.mix(volume) }
     }
 
+    #if os(macOS)
+        /// The output device's Core Audio UID, or nil for the system's output (plan D30).
+        public var outputDevice: String? {
+            get { player.audioOutputDeviceUniqueID }
+            set { player.audioOutputDeviceUniqueID = newValue }
+        }
+    #endif
+
     /// The playing item's samples, for the visualizer (D24).
     public var tap: AudioTap? { AudioTap.of(current) }
 

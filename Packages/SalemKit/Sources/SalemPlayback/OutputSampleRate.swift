@@ -13,13 +13,15 @@ public enum OutputSampleRate {
     }
 
     #if os(macOS)
-        /// Sets the default output device to `rate` when it can take it and isn't at it already. Returns whether it
-        /// changed.
+        /// Sets `device` (the system's output when nil) to `rate` when it can take it and isn't at it already. Returns
+        /// whether it changed.
         @discardableResult
-        public static func match(_ rate: Double) -> Bool {
-            var device = AudioDeviceID(0)
+        public static func match(_ rate: Double, on device: OutputDevice?) -> Bool {
+            var device = device.map { AudioDeviceID($0.object) } ?? 0
             var current = Float64(0)
-            guard read(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyDefaultOutputDevice, &device),
+            guard
+                device != 0
+                    || read(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyDefaultOutputDevice, &device),
                 read(device, kAudioDevicePropertyNominalSampleRate, &current), current != rate
             else { return false }
             var address = Self.address(kAudioDevicePropertyAvailableNominalSampleRates)
@@ -35,7 +37,7 @@ public enum OutputSampleRate {
                 == noErr
         }
 
-        private static func read<Value: BitwiseCopyable>(
+        static func read<Value: BitwiseCopyable>(
             _ object: AudioObjectID, _ selector: AudioObjectPropertySelector, _ value: inout Value
         ) -> Bool {
             var address = address(selector)
@@ -45,7 +47,7 @@ public enum OutputSampleRate {
             }
         }
 
-        private static func address(_ selector: AudioObjectPropertySelector) -> AudioObjectPropertyAddress {
+        static func address(_ selector: AudioObjectPropertySelector) -> AudioObjectPropertyAddress {
             AudioObjectPropertyAddress(
                 mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
         }

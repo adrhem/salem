@@ -2232,6 +2232,16 @@
         }
       }
     },
+    "Output Device" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dispositivo de salida"
+          }
+        }
+      }
+    },
     "Password" : {
       "localizations" : {
         "es" : {
@@ -3071,6 +3081,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sincroniza las carpetas que elijas de tu propio servidor."
+          }
+        }
+      }
+    },
+    "System Default" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Predeterminado del sistema"
           }
         }
       }
