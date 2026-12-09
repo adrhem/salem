@@ -70,6 +70,7 @@ Each backend is its own target that depends only on the `RemoteSource` contract 
 ### D12. ReplayGain
 - From tags computed upstream (rsgain), no ffmpeg. Album gain in order, track gain shuffled, each falling back to the other; switching applies from the next track.
 - **Attenuation only:** a per-item `AVAudioMix` lowers the volume; a positive gain plays at full volume. Raising needs a preamp or a limiter, and fidelity comes first. The mix goes on audio track 1 (`ponytail:` in `AVQueuePlayerEngine`).
+- **The mix's volume doesn't survive an output change** (seen on the Mac): after the output device changes while a track plays (picked in Control Center, or a per-app audio router taking a relaunched Salem), the track plays at full volume for ~20 s before the gain comes back. The audio tap keeps running through it (the visualizer moves) and sees the samples before the mix's volume. So the gain moves into the tap: it scales each block in place, from the first sample, whatever the output does (Mac follow-ups, below).
 - Not over AirPlay: the receiver plays the file itself and skips the mix.
 - One app-wide setting, not a per-playlist rule: rules are copied when a playlist is created (D15), so turning it off later would mean editing every album.
 - Retagging changes a file's SHA-256: it's downloaded again and its plays restart (D17). Best done before the first sync.
@@ -188,21 +189,24 @@ protocol AudioFileFormat {
 ### D30. iPad, Mac and Apple Watch (Phases 13, 14 and 16)
 
 - **iPad:** the same app (`TARGETED_DEVICE_FAMILY` 1,2). Layouts follow size classes, not the device: a sidebar where there's width, tabs where there isn't, so a foldable iPhone and iPad windows need nothing more. The iPad takes every orientation and window size (iPadOS 26 deprecated `UIRequiresFullScreen`); the iPhone stays portrait.
-- **The sidebar** (iPad now, the Mac's later): the shelves (Playlists, Albums, Folders), each custom playlist by name, Sources and Settings. Where there's no width, the tabs and the iPhone's shelf picker stay as they are; search stays in the content, not a search tab, which would add a button to the iPhone's tab bar.
+- **The sidebar:** the shelves (Playlists, Albums, Folders), every playlist on the Playlists shelf (custom ones and the folders added to it), Sources and Settings. On the Mac the playlists reorder by dragging, an order kept on each device (D15); the rest, and the iPad's, by name. Where there's no width, the tabs and the iPhone's shelf picker stay as they are; search stays in the content, not a search tab, which would add a button to the iPhone's tab bar.
 - **Now Playing** opens full screen on the iPad (a button in its corner makes it a sheet, remembered, for whoever wants it discreet), in two columns where there's width: the cover or visualizer beside the controls, and Up Next or the lyrics as a panel, picked with the same bottom-bar buttons that open them as sheets on the iPhone (D27). No volume slider, no tab of file details (the format badge has them). Now Playing docked as a side column while browsing waits until the two-column sheet has been used on an iPad: it would keep the visualizer drawing, and an iPad in portrait is still regular width.
 - **Navigation per window:** iPadOS offers a new window (the scene manifest allows several, for CarPlay), so the tab and the screens open belong to each window, not to the app.
 - **Mac:** a native SwiftUI app from the same target (XcodeGen's `supportedDestinations`), not Mac Catalyst, which reads as a large iPad: menus, keyboard shortcuts and windows as a Mac app has them. macOS 27, so Apple silicon only. SalemKit already builds and tests on macOS; iOS-only code (`AVAudioSession`, CarPlay, UIKit) stays behind `#if os(iOS)`. Music comes from Sources as on the iPhone (D8 unchanged), not from a local folder read in place: the library lives on the user's server.
 - **Bit-perfect on the Mac:** iOS follows the file's sample rate (Phase 6's logs), but macOS keeps the output device's rate and resamples. So Salem sets the device's nominal rate (`kAudioDevicePropertyNominalSampleRate`) to each track's as it becomes the current one, when the device offers it; a change of rate between tracks costs a gap, accepted. It changes the device for every app, so it's a setting (Match Sample Rate, on), and it acts only as a track starts playing, never on launch. ReplayGain still scales the samples: bit-perfect needs it off.
 - **The Mac's window** (Phase 14; from wireframes taken as suggestions):
-  - The iPad's sidebar as it is.
+  - The iPad's sidebar, in a `NavigationSplitView` of its own with one navigation stack per sidebar row: on the Mac, a sidebar `TabView`'s tabs share one stack, which keeps the path of the first tab shown. Back is the toolbar's first item, apart from the player (⌘[). A playlist's row marks what plays with the bars that follow the music; its context menu plays, shuffles, renames or takes it off the shelf.
+  - The album grid zooms (−/+, ⌘− and ⌘+).
   - The toolbar is the player, as Music's: shuffle, previous, play, next, repeat, the current track with its scrubber and format badge, AirPlay, search (⌘F). Always in sight, so the window has no bottom bar for what plays and no full-screen Now Playing.
   - Now Playing is the inspector: the cover or the visualizer (the iPhone's pages) over Up Next or the lyrics, shown and hidden with the system's inspector command. Drawing only while it's open keeps D30's worry about the visualizer away.
   - Track lists are a `Table`: columns that hide (ReplayGain hidden by default), double click plays, several rows selected for the context menu, Delete and dragging edit a custom playlist. **No sorting by column:** a playlist's order is its rule (D10, D21), and a sorted view would lie about what plays next. The album grid stays as on the iPad. A table can't sit in a list, so a folder with subfolders keeps the iPhone's list (`ponytail:`).
   - Settings in its own window (⌘,), a tab for each of the iPhone's screens (Playback, Sync, Visualizer, Appearance) with the same forms; About in the app menu; Sources stay in the sidebar.
   - **A mini player window**, in the spirit of the old desktop players that lived in a small window above everything: the cover or the visualizer, the track, the scrubber and the transport, with Float on Top. Our own design (D24), never a classic player's skin.
   - **No volume slider and no volume shortcuts:** the app's volume scales the samples, which breaks bit-perfect; the keyboard's volume keys and Control Center change the device's. No file details tab, as on the iPad.
-  - The visualizer in a window of its own (full screen on a second display), opened with a double click on it.
-  - A menu bar extra is left as an idea: the media keys and Control Center's Now Playing already control Salem from anywhere.
+  - The visualizer in a window of its own (full screen on a second display), opened with a double click on it or ⌘T; its controls show while the pointer moves and hide with it. Window › Salem (⌘0) brings a library window back, as Music's does; the mini player opens with ⇧⌘M (⌥⌘M is the system's Minimize All).
+  - **One playback menu** (the track, Play or Pause, Next, Previous) in the Dock icon's menu, on a right click on the menu bar icon, and in the visualizer's and the mini player's context menus.
+  - **A menu bar extra** with the mini player, on unless Show in Menu Bar is turned off in Settings › Appearance.
+  - **The output device, picked in Salem** (Mac follow-ups, below): a menu beside AirPlay lists System Default and each output device, remembered; AVFoundation routes the player to it (`audioOutputDeviceUniqueID`), and Match Sample Rate sets that device's rate, not the system output's. Music then goes to a DAC while the system's sounds stay on the speakers, with no per-app audio router in between (which also changes the output under Salem at every launch, see D12). A device that's unplugged falls back to the system output until it returns.
 - **Apple Watch:** a remote for the iPhone through WatchConnectivity: Now Playing (play/pause, previous, next, shuffle, repeat) and the Playlists shelf to start one. No playback or music on the watch. watchOS's own Now Playing already controls Salem with no code; the app adds shuffle, repeat and choosing what plays.
 - Minimum versions with D1: macOS 27, watchOS 27.
 
@@ -256,6 +260,10 @@ Ordered by dependency. Every step leaves something verifiable and a proposed com
 | 13 | iPad: a sidebar of shelves and playlists where there's width, navigation per window, Now Playing full screen in two columns, a Controls menu with keyboard shortcuts | D30 |
 | 14 | Mac: a native app from the same target; the toolbar as the player, Now Playing in the inspector, tables, Settings and About, the mini player and visualizer windows, the output following each track's sample rate | D30 |
 
+### Mac follow-ups (D12, D30)
+- [ ] ReplayGain in the audio tap: the tap scales each block by the item's gain (an atomic, set at load and by the setting), the mix keeps only the tap; the mix's volume stays as the fallback when Media Toolbox refuses a tap. **Verify:** while a track plays at a gain below 0 dB, switch the output device and back: the level holds (today it plays at full volume for ~20 s); turning ReplayGain on or off is heard at once.
+- [ ] The output device in Salem: a menu beside AirPlay with System Default and each output device (Core Audio's list, updated as devices come and go), remembered (D15); the engine sets `audioOutputDeviceUniqueID` and Match Sample Rate follows the device chosen. **Verify:** with the system output on the speakers and a DAC chosen in Salem, music plays on the DAC at each track's rate while the system's sounds stay on the speakers; unplugging the DAC falls back to the system output.
+
 **Left open from Phase 14:** with a USB DAC, check that Match Sample Rate sets it to each track's rate from the sandbox (Audio MIDI Setup shows it), that an album at one rate stays gapless, and how long the gap is when the rate changes.
 
 **Left open from Phase 6:** once Apple approves the CarPlay entitlement, see Salem's screens (tabs, covers, playing marks, Up Next; one tap on shuffle or repeat changes it once), launch the app only from CarPlay and check the queue and position, then drop the `[sdk=iphonesimulator*]` condition. In a car, check that previous on the steering wheel goes back a track (the log shows which command arrives).
@@ -293,7 +301,7 @@ Not commitments: each starts with a proposal before any code. Salem must stay li
 - **Search: Show All** per section (search lists at most 10 of each kind).
 - **Duplicate as Playlist:** copy a folder's tracks, in order, into an editable custom playlist.
 - **Clear listening history** (last hour, today, all time), for privacy: a play takes ~170 bytes.
-- **A menu bar extra on the Mac** (opt-in): transport and the sync's progress without the window.
+- **The sync's progress in the Mac's menu bar extra.**
 - **Continue on another device:** the playing playlist's queue and second through D31's package.
 - **Sort names:** sort and index by `ALBUMARTISTSORT`, `ARTISTSORT`, `ALBUMSORT` (M4A `soaa`, `soar`, `soal`) so "The Beatles" goes under B.
 - **More sync sources,** after the release. All MIT-compatible: no SDKs, `URLSession` and system frameworks.
