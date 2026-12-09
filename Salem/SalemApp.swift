@@ -4,7 +4,11 @@ import SwiftUI
 
 @main
 struct SalemApp: App {
-    @UIApplicationDelegateAdaptor private var appDelegate: AppDelegate
+    #if os(iOS)
+        @UIApplicationDelegateAdaptor private var appDelegate: AppDelegate
+    #else
+        @NSApplicationDelegateAdaptor private var appDelegate: AppDelegate
+    #endif
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {

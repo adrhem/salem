@@ -46,6 +46,7 @@ make test     # package tests on macOS, no simulator
 make run      # generate the project, build, and launch on the iPhone 18 Pro simulator
 make run SIM="iPhone 18 Pro Max"   # another simulator
 make run-synthetic   # launch on a made-up 20,000-track library (no audio), to try the library at scale
+make run-mac   # build and open the Mac app
 ```
 
 Each target's raw command is in the [Makefile](Makefile).

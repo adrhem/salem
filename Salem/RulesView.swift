@@ -87,7 +87,7 @@ struct RulesSheet: View {
                 }
             }
             .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineNavigationTitle()
             .toolbar {
                 Button("Done", systemImage: "checkmark", role: .confirm) { dismiss() }
             }

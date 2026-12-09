@@ -255,7 +255,7 @@ Ordered by dependency. Every step leaves something verifiable and a proposed com
 
 ### Phase 14: Mac (D30)
 - [ ] Spike: bit-perfect output (D30) on this Mac with a USB DAC.
-- [ ] The macOS destination in `project.yml`; `#if os(iOS)` around the app delegate, background tasks, CarPlay and the audio session; covers through ImageIO instead of `UIImage`, the pasteboard, the screen's refresh rate and the device's symbol in Sources per platform; AirPlay's picker as an `NSViewRepresentable`; the data protection keychain; the sandbox's entitlements (outgoing connections); `make mac` and `make run-mac`; CI builds it. Download on Wi-Fi Only must not block a Mac on Ethernet.
+- [ ] The macOS destination in `project.yml`; `#if os(iOS)` around the app delegate, background tasks, CarPlay and the audio session; covers through ImageIO instead of `UIImage`, the pasteboard, the screen's refresh rate and the device's symbol in Sources per platform; AirPlay's picker as an `NSViewRepresentable`; the sandbox's entitlements (outgoing connections); `make mac` and `make run-mac`; CI builds it. The Keychain stays the file-based one on the Mac: the sandbox keeps each app's items apart, and the data protection keychain would need a provisioning profile. Download on Wi-Fi Only already lets a Mac on Ethernet through: it looks at whether the network is expensive (a Personal Hotspot is).
 - [ ] The window: the toolbar as the player, Now Playing as the inspector (D30).
 - [ ] Track lists as a `Table` in albums, folders and playlists.
 - [ ] Mac conventions: Settings as a scene with a tab per screen, About in the app menu, the Controls menu (Phase 13), media keys and Control Center through `MPRemoteCommandCenter` as today.

@@ -261,7 +261,7 @@ struct LibraryHome: View {
         }
         .navigationTitle(fixed.map { Text($0.title) } ?? Text("Library"))
         .searchable(
-            text: $query, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .always),
+            text: $query, isPresented: $searching, placement: .libraryDrawer,
             prompt: "Titles, artists, albums"
         )
         .onChange(of: navigation.pendingSearch, initial: true) { _, pending in
@@ -392,20 +392,20 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
                     header()
                         .padding(.horizontal)
                         .padding(.vertical, 8)
-                        .background(Color(.systemGroupedBackground))
+                        .background(Color.groupedBackground)
                         .onGeometryChange(for: CGFloat.self, of: \.size.height) { headerHeight = $0 }
                 }
             }
             .padding(.bottom)
         }
-        .background(Color(.systemGroupedBackground))
+        .background(Color.groupedBackground)
     }
 }
 
 extension View {
     /// Rows grouped on a rounded card, as an inset grouped list draws them.
     func card() -> some View {
-        background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 24))
+        background(Color.secondaryGroupedBackground, in: .rect(cornerRadius: 24))
             .padding(.horizontal)
     }
 }
@@ -431,7 +431,7 @@ struct PlaylistTile: View {
             case .grid: cell
             }
         }
-        Group { if inList { link } else { link.buttonStyle(.plain).hoverEffect() } }
+        Group { if inList { link } else { link.buttonStyle(.plain).hoverHighlight() } }
             .contextMenu {
                 Button("Play", systemImage: "play.fill") { Task { await app.play(summary.source) } }
                 Button("Shuffle", systemImage: "shuffle") { Task { await app.shuffle(summary.source) } }

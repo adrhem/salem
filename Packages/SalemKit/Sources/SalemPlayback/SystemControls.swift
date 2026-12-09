@@ -6,6 +6,10 @@ import SalemLibrary
 
 #if canImport(UIKit)
     import UIKit
+    typealias ArtworkImage = UIImage
+#elseif canImport(AppKit)
+    import AppKit
+    typealias ArtworkImage = NSImage
 #endif
 
 /// Connects a `PlaybackController` to the system: the audio session, the Now Playing info on the lock screen and in
@@ -76,11 +80,9 @@ public final class SystemControls {
     private nonisolated static let log = Logger(
         subsystem: Bundle.main.bundleIdentifier ?? "Salem", category: "playback")
 
-    #if canImport(UIKit)
-        nonisolated static func artwork(_ image: UIImage) -> MPMediaItemArtwork {
-            MPMediaItemArtwork(boundsSize: image.size) { _ in image }
-        }
-    #endif
+    nonisolated static func artwork(_ image: ArtworkImage) -> MPMediaItemArtwork {
+        MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+    }
 
     /// Publishes the current track, its position and whether it plays. The system moves the position on by itself
     /// from the rate, so this runs only on changes (`PlaybackController.onChange`), not on a timer.
@@ -122,11 +124,9 @@ public final class SystemControls {
         info[MPMediaItemPropertyTitle] = track.title
         info[MPMediaItemPropertyArtist] = track.artist
         info[MPMediaItemPropertyAlbumTitle] = track.album
-        #if canImport(UIKit)
-            if let id = track.artworkID, let image = UIImage(contentsOfFile: artwork.url(for: id).path) {
-                info[MPMediaItemPropertyArtwork] = Self.artwork(image)
-            }
-        #endif
+        if let id = track.artworkID, let image = ArtworkImage(contentsOfFile: artwork.url(for: id).path) {
+            info[MPMediaItemPropertyArtwork] = Self.artwork(image)
+        }
         return info
     }
 

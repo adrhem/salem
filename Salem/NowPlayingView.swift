@@ -262,8 +262,7 @@ struct NowPlayingView: View {
                     .contextMenu { pagePicker }
                     .tag(Page.spectrum)
             }
-            .tabViewStyle(.page)
-            .indexViewStyle(.page(backgroundDisplayMode: .always))
+            .pagedTabs()
         } else {
             cover
         }
@@ -295,21 +294,39 @@ struct ShuffleButton: View {
 }
 
 /// An AirPlay button: the system's route picker, in the accent while playing somewhere else.
-struct AirPlayButton: UIViewRepresentable {
-    let activeTint: Color
+#if os(iOS)
+    struct AirPlayButton: UIViewRepresentable {
+        let activeTint: Color
 
-    func makeUIView(context: Context) -> AVRoutePickerView {
-        let picker = AVRoutePickerView()
-        picker.prioritizesVideoDevices = false
-        picker.tintColor = .secondaryLabel
-        picker.accessibilityLabel = String(localized: "AirPlay")
-        return picker
-    }
+        func makeUIView(context: Context) -> AVRoutePickerView {
+            let picker = AVRoutePickerView()
+            picker.prioritizesVideoDevices = false
+            picker.tintColor = .secondaryLabel
+            picker.accessibilityLabel = String(localized: "AirPlay")
+            return picker
+        }
 
-    func updateUIView(_ picker: AVRoutePickerView, context: Context) {
-        picker.activeTintColor = UIColor(activeTint)
+        func updateUIView(_ picker: AVRoutePickerView, context: Context) {
+            picker.activeTintColor = UIColor(activeTint)
+        }
     }
-}
+#else
+    struct AirPlayButton: NSViewRepresentable {
+        let activeTint: Color
+
+        func makeNSView(context: Context) -> AVRoutePickerView {
+            let picker = AVRoutePickerView()
+            picker.isRoutePickerButtonBordered = false
+            picker.setRoutePickerButtonColor(.secondaryLabelColor, for: .normal)
+            picker.setAccessibilityLabel(String(localized: "AirPlay"))
+            return picker
+        }
+
+        func updateNSView(_ picker: AVRoutePickerView, context: Context) {
+            picker.setRoutePickerButtonColor(NSColor(activeTint), for: .active)
+        }
+    }
+#endif
 
 /// The playing track's lyrics (plan D27), following the track while open. Synced lyrics follow its time; a tap on a
 /// line plays from it.
@@ -349,7 +366,7 @@ struct LyricsView: View {
                 }
             }
             .navigationTitle(track?.title ?? String(localized: "Lyrics"))
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineNavigationTitle()
         }
         .onChange(of: player.isPlaying) { tapped = nil }
         .onChange(of: player.queue?.current) { tapped = nil }
@@ -443,8 +460,8 @@ struct UpNextView: View {
                     upNextSection(rows: rows, total: upNext.count)
                 }
                 .navigationTitle("Up Next")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar { if !rows.isEmpty { EditButton() } }
+                .inlineNavigationTitle()
+                .toolbar { if !rows.isEmpty { EditToggle() } }
                 .task(id: history + rows) {
                     tracks = (try? await app.scanner?.database.tracks(history + rows)) ?? [:]
                     // Once the rows above have their real height, so the current track stays at the top.
@@ -731,7 +748,7 @@ struct Cover: View {
     var thumbnail: CGFloat?
     /// The SF Symbol shown while there's no cover.
     var placeholder = "music.note"
-    @State private var image: UIImage?
+    @State private var image: PlatformImage?
     @Environment(\.displayScale) private var scale
 
     var body: some View {
@@ -739,7 +756,7 @@ struct Cover: View {
             .aspectRatio(1, contentMode: .fit)
             .overlay {
                 if let image {
-                    Image(uiImage: image).resizable().scaledToFill()
+                    Image(platformImage: image).resizable().scaledToFill()
                 } else {
                     Image(systemName: placeholder).font(.largeTitle).foregroundStyle(.secondary)
                 }
@@ -748,17 +765,25 @@ struct Cover: View {
             .accessibilityHidden(true)
             .onDisappear { image = nil }
             .task(id: url) {
-                guard let url, let file = UIImage(contentsOfFile: url.path) else {
+                guard let url else {
                     image = nil
                     return
                 }
-                let decoded =
-                    if let thumbnail {
-                        await file.byPreparingThumbnail(
-                            ofSize: CGSize(width: thumbnail * scale, height: thumbnail * scale))
-                    } else {
-                        await file.byPreparingForDisplay()
+                #if os(iOS)
+                    guard let file = UIImage(contentsOfFile: url.path) else {
+                        image = nil
+                        return
                     }
+                    let decoded =
+                        if let thumbnail {
+                            await file.byPreparingThumbnail(
+                                ofSize: CGSize(width: thumbnail * scale, height: thumbnail * scale))
+                        } else {
+                            await file.byPreparingForDisplay()
+                        }
+                #else
+                    let decoded = await decodedImage(url, maxPixels: thumbnail.map { $0 * scale })
+                #endif
                 // The decode can't be cancelled: if the cell left the screen meanwhile, don't keep its image.
                 guard !Task.isCancelled else { return }
                 image = decoded

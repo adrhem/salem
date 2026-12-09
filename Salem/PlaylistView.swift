@@ -47,11 +47,11 @@ struct FolderView: View {
             $query, noResults: searching && found.isEmpty && (allEntries != nil || !rules.includeSubfolders)
         )
         .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarVisibility(.hidden, for: .tabBar)  // a playlist gets the whole screen; the mini player stays
+        .inlineNavigationTitle()
+        .hidesTabBar()  // a playlist gets the whole screen; the mini player stays
         .toolbar {
-            DefaultToolbarItem(kind: .search, placement: .topBarTrailing)  // Find first, then Rules, then ···
-            ToolbarItemGroup(placement: .topBarTrailing) {
+            DefaultToolbarItem(kind: .search, placement: .trailing)  // Find first, then Rules, then ···
+            ToolbarItemGroup(placement: .trailing) {
                 RulesButton(source: .folder(folder), title: title)
                 Menu("More", systemImage: "ellipsis") { AddToPlaylistMenu(addition: .playlist(.folder(folder))) }
             }
@@ -129,11 +129,11 @@ struct AlbumView: View {
         }
         .findInPlaylist($query, noResults: found.isEmpty && !tracks.isEmpty)
         .navigationTitle(album?.title ?? "")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarVisibility(.hidden, for: .tabBar)  // a playlist gets the whole screen; the mini player stays
+        .inlineNavigationTitle()
+        .hidesTabBar()  // a playlist gets the whole screen; the mini player stays
         .toolbar {
-            DefaultToolbarItem(kind: .search, placement: .topBarTrailing)  // Find first, then Rules, then ···
-            ToolbarItemGroup(placement: .topBarTrailing) {
+            DefaultToolbarItem(kind: .search, placement: .trailing)  // Find first, then Rules, then ···
+            ToolbarItemGroup(placement: .trailing) {
                 RulesButton(source: .album(id: id), title: album?.title ?? "")
                 Menu("More", systemImage: "ellipsis") { AddToPlaylistMenu(addition: .playlist(.album(id: id))) }
             }
@@ -238,12 +238,12 @@ struct CustomPlaylistView: View {
         }
         .findInPlaylist($query, noResults: searching && shown.isEmpty && entries?.isEmpty == false)
         .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarVisibility(.hidden, for: .tabBar)  // a playlist gets the whole screen; the mini player stays
+        .inlineNavigationTitle()
+        .hidesTabBar()  // a playlist gets the whole screen; the mini player stays
         .toolbar {
-            if entries?.isEmpty == false { ToolbarItem(placement: .topBarTrailing) { EditButton() } }
-            DefaultToolbarItem(kind: .search, placement: .topBarTrailing)  // after Edit: Find, Rules, ···
-            ToolbarItemGroup(placement: .topBarTrailing) {
+            if entries?.isEmpty == false { ToolbarItem(placement: .trailing) { EditToggle() } }
+            DefaultToolbarItem(kind: .search, placement: .trailing)  // after Edit: Find, Rules, ···
+            ToolbarItemGroup(placement: .trailing) {
                 RulesButton(source: source, title: title)
                 Menu("More", systemImage: "ellipsis") {
                     Button("Rename…", systemImage: "pencil") { renaming = true }
@@ -530,11 +530,11 @@ struct MostPlayedView: View {
         }
         .findInPlaylist($query, noResults: found.isEmpty && !rows.isEmpty)
         .navigationTitle("Most Played")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarVisibility(.hidden, for: .tabBar)  // a playlist gets the whole screen; the mini player stays
+        .inlineNavigationTitle()
+        .hidesTabBar()  // a playlist gets the whole screen; the mini player stays
         .toolbar {
-            DefaultToolbarItem(kind: .search, placement: .topBarTrailing)  // Find first, then Rules, then ···
-            ToolbarItemGroup(placement: .topBarTrailing) {
+            DefaultToolbarItem(kind: .search, placement: .trailing)  // Find first, then Rules, then ···
+            ToolbarItemGroup(placement: .trailing) {
                 RulesButton(source: source, title: String(localized: "Most Played · \(period.title)"))
                 Menu("More", systemImage: "ellipsis") { AddToPlaylistMenu(addition: .playlist(source)) }
             }
@@ -582,7 +582,7 @@ private struct FindInPlaylist: ViewModifier {
             .scrollDismissesKeyboard(.never)
             .searchable(text: $query, isPresented: $isPresented, placement: .toolbar, prompt: "Find in Playlist")
             .searchFocused($focused)
-            .searchToolbarBehavior(.minimize)
+            .minimizedSearch()
             .onSubmit(of: .search) { submitted = true }
             .onChange(of: focused) {
                 if focused {

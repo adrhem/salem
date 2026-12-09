@@ -5,6 +5,7 @@ name: Salem
 options:
   deploymentTarget:
     iOS: "27.0"
+    macOS: "27.0"
   # English is the source language; every other one lives in Salem/*.xcstrings (plan D28).
   developmentLanguage: en
 
@@ -20,10 +21,15 @@ packages:
 targets:
   Salem:
     type: application
-    platform: iOS
+    # One SwiftUI target for iPhone, iPad and a native Mac app, not Catalyst (plan D30).
+    supportedDestinations: [iOS, macOS]
     sources:
       - path: Salem
-        excludes: [buildServer.json] # local SourceKit-LSP config, see README
+        excludes:
+          - buildServer.json # local SourceKit-LSP config, see README
+          - CarPlay.swift # below, iOS only
+      - path: Salem/CarPlay.swift
+        destinationFilters: [iOS]
       # Shown in Settings › About › Acknowledgements.
       - path: THIRD_PARTY_NOTICES.md
         buildPhase: resources
@@ -39,6 +45,8 @@ targets:
       LOCALIZATION_PREFERS_STRING_CATALOGS: YES
       # CarPlay in the Simulator only: device signing fails with this entitlement until Apple approves it (plan D11).
       CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]: Salem/Salem-CarPlay.entitlements
+      # The Mac's sandbox: outgoing connections to the user's servers.
+      CODE_SIGN_ENTITLEMENTS[sdk=macosx*]: Salem/Salem-macOS.entitlements
     # XcodeGen writes this Info.plist on every run (gitignored); edit the keys here.
     info:
       path: Salem/Info.plist
@@ -56,6 +64,7 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         # Only the system's HTTPS (URLSession), which is exempt from export documentation.
         ITSAppUsesNonExemptEncryption: false
+        LSApplicationCategoryType: public.app-category.music
         UIBackgroundModes: [audio]
         # Documents shows up in Finder (device > Files) and in the Files app, so music can also be copied in by hand.
         # A server on the home network needs the local network permission (plan D7).

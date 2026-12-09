@@ -60,12 +60,13 @@ make test FILTER=SalemCoreTests  # one test target, suite or test
 make build                       # xcodegen + build for the simulator
 make run                         # build, install and launch on the simulator
 make run-synthetic               # like run, on a made-up 20,000-track library
+make run-mac                     # build and open the Mac app (`make mac` only builds it)
 make device                      # build, install and launch on a connected iPhone or iPad (needs Config/Local.xcconfig)
 make fixtures                    # regenerate the test fixtures (needs ffmpeg and flac from Homebrew)
 make test-subsonic SUBSONIC=http://<user>:<password>@<host>:<port>  # the Subsonic backend against a running server
 make format                      # swift format in place
 make strings-export LANG=es      # sync the String Catalogs with the code; an XLIFF for translators (make strings-import reads it back)
-make check                       # lint + test + test-sim: run before proposing a commit (CI runs the same)
+make check                       # lint + test + test-sim + mac: run before proposing a commit (CI runs the same)
 ```
 
 Simulator targets accept `SIM="<device name or UDID>"` (default `iPhone 18 Pro`).

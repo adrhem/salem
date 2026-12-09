@@ -27,8 +27,12 @@ enum VisualizerStyle {
     @MainActor static var frameRate: Int { min(60, maxFrameRate) }
     @MainActor static var frameRates: [Int] { [30, 60, 120].filter { $0 <= maxFrameRate } }
     @MainActor private static var maxFrameRate: Int {
-        let screen = UIApplication.shared.connectedScenes.lazy.compactMap { ($0 as? UIWindowScene)?.screen }.first
-        return screen?.maximumFramesPerSecond ?? 60
+        #if os(iOS)
+            let screen = UIApplication.shared.connectedScenes.lazy.compactMap { ($0 as? UIWindowScene)?.screen }.first
+            return screen?.maximumFramesPerSecond ?? 60
+        #else
+            return NSScreen.main?.maximumFramesPerSecond ?? 60
+        #endif
     }
     /// How quiet a band can be and still show above a stub, in dB below full scale: 40 to 80.
     static let sensitivityKey = "visualizer.sensitivity"
