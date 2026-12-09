@@ -2,7 +2,7 @@
 
 Why each decision was made, and the phases still to do. The short version of each decision is the Decision log in [AGENTS.md](../AGENTS.md); what was built lives in the code and in each phase's pull request.
 
-**Status:** Phases 0–10 done; Salem's CarPlay screens wait for Apple's entitlement (D11). Next, simplest first: 11 (formats, embedded lyrics, Spanish), 12 (Subsonic), 13 (iPad), 14 (Mac), 15 (Apple Watch), 16 (release, waiting for the app icon).
+**Status:** Phases 0–13 done; Salem's CarPlay screens wait for Apple's entitlement (D11). Next, simplest first: 14 (Mac), 15 (Apple Watch), 16 (release, waiting for the app icon).
 
 Reference toolchain: Xcode 27.2, Swift 6.4, iOS 27.2.
 
@@ -217,16 +217,9 @@ Ordered by dependency. Every step leaves something verifiable and a proposed com
 | 10 | Listen without downloading; Settings as rows; the privacy policy | D25 |
 | 11 | WAV, AIFF and MP3; embedded lyrics; Spanish; credentials only when the server asks | D7, D26–D28 |
 | 12 | Subsonic servers (Navidrome, Gonic) as a second backend; the shared HTTP module; several clouds through rclone's `union` | D29 |
+| 13 | iPad: a sidebar of shelves and playlists where there's width, navigation per window, Now Playing full screen in two columns, a Controls menu with keyboard shortcuts | D30 |
 
 **Left open from Phase 6:** once Apple approves the CarPlay entitlement, see Salem's screens (tabs, covers, playing marks, Up Next; one tap on shuffle or repeat changes it once), launch the app only from CarPlay and check the queue and position, then drop the `[sdk=iphonesimulator*]` condition. In a car, check that previous on the steering wheel goes back a track (the log shows which command arrives).
-
-### Phase 13: iPad and adaptive layout (D30)
-- [ ] `TARGETED_DEVICE_FAMILY` 1,2; every orientation and window size on the iPad, the iPhone stays portrait; navigation state per window.
-- [ ] `TabView` with `.sidebarAdaptable`: the shelves and the custom playlists in the sidebar.
-- [ ] Now Playing in two columns where there's width; Up Next or lyrics as its side panel.
-- [ ] Keyboard shortcuts (space to play or pause, ⌘← and ⌘→ to skip) and pointer hover, shared with the Mac.
-- [ ] `make device` reaches an iPad as well as an iPhone.
-- **Verify:** on the maintainer's iPad: windows from the smallest to full screen, rotation, the 20,000-track synthetic library scrolling smoothly, a hardware keyboard.
 
 ### Phase 14: Mac (D30)
 - [ ] Spike: bit-perfect output (D30) on this Mac with a USB DAC.
