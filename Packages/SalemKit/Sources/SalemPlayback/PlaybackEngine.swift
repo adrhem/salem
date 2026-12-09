@@ -132,8 +132,7 @@ public final class AVQueuePlayerEngine: PlaybackEngine {
     public func settle() { syncCurrentItem() }
 
     public func setVolume(_ volume: Float) {
-        // The same tap, so the visualizer keeps the samples it has.
-        current?.audioMix = Self.mix(volume, tap: current?.audioMix?.inputParameters.first?.audioTapProcessor)
+        if let tap { tap.gain = volume } else { current?.audioMix = Self.mix(volume) }
     }
 
     /// The playing item's samples, for the visualizer (D24).
@@ -164,16 +163,17 @@ public final class AVQueuePlayerEngine: PlaybackEngine {
         return item
     }
 
-    /// An audio mix that plays at `volume` and feeds `tap` (a new one by default) for the visualizer (D24). It only
-    /// attenuates (AVFoundation clamps the volume to 0…1).
-    static func mix(_ volume: Float, tap: MTAudioProcessingTap? = AudioTap.processor()) -> AVAudioMix {
+    /// An audio mix whose tap feeds the visualizer (D24) and plays at `volume` (D12). The mix's own volume only when
+    /// Media Toolbox refuses a tap: it's lost for ~20 s after the output device changes. Both only attenuate.
+    static func mix(_ volume: Float) -> AVAudioMix {
+        let tap = AudioTap.processor()
         // ponytail: the audio is assumed to be track 1, as the track's ID isn't known without loading the asset. True
         // of Salem's FLAC-in-MP4 (one track), of M4A files from iTunes and ffmpeg (a cover is an atom, not a track),
         // and of MP3, WAV and AIFF; audio in another track plays at full volume. Upgrade: store the audio track's ID
         // at import.
         let parameters = AVMutableAudioMixInputParameters()
         parameters.trackID = 1
-        if volume < 1 { parameters.setVolume(volume, at: .zero) }
+        if let tap { AudioTap.of(tap).gain = volume } else if volume < 1 { parameters.setVolume(volume, at: .zero) }
         parameters.audioTapProcessor = tap
         let mix = AVMutableAudioMix()
         mix.inputParameters = [parameters]

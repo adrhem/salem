@@ -122,7 +122,7 @@ Reasons in [docs/plan.md](docs/plan.md), under the same number.
 | D9 | `RemoteSource` protocol; backends don't touch the planner, the database or the UI. |
 | D10 | Playlists with per-playlist rules (subfolders on by default); pure queue engine; every cycle a full permutation. |
 | D11 | CarPlay entitlement in simulator builds only until Apple approves it; tabs Playlists, Recent, Albums. |
-| D12 | ReplayGain from tags, attenuation only; album gain in order, track gain shuffled; one app-wide setting; moving into the audio tap (planned), since the mix's volume is lost for a while after an output change. |
+| D12 | ReplayGain from tags, attenuation only; album gain in order, track gain shuffled; one app-wide setting; applied in the audio tap, since the mix's volume is lost for a while after an output change. |
 | D13 | Swift Testing; XcodeBuildMCP for agents. |
 | D14 | An album is album artist (else artist) + title, case-insensitive; discs join one album. |
 | D15 | Defaults and view preferences in `UserDefaults`. |
@@ -134,7 +134,7 @@ Reasons in [docs/plan.md](docs/plan.md), under the same number.
 | D21 | Up Next edits the playing cycle only, saved until the cycle ends. |
 | D22 | Least Played First: a rule under Shuffle, weighted by app-wide plays; no "most played first". |
 | D23 | Most Played: an automatic playlist, top 100 over 7 days, 30 days or all time. |
-| D24 | Visualizer: a read-only tap on each item's mix, `vDSP` FFT, drawn on the GPU in place of the cover. |
+| D24 | Visualizer: a tap on each item's mix (which also applies ReplayGain), `vDSP` FFT, drawn on the GPU in place of the cover. |
 | D25 | Listen without downloading = download on play into a cache of a size the user sets; provisional IDs until the SHA-256 is known; no streaming. |
 | D26 | Audio formats: one `AudioFileFormat` type per format; one ID3 reader for MP3, WAV and AIFF; native only; WAV, AIFF and MP3 stored as they are; MP3 opened with precise timing (gapless from its LAME header). |
 | D27 | Lyrics: embedded only, synced when they carry LRC timestamps; no online lookup. |

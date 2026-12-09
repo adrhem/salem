@@ -62,13 +62,24 @@ struct AVQueuePlayerEngineTests {
         #expect(events == [.failed, .advanced, .ended])
     }
 
-    /// The audio mix lowers what's decoded from track 1, where Salem's files keep their audio. Read through an asset
+    /// The mix's tap lowers what's decoded from track 1, where Salem's files keep their audio. Read through an asset
     /// reader, which applies the mix as the player does, on a constant level that ALAC keeps exactly.
     @Test func attenuatesTheAudioTrack() async throws {
         let url = try silence(named: "level", level: 0.5)
         let samples = try await read(url, mix: try #require(AVQueuePlayerEngine.item(url, volume: 0.5).audioMix))
         #expect(samples.count == 8_820)
         #expect(samples.allSatisfy { abs($0 - 0.25) < 0.001 })
+    }
+
+    /// The gain lives in the tap alone (D12): changed after the mix was made, as `setVolume` does, it's the only
+    /// attenuation heard (a volume left on the mix would give 0.05).
+    @Test func theTapsGainIsTheOnlyAttenuation() async throws {
+        let url = try silence(named: "gain", level: 0.5)
+        let item = AVQueuePlayerEngine.item(url, volume: 0.5)
+        try #require(AudioTap.of(item)).gain = 0.2
+        let samples = try await read(url, mix: try #require(item.audioMix))
+        #expect(samples.count == 8_820)
+        #expect(samples.allSatisfy { abs($0 - 0.1) < 0.001 })
     }
 
     /// The tap keeps what was decoded, at its place in the track (D24): the samples ending at 0.1 s are there, those
