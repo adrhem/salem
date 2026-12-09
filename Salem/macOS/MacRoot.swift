@@ -1,3 +1,4 @@
+import SalemCore
 import SalemLibrary
 import SwiftUI
 
@@ -5,13 +6,14 @@ import SwiftUI
 /// the player in the toolbar and Now Playing in the inspector. Not the iPad's sidebar `TabView`: on the Mac, its tabs
 /// share one stack, which keeps the path of the first tab it showed for all of them.
 struct MacRoot: View {
-    /// The Playlists shelf, by name.
+    /// The Playlists shelf, in the order dragged here.
     let playlists: [PlaylistSummary]
     @Binding var namingPlaylist: Bool
     @Environment(AppDelegate.self) private var app
     @Environment(Navigation.self) private var navigation
     /// Now Playing in the inspector: this window's, open unless closed.
     @SceneStorage("showsInspector") private var showsInspector = true
+    @AppStorage(RootView.playlistOrderKey) private var playlistOrder = Data()
 
     var body: some View {
         NavigationSplitView {
@@ -22,8 +24,17 @@ struct MacRoot: View {
                 Label("Sources", systemImage: "externaldrive").tag(AppTab.sources)
                 Section {
                     // Always listed, unlike on the shelf, where it waits for a first play (plan D23).
-                    Label("Most Played", systemImage: "chart.bar").tag(AppTab.mostPlayed)
+                    HStack {
+                        Label("Most Played", systemImage: "chart.bar")
+                        PlayingMark { if case .mostPlayed = $0 { true } else { false } }  // of any period
+                    }
+                    .tag(AppTab.mostPlayed)
                     ForEach(playlists) { SidebarPlaylist(playlist: $0).tag(AppTab.playlist($0.source)) }
+                        .onMove { from, to in
+                            var order = playlists.map(\.source)
+                            order.move(fromOffsets: from, toOffset: to)
+                            playlistOrder = (try? JSONEncoder().encode(order)) ?? Data()
+                        }
                 } header: {
                     HStack {
                         Text("Playlists")
@@ -98,20 +109,39 @@ private struct SidebarPlaylist: View {
     @State private var deleting = false
 
     var body: some View {
-        Label(playlist.title, systemImage: playlist.source.sidebarSymbol)
-            .contextMenu {
-                Button("Play", systemImage: "play.fill") { Task { await app.play(playlist.source) } }
-                Button("Shuffle", systemImage: "shuffle") { Task { await app.shuffle(playlist.source) } }
-                Divider()
-                if case .custom = playlist.source {
-                    Button("Rename…", systemImage: "pencil") { renaming = true }
-                    Button("Delete Playlist…", systemImage: "trash", role: .destructive) { deleting = true }
-                } else {
-                    Button("Remove From Playlists", systemImage: "minus.circle") {
-                        Task { await app.setListed(playlist.source, false) }
-                    }
+        HStack {
+            Label(playlist.title, systemImage: playlist.source.sidebarSymbol)
+            PlayingMark { $0 == playlist.source }
+        }
+        .contextMenu {
+            Button("Play", systemImage: "play.fill") { Task { await app.play(playlist.source) } }
+            Button("Shuffle", systemImage: "shuffle") { Task { await app.shuffle(playlist.source) } }
+            Divider()
+            if case .custom = playlist.source {
+                Button("Rename…", systemImage: "pencil") { renaming = true }
+                Button("Delete Playlist…", systemImage: "trash", role: .destructive) { deleting = true }
+            } else {
+                Button("Remove From Playlists", systemImage: "minus.circle") {
+                    Task { await app.setListed(playlist.source, false) }
                 }
             }
-            .customPlaylistActions(playlist.source, name: playlist.title, renaming: $renaming, deleting: $deleting)
+        }
+        .customPlaylistActions(playlist.source, name: playlist.title, renaming: $renaming, deleting: $deleting)
+    }
+}
+
+/// The bars that follow the music at the end of the playlist's row, while it plays.
+private struct PlayingMark: View {
+    /// Whether the playlist playing is this row's.
+    let isRow: (PlaylistSource) -> Bool
+    @Environment(AppDelegate.self) private var app
+
+    var body: some View {
+        if let player = app.player, let source = player.playlist?.source, isRow(source),
+            player.isPlaying || player.fetching != nil
+        {
+            Spacer()
+            PlayingIndicator()
+        }
     }
 }

@@ -24,6 +24,7 @@ struct RootView: View {
     @State private var resizing = false
     /// New Playlist in the sidebar: its alert lives here, since a section's action can't present one.
     @State private var namingPlaylist = false
+    @AppStorage(RootView.playlistOrderKey) private var playlistOrder = Data()
     /// A package opened in Salem, waiting to be confirmed; why one couldn't be imported.
     @State private var pendingImport: URL?
     @State private var importFailure: String?
@@ -213,9 +214,18 @@ struct RootView: View {
     }
 
     /// The Playlists shelf by name: a sidebar that reordered itself with every play would move under the pointer.
+    /// The Playlists shelf in the order dragged in the Mac's sidebar; those never dragged after them, by name.
     private var sidebarPlaylists: [PlaylistSummary] {
-        app.shelfPlaylists.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        let order = (try? JSONDecoder().decode([PlaylistSource].self, from: playlistOrder)) ?? []
+        let rank = Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: min)
+        return app.shelfPlaylists.sorted {
+            let (left, right) = (rank[$0.source] ?? .max, rank[$1.source] ?? .max)
+            return left != right ? left < right : $0.title.localizedStandardCompare($1.title) == .orderedAscending
+        }
     }
+
+    /// The sidebar's playlists as last dragged (plan D15: a view preference, this device's own).
+    static let playlistOrderKey = "sidebar.playlistOrder"
 }
 
 extension PlaylistSource {
