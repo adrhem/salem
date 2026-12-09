@@ -85,3 +85,23 @@ extension LibraryDatabase {
         return (SyncPackage(device: try await deviceID(), date: now, state: try await sharedState(now: now)), changed)
     }
 }
+
+extension LibraryDatabase {
+    /// Syncs with the other devices' packages in `place` and leaves this device's there (plan D31). A package from a
+    /// newer Salem stops it, so nothing it shares is lost by a device that can't read it.
+    ///
+    /// ponytail: every package is read and this one written each time; they're small. Skip those unchanged (their
+    /// ETag) if a library's plays make them big.
+    public func sync(
+        through place: some DevicePackages, preferences: [String: PreferenceValue], now: Date
+    ) async throws -> SharedChanges {
+        let device = try await deviceID()
+        var others: [SyncPackage] = []
+        for (id, data) in try await place.read() where id != device {
+            others.append(try SyncPackage(data: data))
+        }
+        let (package, changes) = try await sync(with: others, preferences: preferences, now: now)
+        try await place.write(try package.data(), of: device)
+        return changes
+    }
+}

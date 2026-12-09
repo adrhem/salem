@@ -159,3 +159,12 @@ public struct SharedState: Codable, Equatable, Sendable {
         a.merging(b) { $1.stamp > $0.stamp ? $1 : $0 }
     }
 }
+
+/// Where devices leave their `.salem` packages for each other (plan D31): a folder on a WebDAV server, iCloud Drive.
+/// Each device writes only its own, so none waits for another or locks.
+public protocol DevicePackages: Sendable {
+    /// Each device's package there, as it last wrote it.
+    func read() async throws -> [UUID: Data]
+    /// Puts `device`'s package in place of its last one, whole or not at all.
+    func write(_ package: Data, of device: UUID) async throws
+}

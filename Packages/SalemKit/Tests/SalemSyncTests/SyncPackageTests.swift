@@ -48,3 +48,29 @@ import Testing
         #expect(try await phone.listedPlaylists().count == 2)
     }
 }
+
+/// A shared folder in memory.
+actor MemoryPackages: DevicePackages {
+    var packages: [UUID: Data] = [:]
+
+    func read() -> [UUID: Data] { packages }
+
+    func write(_ package: Data, of device: UUID) { packages[device] = package }
+}
+
+@Suite struct DevicePackagesTests {
+    let now = Date(timeIntervalSince1970: 2_000_000_000)
+
+    /// Each device leaves its package and takes the others': a change on one reaches the other on its next sync.
+    @Test func devicesSyncThroughASharedFolder() async throws {
+        let folder = MemoryPackages()
+        let (phone, mac) = (try LibraryDatabase.inMemory(), try LibraryDatabase.inMemory())
+        _ = try await phone.sync(through: folder, preferences: [:], now: now)
+        _ = try await mac.sync(through: folder, preferences: [:], now: now)
+        #expect(await folder.packages.count == 2)
+        let road = try phone.createPlaylist(named: "Road").source
+        _ = try await phone.sync(through: folder, preferences: [:], now: now)
+        _ = try await mac.sync(through: folder, preferences: [:], now: now)
+        #expect(try mac.savedPlaylist(for: road) != nil)
+    }
+}
