@@ -66,6 +66,9 @@ private struct AppCommands: Commands {
     let app: AppDelegate
     /// The window in front: Search Library opens its search.
     @FocusedValue(Navigation.self) private var navigation
+    #if os(macOS)
+        @AppStorage(GridZoom.key) private var gridCoverWidth = GridZoom.standard
+    #endif
 
     var body: some Commands {
         CommandMenu("Controls") {
@@ -104,6 +107,21 @@ private struct AppCommands: Commands {
                 }
                 .disabled(idle)
             }
+        }
+        // View: Back, and the grid's zoom on the Mac.
+        CommandGroup(before: .toolbar) {
+            Button("Back") { navigation?.back() }
+                .keyboardShortcut("[")
+                .disabled(navigation?.canGoBack != true)
+            #if os(macOS)
+                Button("Zoom In") { gridCoverWidth = GridZoom.zoom(gridCoverWidth, by: 1) }
+                    .keyboardShortcut("+")
+                    .disabled(!GridZoom.canZoom(gridCoverWidth, by: 1))
+                Button("Zoom Out") { gridCoverWidth = GridZoom.zoom(gridCoverWidth, by: -1) }
+                    .keyboardShortcut("-")
+                    .disabled(!GridZoom.canZoom(gridCoverWidth, by: -1))
+            #endif
+            Divider()
         }
         CommandGroup(after: .textEditing) {
             Button("Search Library") { navigation?.search() }

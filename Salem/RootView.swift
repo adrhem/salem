@@ -111,7 +111,17 @@ struct RootView: View {
                 .tint(accent.color)
             }
         #else
-            .toolbar { if let player = app.player { PlayerToolbar(player: player) } }
+            .toolbar {
+                if let player = app.player { PlayerToolbar(player: player) }
+                // At the end, above the inspector it opens and closes, as in Finder.
+                ToolbarItem(placement: .primaryAction) {
+                    Button(
+                        showsInspector ? "Hide Now Playing" : "Show Now Playing", systemImage: "sidebar.trailing"
+                    ) {
+                        withAnimation { showsInspector.toggle() }
+                    }
+                }
+            }
             .toolbar(removing: .title)  // the sidebar says where you are; the toolbar's middle is the player
             .frame(minWidth: 960, minHeight: 600)  // the toolbar's player and the inspector beside the content
             .inspector(isPresented: $showsInspector) {
@@ -272,6 +282,15 @@ final class Navigation {
     func show(_ destination: some Hashable) {
         if !tab.isLibrary { tab = libraryTop }
         paths[tab, default: NavigationPath()].append(destination)
+    }
+
+    /// Whether the tab showing has a screen to go back from: the library's tabs only, whose paths are kept here.
+    var canGoBack: Bool { paths[tab]?.isEmpty == false }
+
+    /// Back (⌘[): the screen under the one showing.
+    func back() {
+        guard canGoBack else { return }
+        paths[tab]?.removeLast()
     }
 
     /// Search Library: back to the top of the library, where its search is, and into it. A playlist of the sidebar

@@ -35,20 +35,59 @@ enum Layout: String {
     case grid
 }
 
-/// List or grid, both in sight with the current one selected.
+/// List or grid, both in sight with the current one selected; on the Mac, the grid's zoom beside them.
 struct LayoutPicker: View {
     @Binding var layout: Layout
 
     var body: some View {
-        Picker("Layout", selection: $layout.animation()) {
-            Label("List", systemImage: "list.bullet").tag(Layout.list)
-            Label("Grid", systemImage: "square.grid.2x2").tag(Layout.grid)
+        HStack(spacing: 12) {
+            #if os(macOS)
+                if layout == .grid { GridZoom.Buttons() }
+            #endif
+            Picker("Layout", selection: $layout.animation()) {
+                Label("List", systemImage: "list.bullet").tag(Layout.list)
+                Label("Grid", systemImage: "square.grid.2x2").tag(Layout.grid)
+            }
+            .pickerStyle(.segmented)
+            .labelStyle(.iconOnly)
         }
-        .pickerStyle(.segmented)
-        .labelStyle(.iconOnly)
         .controlSize(.small)
         .fixedSize()
     }
+}
+
+/// How large the grid's covers are, zoomed on the Mac with − and + or ⌘− and ⌘+ and remembered (D15); the iPhone and
+/// the iPad keep the standard size.
+enum GridZoom {
+    static let key = "grid.coverWidth"
+    static let standard = 150
+    /// The covers' smallest width at each step.
+    static let widths = [110, 130, 150, 180, 220, 270]
+
+    /// The width `steps` away from `width`, within `widths`.
+    static func zoom(_ width: Int, by steps: Int) -> Int {
+        let current = widths.firstIndex { $0 >= width } ?? widths.count - 1
+        return widths[min(max(current + steps, 0), widths.count - 1)]
+    }
+
+    static func canZoom(_ width: Int, by steps: Int) -> Bool { zoom(width, by: steps) != width }
+
+    #if os(macOS)
+        struct Buttons: View {
+            @AppStorage(GridZoom.key) private var width = GridZoom.standard
+
+            var body: some View {
+                ControlGroup {
+                    Button("Zoom Out", systemImage: "minus") { width = zoom(width, by: -1) }
+                        .disabled(!canZoom(width, by: -1))
+                    Button("Zoom In", systemImage: "plus") { width = zoom(width, by: 1) }
+                        .disabled(!canZoom(width, by: 1))
+                }
+                .labelStyle(.iconOnly)
+                .animation(.default, value: width)
+            }
+        }
+    #endif
 }
 
 /// How the folders shelf is sorted.
@@ -105,9 +144,11 @@ struct SortMenu<Order: SortOrder>: View {
 
     var body: some View {
         Menu {
+            // Inline: in a menu, a picker is otherwise a submenu on the Mac.
             Picker("Sort By", selection: $order.animation()) {
                 ForEach(Order.allCases, id: \.self) { Text($0.label) }
             }
+            .pickerStyle(.inline)
         } label: {
             Label(order.label, systemImage: "arrow.up.arrow.down").font(.footnote.weight(.medium))
         }
@@ -321,6 +362,7 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
     /// Below the playlists: loose tracks, or what to show when there's nothing.
     @ViewBuilder var footer: () -> Footer
 
+    @AppStorage(GridZoom.key) private var coverWidth = GridZoom.standard
     @State private var position = ScrollPosition()
     /// The pinned header's height: a jump lands this far down, below it.
     @State private var headerHeight: CGFloat = 0
@@ -369,7 +411,9 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
                     switch layout {
                     case .grid:
                         LazyVGrid(
-                            columns: [GridItem(.adaptive(minimum: 150), spacing: 16, alignment: .top)], spacing: 20
+                            columns: [
+                                GridItem(.adaptive(minimum: CGFloat(coverWidth)), spacing: 16, alignment: .top)
+                            ], spacing: 20
                         ) {
                             ForEach(data, content: tile)
                         }

@@ -18,6 +18,8 @@ struct PlayerToolbar: ToolbarContent {
             Button("Next", systemImage: "forward.fill") { player.next() }.disabled(idle)
             RepeatButton(player: player).disabled(idle)
         }
+        // The Back button that follows, in a group of its own.
+        ToolbarSpacer(.fixed, placement: .navigation)
         ToolbarItem(placement: .principal) {
             TrackDisplay(player: player)
         }
@@ -61,7 +63,8 @@ private struct TrackDisplay: View {
             }
         }
         .padding(.horizontal, 6)
-        .frame(width: 460)
+        // Narrower in a narrow window, instead of hidden under the toolbar's overflow menu.
+        .frame(minWidth: 240, idealWidth: 460, maxWidth: 460)
     }
 }
 
