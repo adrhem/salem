@@ -12,6 +12,7 @@ struct SalemApp: App {
     @Environment(\.scenePhase) private var scenePhase
     #if os(macOS)
         @AppStorage(MacWindow.floatsKey) private var miniPlayerFloats = true
+        @AppStorage(MacWindow.menuBarKey) private var showsInMenuBar = true
     #endif
 
     var body: some Scene {
@@ -58,6 +59,19 @@ struct SalemApp: App {
             }
             .defaultSize(width: 640, height: 480)
             .keyboardShortcut("t")
+            // The mini player, from the menu bar; Settings › Appearance takes it out. Written only when it changes: bound
+            // straight to `@AppStorage`, the scenes updated endlessly and Salem stopped responding at launch.
+            MenuBarExtra(
+                "Salem", systemImage: "music.note",
+                isInserted: Binding {
+                    showsInMenuBar
+                } set: {
+                    if $0 != showsInMenuBar { showsInMenuBar = $0 }
+                }
+            ) {
+                MiniPlayerWindow(pins: false).environment(appDelegate)
+            }
+            .menuBarExtraStyle(.window)
         #endif
     }
 }

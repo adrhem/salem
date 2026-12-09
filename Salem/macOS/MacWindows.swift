@@ -10,6 +10,8 @@ enum MacWindow {
     static let visualizer = "visualizer"
     /// Whether the mini player floats above every window, remembered (D15).
     static let floatsKey = "miniPlayer.floats"
+    /// Whether the mini player is in the menu bar too (Settings › Appearance), on unless turned off (D15).
+    static let menuBarKey = "menuBar.shows"
 
     /// Brings a library window to the front, or opens one if all are closed.
     @MainActor static func showMain(_ openWindow: OpenWindowAction) {
@@ -38,6 +40,8 @@ struct MainWindowCommand: Commands {
 /// A small window of its own, in the spirit of the desktop players that lived above everything else: the cover or the
 /// visualizer, the track, its position and the playback controls. Our own design (plan D24).
 struct MiniPlayerWindow: View {
+    /// Whether it offers Float on Top: not in the menu bar.
+    var pins = true
     @Environment(AppDelegate.self) private var app
     @AppStorage(MacWindow.floatsKey) private var floats = true
     @AppStorage(Accent.key) private var accent = Accent.red
@@ -75,14 +79,18 @@ struct MiniPlayerWindow: View {
         .padding(12)
         .frame(width: 400, height: 120)
         .overlay(alignment: .topTrailing) {
-            Toggle("Float on Top", systemImage: floats ? "pin.fill" : "pin", isOn: $floats)
-                .toggleStyle(.button)
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
-                .foregroundStyle(floats ? AnyShapeStyle(accent.color) : AnyShapeStyle(.secondary))
-                .padding(6)
+            if pins { pin }
         }
         .tint(accent.color)
+    }
+
+    private var pin: some View {
+        Toggle("Float on Top", systemImage: floats ? "pin.fill" : "pin", isOn: $floats)
+            .toggleStyle(.button)
+            .labelStyle(.iconOnly)
+            .buttonStyle(.borderless)
+            .foregroundStyle(floats ? AnyShapeStyle(accent.color) : AnyShapeStyle(.secondary))
+            .padding(6)
     }
 }
 

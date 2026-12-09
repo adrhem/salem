@@ -97,6 +97,31 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
         func applicationWillTerminate(_ notification: Notification) {
             player?.save()
         }
+
+        /// The Dock icon's menu, as Music's: the track, then Play or Pause, Next and Previous.
+        func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+            guard let player, let id = player.queue?.current else { return nil }
+            let menu = NSMenu()
+            if let track = track(id) {
+                // No action: shown dimmed, as a heading.
+                let title = [track.title ?? String(localized: "Untitled"), track.artist].compactMap(\.self)
+                menu.addItem(withTitle: title.joined(separator: " — "), action: nil, keyEquivalent: "")
+                menu.addItem(.separator())
+            }
+            let pauses = player.isPlaying || player.fetching != nil
+            for (title, action) in [
+                (pauses ? String(localized: "Pause") : String(localized: "Play"), #selector(dockPlayPause)),
+                (String(localized: "Next"), #selector(dockNext)),
+                (String(localized: "Previous"), #selector(dockPrevious)),
+            ] {
+                menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
+            }
+            return menu
+        }
+
+        @objc private func dockPlayPause() { player?.togglePlayPause() }
+        @objc private func dockNext() { player?.next() }
+        @objc private func dockPrevious() { player?.previous() }
     #endif
 
     private func launch() {
