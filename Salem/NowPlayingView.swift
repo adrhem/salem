@@ -235,8 +235,13 @@ struct NowPlayingView: View {
 struct NowPlayingArtwork: View {
     let track: Track
     let isPlaying: Bool
+    /// The Mac's picker under it; the mini player has no room for one (its context menu picks).
+    var picksPage = true
     @Environment(AppDelegate.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    #if os(macOS)
+        @Environment(\.openWindow) private var openWindow
+    #endif
     /// Remembered (D15).
     @AppStorage("nowPlaying.page") private var page = Page.cover
     @State private var showsCover = false
@@ -276,22 +281,28 @@ struct NowPlayingArtwork: View {
                 VStack {
                     switch page {
                     case .cover: cover
-                    case .oscilloscope:
-                        Oscilloscope(engine: engine, isPlaying: isPlaying).contextMenu {
-                            pagePicker.pickerStyle(.inline)
-                        }
-                    case .spectrum:
-                        SpectrumAnalyzer(engine: engine, isPlaying: isPlaying).contextMenu {
-                            pagePicker.pickerStyle(.inline)
-                        }
+                    case .oscilloscope: visualizer(Oscilloscope(engine: engine, isPlaying: isPlaying))
+                    case .spectrum: visualizer(SpectrumAnalyzer(engine: engine, isPlaying: isPlaying))
                     }
-                    pagePicker.pickerStyle(.segmented).labelStyle(.iconOnly).labelsHidden()
+                    if picksPage { pagePicker.pickerStyle(.segmented).labelStyle(.iconOnly).labelsHidden() }
                 }
             #endif
         } else {
             cover
         }
     }
+
+    #if os(macOS)
+        /// A double click, or its context menu, opens it in a window of its own (`VisualizerWindow`).
+        private func visualizer(_ view: some View) -> some View {
+            view
+                .onTapGesture(count: 2) { openWindow(id: MacWindow.visualizer) }
+                .contextMenu {
+                    pagePicker.pickerStyle(.inline)
+                    Button("Open in Window", systemImage: "macwindow") { openWindow(id: MacWindow.visualizer) }
+                }
+        }
+    #endif
 
     private var pagePicker: some View {
         Picker("Show", selection: $page) {

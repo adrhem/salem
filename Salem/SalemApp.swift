@@ -10,6 +10,9 @@ struct SalemApp: App {
         @NSApplicationDelegateAdaptor private var appDelegate: AppDelegate
     #endif
     @Environment(\.scenePhase) private var scenePhase
+    #if os(macOS)
+        @AppStorage(MacWindow.floatsKey) private var miniPlayerFloats = true
+    #endif
 
     var body: some Scene {
         WindowGroup {
@@ -36,6 +39,18 @@ struct SalemApp: App {
             Settings {
                 MacSettings().environment(appDelegate)
             }
+            // Window › Mini Player (⌥⌘M) and Window › Visualizer (plan D30).
+            Window("Mini Player", id: MacWindow.miniPlayer) {
+                MiniPlayerWindow().environment(appDelegate)
+            }
+            .windowStyle(.hiddenTitleBar)
+            .windowResizability(.contentSize)
+            .windowLevel(miniPlayerFloats ? .floating : .normal)
+            .keyboardShortcut("m", modifiers: [.option, .command])
+            Window("Visualizer", id: MacWindow.visualizer) {
+                VisualizerWindow().environment(appDelegate)
+            }
+            .defaultSize(width: 640, height: 480)
         #endif
     }
 }
