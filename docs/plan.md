@@ -2,7 +2,7 @@
 
 Why each decision was made, and the phases still to do. The short version of each decision is the Decision log in [AGENTS.md](../AGENTS.md); what was built lives in the code and in each phase's pull request.
 
-**Status:** Phases 0–13 done; Salem's CarPlay screens wait for Apple's entitlement (D11). Next: 14 (Mac), 15 (sync between devices, so the Mac doesn't start empty), 16 (Apple Watch), 17 (release, waiting for the app icon).
+**Status:** Phases 0–14 done; Salem's CarPlay screens wait for Apple's entitlement (D11). Next: 15 (sync between devices, so the Mac doesn't start empty), 16 (Apple Watch), 17 (release, waiting for the app icon).
 
 Reference toolchain: Xcode 27.2, Swift 6.4, iOS 27.2.
 
@@ -192,16 +192,16 @@ protocol AudioFileFormat {
 - **Now Playing** opens full screen on the iPad (a button in its corner makes it a sheet, remembered, for whoever wants it discreet), in two columns where there's width: the cover or visualizer beside the controls, and Up Next or the lyrics as a panel, picked with the same bottom-bar buttons that open them as sheets on the iPhone (D27). No volume slider, no tab of file details (the format badge has them). Now Playing docked as a side column while browsing waits until the two-column sheet has been used on an iPad: it would keep the visualizer drawing, and an iPad in portrait is still regular width.
 - **Navigation per window:** iPadOS offers a new window (the scene manifest allows several, for CarPlay), so the tab and the screens open belong to each window, not to the app.
 - **Mac:** a native SwiftUI app from the same target (XcodeGen's `supportedDestinations`), not Mac Catalyst, which reads as a large iPad: menus, keyboard shortcuts and windows as a Mac app has them. macOS 27, so Apple silicon only. SalemKit already builds and tests on macOS; iOS-only code (`AVAudioSession`, CarPlay, UIKit) stays behind `#if os(iOS)`. Music comes from Sources as on the iPhone (D8 unchanged), not from a local folder read in place: the library lives on the user's server.
-- **Bit-perfect on the Mac** (spike): iOS follows the file's sample rate (Phase 6's logs), but macOS keeps the output device's rate and resamples. A player for a DAC sets the device's nominal rate per track (`kAudioDevicePropertyNominalSampleRate`); a change of rate between tracks costs a gap, accepted.
+- **Bit-perfect on the Mac:** iOS follows the file's sample rate (Phase 6's logs), but macOS keeps the output device's rate and resamples. So Salem sets the device's nominal rate (`kAudioDevicePropertyNominalSampleRate`) to each track's as it becomes the current one, when the device offers it; a change of rate between tracks costs a gap, accepted. It changes the device for every app, so it's a setting (Match Sample Rate, on). ReplayGain still scales the samples: bit-perfect needs it off.
 - **The Mac's window** (Phase 14; from wireframes taken as suggestions):
   - The iPad's sidebar as it is.
   - The toolbar is the player, as Music's: shuffle, previous, play, next, repeat, the current track with its scrubber and format badge, AirPlay, search (⌘F). Always in sight, so the window has no bottom bar for what plays and no full-screen Now Playing.
   - Now Playing is the inspector: the cover or the visualizer (the iPhone's pages) over Up Next or the lyrics, shown and hidden with the system's inspector command. Drawing only while it's open keeps D30's worry about the visualizer away.
-  - Track lists are a `Table`: columns that hide (ReplayGain hidden by default), double click plays, several rows selected for the context menu. **No sorting by column:** a playlist's order is its rule (D10, D21), and a sorted view would lie about what plays next. The album grid stays as on the iPad.
+  - Track lists are a `Table`: columns that hide (ReplayGain hidden by default), double click plays, several rows selected for the context menu, Delete and dragging edit a custom playlist. **No sorting by column:** a playlist's order is its rule (D10, D21), and a sorted view would lie about what plays next. The album grid stays as on the iPad. A table can't sit in a list, so a folder with subfolders keeps the iPhone's list (`ponytail:`).
   - Settings in its own window (⌘,), a tab for each of the iPhone's screens (Playback, Sync, Visualizer, Appearance) with the same forms; About in the app menu; Sources stay in the sidebar.
   - **A mini player window**, in the spirit of the old desktop players that lived in a small window above everything: the cover or the visualizer, the track, the scrubber and the transport, with Float on Top. Our own design (D24), never a classic player's skin.
   - **No volume slider and no volume shortcuts:** the app's volume scales the samples, which breaks bit-perfect; the keyboard's volume keys and Control Center change the device's. No file details tab, as on the iPad.
-  - The visualizer in a window of its own (full screen on a second display), opened with a double click on it: optional, last.
+  - The visualizer in a window of its own (full screen on a second display), opened with a double click on it.
   - A menu bar extra is left as an idea: the media keys and Control Center's Now Playing already control Salem from anywhere.
 - **Apple Watch:** a remote for the iPhone through WatchConnectivity: Now Playing (play/pause, previous, next, shuffle, repeat) and the Playlists shelf to start one. No playback or music on the watch. watchOS's own Now Playing already controls Salem with no code; the app adds shuffle, repeat and choosing what plays.
 - Minimum versions with D1: macOS 27, watchOS 27.
@@ -250,18 +250,11 @@ Ordered by dependency. Every step leaves something verifiable and a proposed com
 | 11 | WAV, AIFF and MP3; embedded lyrics; Spanish; credentials only when the server asks | D7, D26–D28 |
 | 12 | Subsonic servers (Navidrome, Gonic) as a second backend; the shared HTTP module; several clouds through rclone's `union` | D29 |
 | 13 | iPad: a sidebar of shelves and playlists where there's width, navigation per window, Now Playing full screen in two columns, a Controls menu with keyboard shortcuts | D30 |
+| 14 | Mac: a native app from the same target; the toolbar as the player, Now Playing in the inspector, tables, Settings and About, the mini player and visualizer windows, the output following each track's sample rate | D30 |
+
+**Left open from Phase 14:** with a USB DAC, check that Match Sample Rate sets it to each track's rate from the sandbox (Audio MIDI Setup shows it), that an album at one rate stays gapless, and how long the gap is when the rate changes.
 
 **Left open from Phase 6:** once Apple approves the CarPlay entitlement, see Salem's screens (tabs, covers, playing marks, Up Next; one tap on shuffle or repeat changes it once), launch the app only from CarPlay and check the queue and position, then drop the `[sdk=iphonesimulator*]` condition. In a car, check that previous on the steering wheel goes back a track (the log shows which command arrives).
-
-### Phase 14: Mac (D30)
-- [ ] Spike: bit-perfect output (D30) on this Mac with a USB DAC.
-- [ ] The macOS destination in `project.yml`; `#if os(iOS)` around the app delegate, background tasks, CarPlay and the audio session; covers through ImageIO instead of `UIImage`, the pasteboard, the screen's refresh rate and the device's symbol in Sources per platform; AirPlay's picker as an `NSViewRepresentable`; the sandbox's entitlements (outgoing connections); `make mac` and `make run-mac`; CI builds it. The Keychain stays the file-based one on the Mac: the sandbox keeps each app's items apart, and the data protection keychain would need a provisioning profile. Download on Wi-Fi Only already lets a Mac on Ethernet through: it looks at whether the network is expensive (a Personal Hotspot is).
-- [ ] The window: the toolbar as the player, Now Playing as the inspector (D30).
-- [ ] Track lists as a `Table` in albums, folders and playlists.
-- [ ] Mac conventions: Settings as a scene with a tab per screen, About in the app menu, the Controls menu (Phase 13), media keys and Control Center through `MPRemoteCommandCenter` as today.
-- [ ] The mini player window, Float on Top.
-- [ ] Optional: the visualizer in a window of its own.
-- **Verify:** on the maintainer's Mac: a WebDAV source syncs, a track on demand plays, an album is gapless, the media keys work, the visualizer draws in the inspector and the mini player, the DAC follows each track's rate.
 
 ### Phase 15: Sync between devices (D31)
 - [ ] Migration `v9`: UUIDs for sources and playlists, the device's own UUID, other devices' plays in a table of their own; Most Played and Least Played First read it.
