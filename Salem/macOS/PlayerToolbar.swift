@@ -18,16 +18,19 @@ struct PlayerToolbar: ToolbarContent {
             Button("Next", systemImage: "forward.fill") { player.next() }.disabled(idle)
             RepeatButton(player: player).disabled(idle)
         }
-        ToolbarItem(placement: .principal) {
+        // At the leading edge too: under a sidebar, the principal and trailing places drop or overflow a view this wide
+        // whatever the window's width.
+        ToolbarItem(placement: .navigation) {
             TrackDisplay(player: player)
         }
-        ToolbarItem(placement: .primaryAction) {
+        .sharedBackgroundVisibility(.hidden)  // a display, not a button among the controls
+        ToolbarItem(placement: .navigation) {
             AirPlayButton(activeTint: accent.color).frame(width: 28, height: 28)
         }
     }
 }
 
-/// What plays, in the toolbar's middle: the cover, the title and artist, the position and the format.
+/// What plays, beside the controls: the cover, the title and artist, the position and the format.
 private struct TrackDisplay: View {
     let player: PlaybackController
     @Environment(AppDelegate.self) private var app
@@ -61,7 +64,8 @@ private struct TrackDisplay: View {
             }
         }
         .padding(.horizontal, 6)
-        .frame(width: 460)
+        // The toolbar gives it its ideal width: room left for a playlist's Rules and ··· beside the inspector.
+        .frame(minWidth: 240, idealWidth: 380, maxWidth: 380)
     }
 }
 

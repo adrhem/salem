@@ -14,15 +14,25 @@ struct LibraryView<Root: View>: View {
     var body: some View {
         NavigationStack(path: navigation.path(of: tab)) {
             root
-                .navigationDestination(for: PlaylistSource.self) { source in
-                    switch source {
-                    case .folder(let sourceID, let path): FolderView(folder: Folder(sourceID: sourceID, path: path))
-                    case .album(let id): AlbumView(id: id)
-                    case .custom: CustomPlaylistView(source: source)
-                    case .mostPlayed: MostPlayedView()
-                    }
-                }
-                .navigationDestination(for: Artist.self) { ArtistView(artist: $0) }
+                .navigationDestination(for: PlaylistSource.self) { PlaylistScreen(source: $0) }
+                .navigationDestination(for: Artist.self) { ArtistView(artist: $0).backButtonHiddenOnMac() }
+        }
+    }
+}
+
+/// A playlist's screen, opened in a library tab or as a sidebar's tab.
+struct PlaylistScreen: View {
+    let source: PlaylistSource
+
+    // The Mac's Back hidden on each screen, not around the switch: on a `Group` around it, the Mac stopped opening
+    // them at all.
+    var body: some View {
+        switch source {
+        case .folder(let sourceID, let path):
+            FolderView(folder: Folder(sourceID: sourceID, path: path)).backButtonHiddenOnMac()
+        case .album(let id): AlbumView(id: id).backButtonHiddenOnMac()
+        case .custom: CustomPlaylistView(source: source).backButtonHiddenOnMac()
+        case .mostPlayed: MostPlayedView().backButtonHiddenOnMac()
         }
     }
 }
@@ -35,20 +45,59 @@ enum Layout: String {
     case grid
 }
 
-/// List or grid, both in sight with the current one selected.
+/// List or grid, both in sight with the current one selected; on the Mac, the grid's zoom beside them.
 struct LayoutPicker: View {
     @Binding var layout: Layout
 
     var body: some View {
-        Picker("Layout", selection: $layout.animation()) {
-            Label("List", systemImage: "list.bullet").tag(Layout.list)
-            Label("Grid", systemImage: "square.grid.2x2").tag(Layout.grid)
+        HStack(spacing: 12) {
+            #if os(macOS)
+                if layout == .grid { GridZoom.Buttons() }
+            #endif
+            Picker("Layout", selection: $layout.animation()) {
+                Label("List", systemImage: "list.bullet").tag(Layout.list)
+                Label("Grid", systemImage: "square.grid.2x2").tag(Layout.grid)
+            }
+            .pickerStyle(.segmented)
+            .labelStyle(.iconOnly)
         }
-        .pickerStyle(.segmented)
-        .labelStyle(.iconOnly)
         .controlSize(.small)
         .fixedSize()
     }
+}
+
+/// How large the grid's covers are, zoomed on the Mac with − and + or ⌘− and ⌘+ and remembered (D15); the iPhone and
+/// the iPad keep the standard size.
+enum GridZoom {
+    static let key = "grid.coverWidth"
+    static let standard = 150
+    /// The covers' smallest width at each step.
+    static let widths = [110, 130, 150, 180, 220, 270]
+
+    /// The width `steps` away from `width`, within `widths`.
+    static func zoom(_ width: Int, by steps: Int) -> Int {
+        let current = widths.firstIndex { $0 >= width } ?? widths.count - 1
+        return widths[min(max(current + steps, 0), widths.count - 1)]
+    }
+
+    static func canZoom(_ width: Int, by steps: Int) -> Bool { zoom(width, by: steps) != width }
+
+    #if os(macOS)
+        struct Buttons: View {
+            @AppStorage(GridZoom.key) private var width = GridZoom.standard
+
+            var body: some View {
+                ControlGroup {
+                    Button("Zoom Out", systemImage: "minus") { width = zoom(width, by: -1) }
+                        .disabled(!canZoom(width, by: -1))
+                    Button("Zoom In", systemImage: "plus") { width = zoom(width, by: 1) }
+                        .disabled(!canZoom(width, by: 1))
+                }
+                .labelStyle(.iconOnly)
+                .animation(.default, value: width)
+            }
+        }
+    #endif
 }
 
 /// How the folders shelf is sorted.
@@ -105,9 +154,11 @@ struct SortMenu<Order: SortOrder>: View {
 
     var body: some View {
         Menu {
+            // Inline: in a menu, a picker is otherwise a submenu on the Mac.
             Picker("Sort By", selection: $order.animation()) {
                 ForEach(Order.allCases, id: \.self) { Text($0.label) }
             }
+            .pickerStyle(.inline)
         } label: {
             Label(order.label, systemImage: "arrow.up.arrow.down").font(.footnote.weight(.medium))
         }
@@ -148,6 +199,35 @@ struct PlayNextButton: View {
         if let player = app.player, player.playlist?.source == source, player.queue?.current != track {
             Button("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") { player.playNext(track) }
         }
+    }
+}
+
+/// A song's Go to Album and Go to Artist, as in Now Playing; not to the album it's listed in.
+struct GoToButtons: View {
+    let track: TrackID
+    /// The playlist it's listed in, if any.
+    var source: PlaylistSource?
+    @Environment(AppDelegate.self) private var app
+    @Environment(Navigation.self) private var navigation
+
+    var body: some View {
+        // ponytail: shown for any song with an album, found on a click; one whose album or artist is gone (hidden
+        // from Albums, plan D19) opens nothing. Finding them as the menu opens would hide those.
+        if let album = app.track(track)?.albumKey {
+            if source != .album(id: album) {
+                Button("Go to Album", systemImage: "square.stack") {
+                    go { try await $0.album(album).map { PlaylistSource.album(id: $0.id) } }
+                }
+            }
+            Button("Go to Artist", systemImage: "music.microphone") { go { try await $0.artist(of: album) } }
+        }
+    }
+
+    private func go<Destination: Hashable & Sendable>(
+        to find: @escaping @Sendable (LibraryDatabase) async throws -> Destination?
+    ) {
+        guard let database = app.scanner?.database else { return }
+        Task { if let destination = try? await find(database) { navigation.show(destination) } }
     }
 }
 
@@ -321,6 +401,7 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
     /// Below the playlists: loose tracks, or what to show when there's nothing.
     @ViewBuilder var footer: () -> Footer
 
+    @AppStorage(GridZoom.key) private var coverWidth = GridZoom.standard
     @State private var position = ScrollPosition()
     /// The pinned header's height: a jump lands this far down, below it.
     @State private var headerHeight: CGFloat = 0
@@ -369,7 +450,9 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
                     switch layout {
                     case .grid:
                         LazyVGrid(
-                            columns: [GridItem(.adaptive(minimum: 150), spacing: 16, alignment: .top)], spacing: 20
+                            columns: [
+                                GridItem(.adaptive(minimum: CGFloat(coverWidth)), spacing: 16, alignment: .top)
+                            ], spacing: 20
                         ) {
                             ForEach(data, content: tile)
                         }
@@ -687,8 +770,9 @@ struct PlaylistShelf<Header: View>: View {
             }
         }
         .refreshable { await app.refresh() }
-        // Again when a scan changed the library, the shelf changed or another playlist starts playing.
-        .task(id: [AnyHashable(app.libraryRevision), app.listed, app.player?.playlist?.id, period]) {
+        // Again when a scan changed the library or the shelf changed. Not as another playlist starts playing: its new
+        // place shows when the shelf does again, instead of under the pointer that played it.
+        .task(id: [AnyHashable(app.libraryRevision), app.listed, period]) {
             let mostPlayed = try? await app.scanner?.database.summary(
                 of: .mostPlayed(period: app.shelfPeriod(picked: period)))
             let loaded = (try? await app.scanner?.database.listedPlaylists()) ?? []
@@ -883,6 +967,7 @@ struct TrackList: View {
                 .contextMenu {
                     PlayNextButton(source: .folder(folder), track: entry.track.blobID)
                     AddToPlaylistMenu(addition: .tracks([entry.track.blobID]))
+                    GoToButtons(track: entry.track.blobID)
                 }
             }
         }
@@ -1030,6 +1115,9 @@ struct SongRow: View {
                 available: app.canPlay(track.blobID))
         }
         .tint(.primary)
-        .contextMenu { AddToPlaylistMenu(addition: .tracks([track.blobID])) }
+        .contextMenu {
+            AddToPlaylistMenu(addition: .tracks([track.blobID]))
+            GoToButtons(track: track.blobID)
+        }
     }
 }

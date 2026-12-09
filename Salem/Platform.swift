@@ -88,6 +88,24 @@ extension View {
         #endif
     }
 
+    /// The Mac's toolbar has a Back button of its own, ahead of the player (`MacRoot`).
+    func backButtonHiddenOnMac() -> some View {
+        #if os(macOS)
+            navigationBarBackButtonHidden()
+        #else
+            self
+        #endif
+    }
+
+    /// A sheet's size on the Mac, where a sheet is as large as its content and a list or form has none of its own.
+    func sheetSizeOnMac(width: CGFloat = 520, height: CGFloat = 480) -> some View {
+        #if os(macOS)
+            frame(minWidth: width, idealWidth: width, minHeight: height, idealHeight: height)
+        #else
+            self
+        #endif
+    }
+
     /// The keyboard for an address.
     func urlKeyboard() -> some View {
         #if os(iOS)

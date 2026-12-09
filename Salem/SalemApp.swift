@@ -12,10 +12,11 @@ struct SalemApp: App {
     @Environment(\.scenePhase) private var scenePhase
     #if os(macOS)
         @AppStorage(MacWindow.floatsKey) private var miniPlayerFloats = true
+        @AppStorage(MacWindow.menuBarKey) private var showsInMenuBar = true
     #endif
 
     var body: some Scene {
-        WindowGroup {
+        WindowGroup(id: "main") {  // `MacWindow.main`: Window › Salem finds it by this
             RootView()
                 .environment(appDelegate)
         }
@@ -23,6 +24,7 @@ struct SalemApp: App {
             AppCommands(app: appDelegate)
             #if os(macOS)
                 InspectorCommands()  // View › Show Inspector, for Now Playing (plan D30)
+                MainWindowCommand()
                 CommandGroup(replacing: .appInfo) { Button("About Salem") { AboutPanel.show() } }
             #endif
         }
@@ -44,18 +46,32 @@ struct SalemApp: App {
             Settings {
                 MacSettings().environment(appDelegate)
             }
-            // Window › Mini Player (⌥⌘M) and Window › Visualizer (plan D30).
+            // Window › Mini Player (⇧⌘M) and Window › Visualizer (⌘T), as in Music (plan D30); ⌥⌘M is Minimize All.
             Window("Mini Player", id: MacWindow.miniPlayer) {
                 MiniPlayerWindow().environment(appDelegate)
             }
             .windowStyle(.hiddenTitleBar)
             .windowResizability(.contentSize)
             .windowLevel(miniPlayerFloats ? .floating : .normal)
-            .keyboardShortcut("m", modifiers: [.option, .command])
+            .keyboardShortcut("m", modifiers: [.shift, .command])
             Window("Visualizer", id: MacWindow.visualizer) {
                 VisualizerWindow().environment(appDelegate)
             }
             .defaultSize(width: 640, height: 480)
+            .keyboardShortcut("t")
+            // The mini player, from the menu bar; Settings › Appearance takes it out. Written only when it changes: bound
+            // straight to `@AppStorage`, the scenes updated endlessly and Salem stopped responding at launch.
+            MenuBarExtra(
+                "Salem", systemImage: "music.note",
+                isInserted: Binding {
+                    showsInMenuBar
+                } set: {
+                    if $0 != showsInMenuBar { showsInMenuBar = $0 }
+                }
+            ) {
+                MiniPlayerWindow(pins: false).environment(appDelegate)
+            }
+            .menuBarExtraStyle(.window)
         #endif
     }
 }
@@ -66,6 +82,9 @@ private struct AppCommands: Commands {
     let app: AppDelegate
     /// The window in front: Search Library opens its search.
     @FocusedValue(Navigation.self) private var navigation
+    #if os(macOS)
+        @AppStorage(GridZoom.key) private var gridCoverWidth = GridZoom.standard
+    #endif
 
     var body: some Commands {
         CommandMenu("Controls") {
@@ -104,6 +123,21 @@ private struct AppCommands: Commands {
                 }
                 .disabled(idle)
             }
+        }
+        // View: Back, and the grid's zoom on the Mac.
+        CommandGroup(before: .toolbar) {
+            Button("Back") { navigation?.back() }
+                .keyboardShortcut("[")
+                .disabled(navigation?.canGoBack != true)
+            #if os(macOS)
+                Button("Zoom In") { gridCoverWidth = GridZoom.zoom(gridCoverWidth, by: 1) }
+                    .keyboardShortcut("+")
+                    .disabled(!GridZoom.canZoom(gridCoverWidth, by: 1))
+                Button("Zoom Out") { gridCoverWidth = GridZoom.zoom(gridCoverWidth, by: -1) }
+                    .keyboardShortcut("-")
+                    .disabled(!GridZoom.canZoom(gridCoverWidth, by: -1))
+            #endif
+            Divider()
         }
         CommandGroup(after: .textEditing) {
             Button("Search Library") { navigation?.search() }

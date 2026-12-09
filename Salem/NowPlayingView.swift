@@ -4,6 +4,10 @@ import SalemLibrary
 import SalemPlayback
 import SwiftUI
 
+#if os(macOS)
+    import AppKit
+#endif
+
 /// The current track, large. One kind of element per level (AGENTS.md, Now Playing layout): the cover; title, artist
 /// (a link to their albums) and album; the position with the format beside it; the playback controls; and a bottom
 /// bar of ways out (Up Next, AirPlay, lyrics, a menu of actions). The cover takes the room that's left, so the rest fits an iPhone SE.

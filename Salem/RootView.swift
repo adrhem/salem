@@ -5,7 +5,8 @@ import SalemSync
 import SwiftUI
 
 /// The app's tabs, with the player docked above the tab bar while something is queued. Where there's width, a sidebar
-/// instead: the shelves and each custom playlist are tabs of their own (plan D30).
+/// instead: the shelves and each playlist of the Playlists shelf are tabs of their own (plan D30). The Mac's window is
+/// its own (`MacRoot`); what's presented over either lives here.
 struct RootView: View {
     @Environment(AppDelegate.self) private var app
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -21,157 +22,160 @@ struct RootView: View {
     @AppStorage("nowPlaying.fullScreen") private var prefersFullScreen = true
     /// Now Playing closed to open again in the other style (`resize`).
     @State private var resizing = false
-    /// The Mac's inspector, Now Playing (plan D30): this window's, open unless closed.
-    @SceneStorage("showsInspector") private var showsInspector = true
     /// New Playlist in the sidebar: its alert lives here, since a section's action can't present one.
     @State private var namingPlaylist = false
+    @AppStorage(RootView.playlistOrderKey) private var playlistOrder = Data()
     /// A package opened in Salem, waiting to be confirmed; why one couldn't be imported.
     @State private var pendingImport: URL?
     @State private var importFailure: String?
 
     var body: some View {
-        TabView(selection: $navigation.tab) {
-            if isWide {
-                // Loose tabs, not a section: with the sidebar hidden, the tab bar shows a section as one tab that
-                // opens its first.
-                ForEach(Shelf.allCases, id: \.self) { shelf in
-                    Tab(value: AppTab.shelf(shelf)) {
-                        LibraryView(tab: .shelf(shelf)) { LibraryHome(fixed: shelf) }
-                    } label: {
-                        Label {
-                            Text(shelf.title)
-                        } icon: {
-                            Image(systemName: shelf.systemImage)
+        window
+            .nameAlert("New Playlist", button: "Create", isPresented: $namingPlaylist) { name in
+                Task { await app.createPlaylist(named: name) }
+            }
+            .onChange(of: isWide, initial: true) { _, wide in navigation.adapt(wide: wide) }
+            .onChange(of: app.shelfPlaylists) {
+                // A playlist deleted or taken off the shelf: its tab is gone, back to the shelf it was on.
+                if case .playlist(let source) = navigation.tab,
+                    !app.shelfPlaylists.contains(where: { $0.source == source })
+                {
+                    navigation.tab = .shelf(.playlists)
+                }
+            }
+            .menuOrder(.fixed)  // New Playlist… first even in a menu that opens upward (iOS flips those by default)
+            #if os(iOS)
+                // The tabs shrink to one while scrolling down, back on scrolling up.
+                .tabBarMinimizeBehavior(.onScrollDown)
+                .tabViewBottomAccessory(isEnabled: app.player?.queue?.current != nil) {
+                    if let player = app.player {
+                        MiniPlayer(player: player) {
+                            (nowPlayingCovers, showsNowPlaying) = (isWide && prefersFullScreen, true)
                         }
                     }
                 }
-                // Never empty, so New Playlist is there from the first launch: Most Played is always listed here,
-                // unlike on the shelf, where it waits for a first play (plan D23).
-                TabSection("Playlists") {
-                    Tab("Most Played", systemImage: "chart.bar", value: AppTab.mostPlayed) {
-                        LibraryView(tab: .mostPlayed) { MostPlayedView() }
+                .sheet(isPresented: nowPlaying(fullScreen: false), onDismiss: reopen) {
+                    NowPlayingView(resize: sheetResize)
+                    .menuOrder(.fixed)
+                    .tint(accent.color)
+                    .presentationDragIndicator(.visible)  // the grabber: swipe down to close
+                }
+                .fullScreenCover(isPresented: nowPlaying(fullScreen: true), onDismiss: reopen) {
+                    NowPlayingView(coversScreen: true) { resize() }
+                    .menuOrder(.fixed)
+                    .tint(accent.color)
+                }
+            #endif
+            // "New Playlist…" from any "Add to Playlist" menu; Now Playing, a sheet over this, has its own.
+            .newPlaylistAlert(isActive: !showsNowPlaying)
+            .noticeBanner(isActive: !showsNowPlaying)  // Now Playing, a sheet over this, has its own
+            .onChange(of: navigation.showsSyncSettings) { _, shows in
+                #if os(iOS)
+                    if shows { (navigation.tab, showsNowPlaying) = (.settings, false) }
+                #else
+                    guard shows else { return }
+                    navigation.showsSyncSettings = false
+                    UserDefaults.standard.set(MacSettings.Tab.sync.rawValue, forKey: MacSettings.Tab.key)
+                    openSettings()
+                #endif
+            }
+            // A .salem package opened in Salem, from AirDrop or Finder, is imported once confirmed (plan D31): it may come
+            // from anyone, and it adds servers and changes rules.
+            .onOpenURL { url in
+                if url.pathExtension == SyncPackage.fileExtension { pendingImport = url }
+            }
+            .confirmationDialog(
+                "Import \u{201C}\(pendingImport?.deletingPathExtension().lastPathComponent ?? "")\u{201D}?",
+                isPresented: Binding {
+                    pendingImport != nil
+                } set: {
+                    if !$0 { pendingImport = nil }
+                },
+                titleVisibility: .visible, presenting: pendingImport
+            ) { url in
+                Button("Import") {
+                    Task {
+                        do { try await app.importPackage(at: url) } catch { importFailure = message(for: error) }
                     }
-                    .tabPlacement(.sidebarOnly)
-                    ForEach(sidebarPlaylists) { playlist in
-                        Tab(playlist.title, systemImage: "music.note.list", value: AppTab.playlist(playlist.source)) {
-                            LibraryView(tab: .playlist(playlist.source)) { CustomPlaylistView(source: playlist.source) }
+                }
+            } message: { _ in
+                Text("Its servers, playlists and plays join this library.")
+            }
+            .alert(
+                "Couldn\u{2019}t Import",
+                isPresented: Binding {
+                    importFailure != nil
+                } set: {
+                    if !$0 { importFailure = nil }
+                }
+            ) {
+            } message: {
+                Text(importFailure ?? "")
+            }
+            // Search Library (⌘F) from Now Playing: the search is behind it.
+            .onChange(of: navigation.pendingSearch) { _, pending in
+                if pending != nil { showsNowPlaying = false }
+            }
+            .environment(navigation)
+            .focusedSceneValue(navigation)  // for the menu bar's commands (`AppCommands`)
+            .tint(accent.color)
+    }
+
+    /// The iPhone's tabs, or the iPad's sidebar; the Mac's own window (`MacRoot`).
+    @ViewBuilder private var window: some View {
+        #if os(iOS)
+            TabView(selection: $navigation.tab) {
+                if isWide {
+                    // Loose tabs, not a section: with the sidebar hidden, the tab bar shows a section as one tab that
+                    // opens its first.
+                    ForEach(Shelf.allCases, id: \.self) { shelf in
+                        Tab(value: AppTab.shelf(shelf)) {
+                            LibraryView(tab: .shelf(shelf)) { LibraryHome(fixed: shelf) }
+                        } label: {
+                            Label {
+                                Text(shelf.title)
+                            } icon: {
+                                Image(systemName: shelf.systemImage)
+                            }
+                        }
+                    }
+                    // Never empty, so New Playlist is there from the first launch: Most Played is always listed here,
+                    // unlike on the shelf, where it waits for a first play (plan D23).
+                    TabSection("Playlists") {
+                        Tab("Most Played", systemImage: "chart.bar", value: AppTab.mostPlayed) {
+                            LibraryView(tab: .mostPlayed) { MostPlayedView() }
                         }
                         .tabPlacement(.sidebarOnly)
+                        ForEach(sidebarPlaylists) { playlist in
+                            Tab(
+                                playlist.title, systemImage: playlist.source.sidebarSymbol,
+                                value: AppTab.playlist(playlist.source)
+                            ) {
+                                LibraryView(tab: .playlist(playlist.source)) { PlaylistScreen(source: playlist.source) }
+                            }
+                            .tabPlacement(.sidebarOnly)
+                        }
+                    }
+                    .sectionActions {
+                        Button("New Playlist", systemImage: "plus") { namingPlaylist = true }
+                    }
+                    // The section and each of its tabs: the Playlists shelf stands for them in the tab bar.
+                    .tabPlacement(.sidebarOnly)
+                } else {
+                    Tab("Library", systemImage: "music.note.square.stack", value: .library) {
+                        LibraryView(tab: .library) { LibraryHome() }
                     }
                 }
-                .sectionActions {
-                    Button("New Playlist", systemImage: "plus") { namingPlaylist = true }
+                // In the sidebar, above the sections (iPadOS puts loose tabs first).
+                Tab("Sources", systemImage: "externaldrive", value: .sources) {
+                    NavigationStack(path: navigation.path(of: .sources)) { SourcesView() }
                 }
-                // The section and each of its tabs: the Playlists shelf stands for them in the tab bar.
-                .tabPlacement(.sidebarOnly)
-            } else {
-                Tab("Library", systemImage: "music.note.square.stack", value: .library) {
-                    LibraryView(tab: .library) { LibraryHome() }
-                }
-            }
-            // In the sidebar, above the sections (iPadOS puts loose tabs first).
-            Tab("Sources", systemImage: "externaldrive", value: .sources) { NavigationStack { SourcesView() } }
-            #if os(iOS)
-                // The Mac's Settings are a window of their own (⌘,).
                 Tab("Settings", systemImage: "gear", value: .settings) { NavigationStack { SettingsView() } }
-            #endif
-        }
-        .tabViewStyle(.sidebarAdaptable)
-        .nameAlert("New Playlist", button: "Create", isPresented: $namingPlaylist) { name in
-            Task { await app.createPlaylist(named: name) }
-        }
-        .onChange(of: isWide, initial: true) { _, wide in navigation.adapt(wide: wide) }
-        .onChange(of: app.customPlaylists) {
-            // A deleted playlist's tab is gone: back to the shelf it was on.
-            if case .playlist(let source) = navigation.tab,
-                !app.customPlaylists.contains(where: { $0.source == source })
-            {
-                navigation.tab = .shelf(.playlists)
             }
-        }
-        .menuOrder(.fixed)  // New Playlist… first even in a menu that opens upward (iOS flips those by default)
-        #if os(iOS)
-            .tabBarMinimizeBehavior(.onScrollDown)  // the tabs shrink to one while scrolling down, back on scrolling up
-            .tabViewBottomAccessory(isEnabled: app.player?.queue?.current != nil) {
-                if let player = app.player {
-                    MiniPlayer(player: player) {
-                        (nowPlayingCovers, showsNowPlaying) = (isWide && prefersFullScreen, true)
-                    }
-                }
-            }
-            .sheet(isPresented: nowPlaying(fullScreen: false), onDismiss: reopen) {
-                NowPlayingView(resize: sheetResize)
-                .menuOrder(.fixed)
-                .tint(accent.color)
-                .presentationDragIndicator(.visible)  // the grabber: swipe down to close
-            }
-            .fullScreenCover(isPresented: nowPlaying(fullScreen: true), onDismiss: reopen) {
-                NowPlayingView(coversScreen: true) { resize() }
-                .menuOrder(.fixed)
-                .tint(accent.color)
-            }
+            .tabViewStyle(.sidebarAdaptable)
         #else
-            .toolbar { if let player = app.player { PlayerToolbar(player: player) } }
-            .toolbar(removing: .title)  // the sidebar says where you are; the toolbar's middle is the player
-            .frame(minWidth: 960, minHeight: 600)  // the toolbar's player and the inspector beside the content
-            .inspector(isPresented: $showsInspector) {
-                NowPlayingInspector()
-                .inspectorColumnWidth(min: 260, ideal: 320, max: 480)
-            }
+            MacRoot(playlists: sidebarPlaylists, namingPlaylist: $namingPlaylist)
         #endif
-        // "New Playlist…" from any "Add to Playlist" menu; Now Playing, a sheet over this, has its own.
-        .newPlaylistAlert(isActive: !showsNowPlaying)
-        .noticeBanner(isActive: !showsNowPlaying)  // Now Playing, a sheet over this, has its own
-        .onChange(of: navigation.showsSyncSettings) { _, shows in
-            #if os(iOS)
-                if shows { (navigation.tab, showsNowPlaying) = (.settings, false) }
-            #else
-                guard shows else { return }
-                navigation.showsSyncSettings = false
-                UserDefaults.standard.set(MacSettings.Tab.sync.rawValue, forKey: MacSettings.Tab.key)
-                openSettings()
-            #endif
-        }
-        // A .salem package opened in Salem, from AirDrop or Finder, is imported once confirmed (plan D31): it may come
-        // from anyone, and it adds servers and changes rules.
-        .onOpenURL { url in
-            if url.pathExtension == SyncPackage.fileExtension { pendingImport = url }
-        }
-        .confirmationDialog(
-            "Import \u{201C}\(pendingImport?.deletingPathExtension().lastPathComponent ?? "")\u{201D}?",
-            isPresented: Binding {
-                pendingImport != nil
-            } set: {
-                if !$0 { pendingImport = nil }
-            },
-            titleVisibility: .visible, presenting: pendingImport
-        ) { url in
-            Button("Import") {
-                Task {
-                    do { try await app.importPackage(at: url) } catch { importFailure = message(for: error) }
-                }
-            }
-        } message: { _ in
-            Text("Its servers, playlists and plays join this library.")
-        }
-        .alert(
-            "Couldn\u{2019}t Import",
-            isPresented: Binding {
-                importFailure != nil
-            } set: {
-                if !$0 { importFailure = nil }
-            }
-        ) {
-        } message: {
-            Text(importFailure ?? "")
-        }
-        // Search Library (⌘F) from Now Playing: the search is behind it.
-        .onChange(of: navigation.pendingSearch) { _, pending in
-            if pending != nil { showsNowPlaying = false }
-        }
-        .environment(navigation)
-        .focusedSceneValue(navigation)  // for the menu bar's commands (`AppCommands`)
-        .tint(accent.color)
     }
 
     /// Switches Now Playing between full screen and a sheet, and remembers it: it closes, and opens again in the
@@ -209,16 +213,32 @@ struct RootView: View {
         }
     }
 
-    /// The custom playlists by name: a sidebar that reordered itself with every play would move under the pointer.
+    /// The Playlists shelf by name: a sidebar that reordered itself with every play would move under the pointer.
+    /// The Playlists shelf in the order dragged in the Mac's sidebar; those never dragged after them, by name.
     private var sidebarPlaylists: [PlaylistSummary] {
-        app.customPlaylists.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        let order = (try? JSONDecoder().decode([PlaylistSource].self, from: playlistOrder)) ?? []
+        let rank = Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: min)
+        return app.shelfPlaylists.sorted {
+            let (left, right) = (rank[$0.source] ?? .max, rank[$1.source] ?? .max)
+            return left != right ? left < right : $0.title.localizedStandardCompare($1.title) == .orderedAscending
+        }
+    }
+
+    /// The sidebar's playlists as last dragged (plan D15: a view preference, this device's own).
+    static let playlistOrderKey = "sidebar.playlistOrder"
+}
+
+extension PlaylistSource {
+    /// Its symbol in the sidebar: a custom playlist's, or a folder's.
+    var sidebarSymbol: String {
+        if case .folder = self { "folder" } else { "music.note.list" }
     }
 }
 
 enum AppTab: Hashable {
     /// The iPhone's Library, its shelves picked at the top.
     case library
-    /// A shelf, Most Played, or a custom playlist, in the sidebar.
+    /// A shelf, Most Played, or a playlist of the Playlists shelf, in the sidebar.
     case shelf(Shelf)
     case mostPlayed
     case playlist(PlaylistSource)
@@ -272,6 +292,15 @@ final class Navigation {
     func show(_ destination: some Hashable) {
         if !tab.isLibrary { tab = libraryTop }
         paths[tab, default: NavigationPath()].append(destination)
+    }
+
+    /// Whether the tab showing has a screen to go back from.
+    var canGoBack: Bool { paths[tab]?.isEmpty == false }
+
+    /// Back (⌘[): the screen under the one showing.
+    func back() {
+        guard canGoBack else { return }
+        paths[tab]?.removeLast()
     }
 
     /// Search Library: back to the top of the library, where its search is, and into it. A playlist of the sidebar

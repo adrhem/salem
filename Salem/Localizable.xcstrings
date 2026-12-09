@@ -640,6 +640,16 @@
         }
       }
     },
+    "Back" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atrás"
+          }
+        }
+      }
+    },
     "Bars" : {
       "localizations" : {
         "es" : {
@@ -1056,6 +1066,16 @@
         }
       }
     },
+    "Enter Full Screen" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entrar en pantalla completa"
+          }
+        }
+      }
+    },
     "Exit Full Screen" : {
       "localizations" : {
         "es" : {
@@ -1202,6 +1222,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ocultar de Álbumes"
+          }
+        }
+      }
+    },
+    "Hide Now Playing" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ocultar En reproducción"
           }
         }
       }
@@ -2452,6 +2482,16 @@
         }
       }
     },
+    "Remove Folder" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quitar carpeta"
+          }
+        }
+      }
+    },
     "Remove from Playlist" : {
       "localizations" : {
         "es" : {
@@ -2478,6 +2518,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Quitar servidor"
+          }
+        }
+      }
+    },
+    "Remove Server…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quitar servidor…"
           }
         }
       }
@@ -2581,6 +2631,9 @@
           }
         }
       }
+    },
+    "Salem" : {
+      "shouldTranslate" : false
     },
     "Salem plays your own FLAC, ALAC, AAC, MP3, WAV and AIFF files, fully offline. Every folder becomes a playlist." : {
       "localizations" : {
@@ -2718,6 +2771,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mostrar portada"
+          }
+        }
+      }
+    },
+    "Show in Menu Bar" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar en la barra de menús"
+          }
+        }
+      }
+    },
+    "Show Main Window" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar la ventana principal"
+          }
+        }
+      }
+    },
+    "Show Now Playing" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar En reproducción"
           }
         }
       }
@@ -3272,6 +3355,16 @@
         }
       }
     },
+    "Visualizer in Full Screen" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Visualizador en pantalla completa"
+          }
+        }
+      }
+    },
     "Waiting for Wi-Fi" : {
       "localizations" : {
         "es" : {
@@ -3368,6 +3461,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tu música vive aquí"
+          }
+        }
+      }
+    },
+    "Zoom In" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acercar"
+          }
+        }
+      }
+    },
+    "Zoom Out" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alejar"
           }
         }
       }

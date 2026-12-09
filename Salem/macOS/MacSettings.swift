@@ -6,6 +6,7 @@ import SwiftUI
 struct MacSettings: View {
     @AppStorage(Accent.key) private var accent = Accent.red
     @AppStorage(Tab.key) private var tab = Tab.playback
+    @AppStorage(MacWindow.menuBarKey) private var showsInMenuBar = true
 
     enum Tab: String {
         case playback, sync, visualizer, appearance
@@ -22,6 +23,7 @@ struct MacSettings: View {
             SwiftUI.Tab("Appearance", systemImage: "paintpalette", value: Tab.appearance) {
                 Form {
                     LabeledContent("Accent Color") { AccentPicker(accent: $accent).frame(width: 320) }
+                    Toggle("Show in Menu Bar", isOn: $showsInMenuBar)
                 }
             }
         }
