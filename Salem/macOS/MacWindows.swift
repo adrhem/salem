@@ -17,12 +17,40 @@ enum MacWindow {
     @MainActor static func showMain(_ openWindow: OpenWindowAction) {
         // SwiftUI names a group's windows after its ID: "main-AppWindow-1".
         let windows = NSApp.windows.filter { $0.identifier?.rawValue.hasPrefix(main + "-") == true }
+        NSApp.activate()  // from the menu bar's icon, Salem may be behind
         if let window = windows.first(where: \.isVisible) ?? windows.first(where: \.isMiniaturized) {
             if window.isMiniaturized { window.deminiaturize(nil) }
             window.makeKeyAndOrderFront(nil)
         } else {
             openWindow(id: main)
         }
+    }
+
+    /// Opens the visualizer and puts it in full screen, once its window is there.
+    @MainActor static func showVisualizerFullScreen(_ openWindow: OpenWindowAction) {
+        NSApp.activate()
+        openWindow(id: visualizer)
+        Task {
+            for _ in 0..<20 {
+                if let window = NSApp.windows.first(where: { $0.identifier?.rawValue == visualizer && $0.isVisible }) {
+                    if !window.styleMask.contains(.fullScreen) { window.toggleFullScreen(nil) }
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+        }
+    }
+}
+
+/// In a context menu, the playback menu of the Dock and the menu bar's icon (`AppDelegate.playbackMenu`): Play or
+/// Pause, Next and Previous.
+struct PlaybackMenuItems: View {
+    let player: PlaybackController
+
+    var body: some View {
+        PlayPauseButton(player: player)
+        Button("Next", systemImage: "forward.fill") { player.next() }
+        Button("Previous", systemImage: "backward.fill") { player.previous() }
     }
 }
 
@@ -80,6 +108,13 @@ struct MiniPlayerWindow: View {
         .frame(width: 400, height: 120)
         .overlay(alignment: .topTrailing) {
             if pins { pin }
+        }
+        .contextMenu {
+            if let player = app.player { PlaybackMenuItems(player: player) }
+            if pins {
+                Divider()
+                Toggle("Float on Top", isOn: $floats)
+            }
         }
         .tint(accent.color)
     }
@@ -149,9 +184,7 @@ struct VisualizerWindow: View {
         }
         .contextMenu {
             if let player = app.player {
-                PlayPauseButton(player: player)
-                Button("Next", systemImage: "forward.fill") { player.next() }
-                Button("Previous", systemImage: "backward.fill") { player.previous() }
+                PlaybackMenuItems(player: player)
                 Divider()
             }
             Button(

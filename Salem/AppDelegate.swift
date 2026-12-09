@@ -56,6 +56,10 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
     @ObservationIgnored private(set) var sync: SyncCenter?
     @ObservationIgnored private var downloads: DownloadSession?
     @ObservationIgnored private let network = NWPathMonitor()
+    #if os(macOS)
+        /// Opens the Mac's windows from AppKit's menus: a library window hands it over as it appears (`MacRoot`).
+        @ObservationIgnored var openWindow: OpenWindowAction?
+    #endif
     @ObservationIgnored private let log = Logger(
         subsystem: Bundle.main.bundleIdentifier ?? "Salem", category: "library")
     /// `make run-synthetic` (debug builds only): a made-up 20,000-track library, rows without audio, for performance
@@ -91,6 +95,7 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
         /// Before the first window, as on iOS: its views read the player.
         func applicationWillFinishLaunching(_ notification: Notification) {
             launch()
+            watchMenuBarIcon()
         }
 
         /// Quitting doesn't take the scenes to the background: save the second here (plan D10).
@@ -98,10 +103,17 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
             player?.save()
         }
 
-        /// The Dock icon's menu, as Music's: the track, then Play or Pause, Next and Previous.
+        /// The Dock icon's menu, as Music's: the playback menu.
         func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
-            guard let player, let id = player.queue?.current else { return nil }
+            let menu = playbackMenu()
+            return menu.items.isEmpty ? nil : menu
+        }
+
+        /// The Dock's and the menu bar icon's: the track, then Play or Pause, Next and Previous (`PlaybackMenuItems`
+        /// in SwiftUI's context menus). Empty while nothing is loaded.
+        private func playbackMenu() -> NSMenu {
             let menu = NSMenu()
+            guard let player, let id = player.queue?.current else { return menu }
             if let track = track(id) {
                 // No action: shown dimmed, as a heading.
                 let title = [track.title ?? String(localized: "Untitled"), track.artist].compactMap(\.self)
@@ -109,19 +121,54 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
                 menu.addItem(.separator())
             }
             let pauses = player.isPlaying || player.fetching != nil
-            for (title, action) in [
-                (pauses ? String(localized: "Pause") : String(localized: "Play"), #selector(dockPlayPause)),
-                (String(localized: "Next"), #selector(dockNext)),
-                (String(localized: "Previous"), #selector(dockPrevious)),
-            ] {
-                menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
-            }
+            add(
+                [
+                    (pauses ? String(localized: "Pause") : String(localized: "Play"), #selector(playPause)),
+                    (String(localized: "Next"), #selector(nextTrack)),
+                    (String(localized: "Previous"), #selector(previousTrack)),
+                ], to: menu)
             return menu
         }
 
-        @objc private func dockPlayPause() { player?.togglePlayPause() }
-        @objc private func dockNext() { player?.next() }
-        @objc private func dockPrevious() { player?.previous() }
+        private func add(_ items: [(String, Selector)], to menu: NSMenu) {
+            for (title, action) in items {
+                menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
+            }
+        }
+
+        /// A right click, or a Control-click, on the menu bar's icon opens the playback menu and the ways to the
+        /// windows; a click opens the mini player (`SalemApp`). `MenuBarExtra` has no menu of its own for that.
+        private func watchMenuBarIcon() {
+            NSEvent.addLocalMonitorForEvents(matching: [.rightMouseDown, .leftMouseDown]) { event in
+                // A local monitor runs on the main thread, with the event.
+                nonisolated(unsafe) let event = event
+                let handled = MainActor.assumeIsolated {
+                    // ponytail: the icon's window is told by AppKit's private class name; were it renamed, a right
+                    // click would open the mini player, as a click does.
+                    guard event.type == .rightMouseDown || event.modifierFlags.contains(.control),
+                        let window = event.window, NSStringFromClass(type(of: window)) == "NSStatusBarWindow",
+                        let view = window.contentView, let app = AppDelegate.shared
+                    else { return false }
+                    let menu = app.playbackMenu()
+                    if !menu.items.isEmpty { menu.addItem(.separator()) }
+                    app.add(
+                        [
+                            (String(localized: "Show Main Window"), #selector(AppDelegate.showMainWindow)),
+                            (String(localized: "Visualizer in Full Screen"), #selector(AppDelegate.showVisualizer)),
+                        ], to: menu)
+                    // Under the icon, as its menu would be.
+                    menu.popUp(positioning: nil, at: NSPoint(x: 0, y: view.isFlipped ? view.bounds.maxY : 0), in: view)
+                    return true
+                }
+                return handled ? nil : event
+            }
+        }
+
+        @objc private func playPause() { player?.togglePlayPause() }
+        @objc private func nextTrack() { player?.next() }
+        @objc private func previousTrack() { player?.previous() }
+        @objc private func showMainWindow() { openWindow.map(MacWindow.showMain) }
+        @objc private func showVisualizer() { openWindow.map(MacWindow.showVisualizerFullScreen) }
     #endif
 
     private func launch() {

@@ -11,6 +11,7 @@ struct MacRoot: View {
     @Binding var namingPlaylist: Bool
     @Environment(AppDelegate.self) private var app
     @Environment(Navigation.self) private var navigation
+    @Environment(\.openWindow) private var openWindow
     /// Now Playing in the inspector: this window's, open unless closed.
     @SceneStorage("showsInspector") private var showsInspector = true
     @AppStorage(RootView.playlistOrderKey) private var playlistOrder = Data()
@@ -76,6 +77,7 @@ struct MacRoot: View {
         }
         .toolbar(removing: .title)  // the sidebar says where you are; the toolbar holds the player
         .frame(minWidth: 960, minHeight: 600)  // the toolbar's player and the inspector beside the content
+        .onAppear { app.openWindow = openWindow }  // for the menu bar icon's menu
     }
 
     /// The sidebar's row: never none, so a click on a section's header keeps what shows.
