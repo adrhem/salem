@@ -33,7 +33,14 @@
       }
     },
     "Salem Library" : {
-
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Biblioteca de Salem"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
