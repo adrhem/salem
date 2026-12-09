@@ -45,18 +45,19 @@ struct SalemApp: App {
             Settings {
                 MacSettings().environment(appDelegate)
             }
-            // Window › Mini Player (⌥⌘M) and Window › Visualizer (plan D30).
+            // Window › Mini Player (⇧⌘M) and Window › Visualizer (⌘T), as in Music (plan D30); ⌥⌘M is Minimize All.
             Window("Mini Player", id: MacWindow.miniPlayer) {
                 MiniPlayerWindow().environment(appDelegate)
             }
             .windowStyle(.hiddenTitleBar)
             .windowResizability(.contentSize)
             .windowLevel(miniPlayerFloats ? .floating : .normal)
-            .keyboardShortcut("m", modifiers: [.option, .command])
+            .keyboardShortcut("m", modifiers: [.shift, .command])
             Window("Visualizer", id: MacWindow.visualizer) {
                 VisualizerWindow().environment(appDelegate)
             }
             .defaultSize(width: 640, height: 480)
+            .keyboardShortcut("t")
         #endif
     }
 }
