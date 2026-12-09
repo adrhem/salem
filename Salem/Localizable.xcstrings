@@ -7,6 +7,9 @@
     " " : {
       "shouldTranslate" : false
     },
+    "— %@" : {
+      "shouldTranslate" : false
+    },
     "“%@” Isn't Downloaded" : {
       "localizations" : {
         "es" : {
@@ -331,6 +334,16 @@
         }
       }
     },
+    "About Salem" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acerca de Salem"
+          }
+        }
+      }
+    },
     "Accent Color" : {
       "localizations" : {
         "es" : {
@@ -477,6 +490,16 @@
         }
       }
     },
+    "Album" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Álbum"
+          }
+        }
+      }
+    },
     "Album %@ dB" : {
       "localizations" : {
         "es" : {
@@ -553,6 +576,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Apariencia"
+          }
+        }
+      }
+    },
+    "Artist" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Artista"
           }
         }
       }
@@ -953,6 +986,16 @@
         }
       }
     },
+    "Drop folders into it." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suelta carpetas en ella."
+          }
+        }
+      }
+    },
     "Drop folders into Salem's folder in the Files app." : {
       "localizations" : {
         "es" : {
@@ -1003,6 +1046,16 @@
         }
       }
     },
+    "Float on Top" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mantener encima"
+          }
+        }
+      }
+    },
     "Folder" : {
       "localizations" : {
         "es" : {
@@ -1029,6 +1082,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Las carpetas que se mantienen descargadas no cuentan."
+          }
+        }
+      }
+    },
+    "Format" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Formato"
           }
         }
       }
@@ -1164,6 +1227,12 @@
                   "value" : "Its music is deleted from this iPad."
                 }
               },
+              "mac" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Its music is deleted from this Mac."
+                }
+              },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
@@ -1180,6 +1249,12 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "Su música se borra de este iPad."
+                }
+              },
+              "mac" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Su música se borra de esta Mac."
                 }
               },
               "other" : {
@@ -1329,6 +1404,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hecho por"
+          }
+        }
+      }
+    },
+    "Match Sample Rate" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Igualar frecuencia de muestreo"
+          }
+        }
+      }
+    },
+    "Mini Player" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Minirreproductor"
           }
         }
       }
@@ -1553,6 +1648,16 @@
         }
       }
     },
+    "No Songs" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sin canciones"
+          }
+        }
+      }
+    },
     "Not downloaded" : {
       "localizations" : {
         "es" : {
@@ -1594,6 +1699,12 @@
                   "value" : "Not on This iPad"
                 }
               },
+              "mac" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Not on This Mac"
+                }
+              },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
@@ -1610,6 +1721,12 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "No está en este iPad"
+                }
+              },
+              "mac" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "No está en esta Mac"
                 }
               },
               "other" : {
@@ -1864,6 +1981,12 @@
                   "value" : "On This iPad"
                 }
               },
+              "mac" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "On This Mac"
+                }
+              },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
@@ -1880,6 +2003,12 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "En este iPad"
+                }
+              },
+              "mac" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "En esta Mac"
                 }
               },
               "other" : {
@@ -1899,6 +2028,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Una"
+          }
+        }
+      }
+    },
+    "Open in Window" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir en una ventana"
           }
         }
       }
@@ -2123,6 +2262,16 @@
         }
       }
     },
+    "Plays" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reproducciones"
+          }
+        }
+      }
+    },
     "Plays from this line" : {
       "localizations" : {
         "es" : {
@@ -2189,6 +2338,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "¿Quitar %@?"
+          }
+        }
+      }
+    },
+    "Remove from Playlist" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quitar de la playlist"
           }
         }
       }
@@ -2393,6 +2552,16 @@
         }
       }
     },
+    "Sets the output to each track's rate." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pone la salida a la frecuencia de cada pista."
+          }
+        }
+      }
+    },
     "Settings" : {
       "localizations" : {
         "es" : {
@@ -2439,6 +2608,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mostrar portada"
+          }
+        }
+      }
+    },
+    "Show Salem's Folder in Finder" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar la carpeta de Salem en el Finder"
           }
         }
       }
@@ -2633,6 +2812,16 @@
         }
       }
     },
+    "Sync Library" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sincronizar biblioteca"
+          }
+        }
+      }
+    },
     "Sync Now" : {
       "localizations" : {
         "es" : {
@@ -2789,6 +2978,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Este tipo de archivo no es compatible."
+          }
+        }
+      }
+    },
+    "Time" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Duración"
+          }
+        }
+      }
+    },
+    "Title" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Título"
           }
         }
       }
@@ -2965,10 +3174,40 @@
     },
     "Won't use cellular or Personal Hotspot." : {
       "localizations" : {
+        "en" : {
+          "variations" : {
+            "device" : {
+              "mac" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Won't use an iPhone's Personal Hotspot."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Won't use cellular or Personal Hotspot."
+                }
+              }
+            }
+          }
+        },
         "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No usará datos celulares ni Compartir Internet."
+          "variations" : {
+            "device" : {
+              "mac" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "No usará Compartir Internet de un iPhone."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "No usará datos celulares ni Compartir Internet."
+                }
+              }
+            }
           }
         }
       }

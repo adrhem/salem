@@ -1,0 +1,153 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+#if os(iOS)
+    import UIKit
+#else
+    import AppKit
+#endif
+
+// What differs between iOS and the Mac (plan D30), in one place: views call these and stay free of `#if`.
+
+/// The system pasteboard.
+enum Pasteboard {
+    @MainActor static func copy(_ data: Data, as type: UTType) {
+        #if os(iOS)
+            UIPasteboard.general.setData(data, forPasteboardType: type.identifier)
+        #else
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setData(data, forType: NSPasteboard.PasteboardType(type.identifier))
+        #endif
+    }
+}
+
+/// An image read from a file, decoded off the main thread by the caller.
+#if os(iOS)
+    typealias PlatformImage = UIImage
+#else
+    typealias PlatformImage = NSImage
+#endif
+
+extension Image {
+    init(platformImage image: PlatformImage) {
+        #if os(iOS)
+            self.init(uiImage: image)
+        #else
+            self.init(nsImage: image)
+        #endif
+    }
+}
+
+extension ToolbarItemPlacement {
+    /// The navigation bar's trailing end on iOS; the toolbar's primary place on the Mac.
+    static var trailing: Self {
+        #if os(iOS)
+            .topBarTrailing
+        #else
+            .primaryAction
+        #endif
+    }
+}
+
+extension View {
+    /// A small title in the navigation bar on iOS; the Mac's titles are always in the window's toolbar.
+    func inlineNavigationTitle() -> some View {
+        #if os(iOS)
+            navigationBarTitleDisplayMode(.inline)
+        #else
+            self
+        #endif
+    }
+}
+
+extension View {
+    /// Playlists take the whole screen on iOS, without the tab bar; the Mac has none.
+    func hidesTabBar() -> some View {
+        #if os(iOS)
+            toolbarVisibility(.hidden, for: .tabBar)
+        #else
+            self
+        #endif
+    }
+
+    /// The search field shrinks to a button in the bottom bar on iOS.
+    func minimizedSearch() -> some View {
+        #if os(iOS)
+            searchToolbarBehavior(.minimize)
+        #else
+            self
+        #endif
+    }
+
+    /// The pointer's highlight on the iPad; a Mac's pointer has none.
+    func hoverHighlight() -> some View {
+        #if os(iOS)
+            hoverEffect()
+        #else
+            self
+        #endif
+    }
+
+    /// The keyboard for an address.
+    func urlKeyboard() -> some View {
+        #if os(iOS)
+            keyboardType(.URL)
+        #else
+            self
+        #endif
+    }
+
+    func noAutocapitalization() -> some View {
+        #if os(iOS)
+            textInputAutocapitalization(.never)
+        #else
+            self
+        #endif
+    }
+}
+
+extension SearchFieldPlacement {
+    /// Under the title, always shown, on iOS; in the toolbar on the Mac.
+    static var libraryDrawer: Self {
+        #if os(iOS)
+            .navigationBarDrawer(displayMode: .always)
+        #else
+            .toolbar
+        #endif
+    }
+}
+
+extension Color {
+    /// Behind grouped content: the iPhone's grouped background, the Mac's window.
+    static var groupedBackground: Color {
+        #if os(iOS)
+            Color(.systemGroupedBackground)
+        #else
+            Color(nsColor: .windowBackgroundColor)
+        #endif
+    }
+
+    /// A card on `groupedBackground`.
+    static var secondaryGroupedBackground: Color {
+        #if os(iOS)
+            Color(.secondarySystemGroupedBackground)
+        #else
+            Color(nsColor: .controlBackgroundColor)
+        #endif
+    }
+}
+
+#if os(macOS)
+    /// A cover decoded off the main actor, downscaled to `maxPixels` on its longer side when given.
+    @concurrent
+    nonisolated func decodedImage(_ url: URL, maxPixels: CGFloat?) async -> NSImage? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        var options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+        ]
+        if let maxPixels { options[kCGImageSourceThumbnailMaxPixelSize] = maxPixels }
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        return NSImage(cgImage: image, size: .zero)
+    }
+#endif

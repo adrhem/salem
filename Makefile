@@ -15,10 +15,11 @@ SIM_KEY = $(if $(shell printf '%s' '$(SIM)' | grep -ixE '[0-9a-f-]{36}'),id,name
 XCODEBUILD = $(XCODEBUILD_BASE) -destination 'platform=iOS Simulator,$(SIM_KEY)=$(SIM)'
 APP = build/Build/Products/Debug-iphonesimulator/Salem.app
 DEVICE_APP = build/Build/Products/Debug-iphoneos/Salem.app
+MAC_APP = build/Build/Products/Debug/Salem.app
 BUNDLE_ID = /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier'
 
 .DEFAULT_GOAL := help
-.PHONY: help metal generate test bench build test-sim run run-synthetic sim-music fixtures device device-synthetic device-music hooks format lint strings-export strings-import check lsp clean
+.PHONY: help metal generate test bench build test-sim run run-synthetic mac run-mac sim-music fixtures device device-synthetic device-music hooks format lint strings-export strings-import check lsp clean
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-15s %s\n", $$1, $$2}'
@@ -54,6 +55,14 @@ run: build ## Build, then install and launch on the simulator
 
 run-synthetic: ## Like run, on a made-up 20,000-track library instead of Documents (debug builds only)
 	$(MAKE) run ARGS=--synthetic-library
+
+# A Mac build is signed with the team in Config/Local.xcconfig; CI has none, so it builds unsigned there.
+mac: generate ## Build the Mac app (plan D30)
+	$(XCODEBUILD_BASE) -destination 'platform=macOS' $(if $(CI),CODE_SIGNING_ALLOWED=NO) build
+
+run-mac: mac ## Build, then quit the Mac app if it runs and open the new build
+	osascript -e 'if application "Salem" is running then quit application "Salem"'
+	open $(MAC_APP) $(if $(ARGS),--args $(ARGS))
 
 sim-music: ## Copy a folder into the app's Documents on the simulator; needs `make run` first (MUSIC=<folder>)
 # A quoted ~ reaches make unexpanded, so expand a leading ~/ here. Strip a trailing slash: BSD cp would copy
@@ -141,17 +150,18 @@ lint: ## Lint Swift sources; fails on any warning
 
 # Translations (plan D28): one XLIFF per language, which a translator edits without Xcode (or Weblate, Crowdin). LANG
 # is also the shell's locale, so strings-export takes it only from the command line.
+# No -sdk: the export builds every platform the target supports, so a text only the Mac or only iOS shows isn't
+# marked stale.
 strings-export: generate ## Sync the String Catalogs with the code; write build/strings/<LANG>.xcloc (LANG=<code>)
 	@test "$(origin LANG)" = "command line" || { echo "Pass the language: make strings-export LANG=es"; exit 1; }
-	$(XCODEBUILD_BASE) -exportLocalizations -sdk iphonesimulator \
-		-localizationPath build/strings -exportLanguage $(LANG)
+	$(XCODEBUILD_BASE) -exportLocalizations -localizationPath build/strings -exportLanguage $(LANG)
 
 strings-import: generate ## Read translations into the String Catalogs (XLIFF=<.xliff or .xcloc>; default: build/strings)
 	@for f in $(or $(XLIFF),build/strings/*.xcloc); do \
 		xcodebuild -importLocalizations -project Salem.xcodeproj -localizationPath "$$f" || exit 1; \
 	done
 
-check: lint test test-sim ## Everything a step must pass before a commit
+check: lint test test-sim mac ## Everything a step must pass before a commit
 
 lsp: build ## Point SourceKit-LSP at the app build (then: Swift: Restart LSP Server)
 	xcode-build-server config -project Salem.xcodeproj -scheme Salem --build_root '$(CURDIR)/build'

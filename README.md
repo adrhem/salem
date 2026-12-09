@@ -1,6 +1,6 @@
 # Salem
 
-A native, simple and stable music player for iOS, built for large local libraries and organized around playlists.
+A native, simple and stable music player for iPhone, iPad and Mac, built for large local libraries and organized around playlists.
 
 ## Features
 
@@ -9,15 +9,16 @@ A native, simple and stable music player for iOS, built for large local librarie
 - **Playlists with their own rules:** every folder (subfolders included), album and custom playlist has its own shuffle, repeat and what happens when you come back to it. Least Played First, and Most Played over 7 days, 30 days or all time.
 - **A correct shuffle:** every cycle a fresh order that never starts with the track just played; each playlist's queue and position survive restarts. Up Next to reorder, remove or play next.
 - **Library:** albums, artists, folders and playlists as lists or grids of covers; search as you type, ignoring case and accents. Smooth with 20,000 tracks.
-- **Sync from your WebDAV server:** choose folders, keep them downloaded or play them on demand into a cache of the size you set. Files in two folders are stored once; Wi-Fi only if you want.
+- **Sync from your WebDAV or Subsonic server:** choose folders, keep them downloaded or play them on demand into a cache of the size you set. Files in two folders are stored once; Wi-Fi only if you want.
 - **Now Playing:** format and quality, AirPlay, embedded lyrics (synced when they carry timestamps; a tap on a line jumps to it), an oscilloscope and a spectrum in sync with what you hear.
+- **iPad and Mac:** a sidebar of shelves and playlists where there's room. On the Mac, a native app: the player in the toolbar, Now Playing in the inspector, tracks in tables, a mini player, and the output following each track's sample rate for a DAC.
 - **In English and Spanish.**
 - **CarPlay:** the car's Now Playing with shuffle and repeat. Salem's own CarPlay screens are built and wait for Apple's entitlement.
 
 ## Coming soon
 
-- Subsonic servers (Navidrome and others)
-- iPad, Mac and Apple Watch
+- Sync between your devices: playlists, rules and plays, by file, WebDAV or iCloud
+- Apple Watch
 
 See [docs/plan.md](docs/plan.md) for the plan and the reasoning behind each decision.
 
@@ -46,6 +47,7 @@ make test     # package tests on macOS, no simulator
 make run      # generate the project, build, and launch on the iPhone 18 Pro simulator
 make run SIM="iPhone 18 Pro Max"   # another simulator
 make run-synthetic   # launch on a made-up 20,000-track library (no audio), to try the library at scale
+make run-mac   # build and open the Mac app
 ```
 
 Each target's raw command is in the [Makefile](Makefile).
@@ -59,6 +61,7 @@ From a server: set one up with [docs/servers.md](docs/servers.md), then add it i
 By hand: Salem also reads music from its Documents folder, which is shared with your Mac and the Files app:
 
 - **Simulator:** `make run` once, then `make sim-music MUSIC="/path/to/Some Album"` copies that folder in. Run it again for more folders.
+- **Mac:** *Sources › Show Salem's Folder in Finder*, then drag folders in.
 - **Device:** in Finder, select the iPhone, open the *Files* tab and drag folders onto *Salem*. Or, on the iPhone, move them into *Files > On My iPhone > Salem*. From the command line: `make device` once, then `make device-music MUSIC="/path/to/Some Album"`.
 
 Salem scans that folder on launch, whenever it returns to the foreground, and on pull to refresh (which also retries files that failed to import). The library mirrors it: deleting a file there removes the track. FLAC files are stored remuxed into MP4 (see [docs/plan.md](docs/plan.md), D2), so while the original stays in the folder they take twice their size. Neither copy goes into iCloud backups.

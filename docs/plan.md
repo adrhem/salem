@@ -2,7 +2,7 @@
 
 Why each decision was made, and the phases still to do. The short version of each decision is the Decision log in [AGENTS.md](../AGENTS.md); what was built lives in the code and in each phase's pull request.
 
-**Status:** Phases 0–13 done; Salem's CarPlay screens wait for Apple's entitlement (D11). Next, simplest first: 14 (Mac), 15 (Apple Watch), 16 (release, waiting for the app icon).
+**Status:** Phases 0–14 done; Salem's CarPlay screens wait for Apple's entitlement (D11). Next: 15 (sync between devices, so the Mac doesn't start empty), 16 (Apple Watch), 17 (release, waiting for the app icon).
 
 Reference toolchain: Xcode 27.2, Swift 6.4, iOS 27.2.
 
@@ -185,16 +185,48 @@ protocol AudioFileFormat {
 - The background download session and the HTTP helpers aren't WebDAV's: they live in `SalemSourceHTTP`, which both backends depend on. The app keeps one session.
 - Several clouds behind one source (Google Drive, Dropbox, OneDrive, a disk): rclone's `union` remote served as WebDAV, documented in `docs/servers.md`. Each user's own credentials stay on their own server, so Salem needs no OAuth app review and no Google security assessment.
 
-### D30. iPad, Mac and Apple Watch (Phases 13–15)
+### D30. iPad, Mac and Apple Watch (Phases 13, 14 and 16)
 
 - **iPad:** the same app (`TARGETED_DEVICE_FAMILY` 1,2). Layouts follow size classes, not the device: a sidebar where there's width, tabs where there isn't, so a foldable iPhone and iPad windows need nothing more. The iPad takes every orientation and window size (iPadOS 26 deprecated `UIRequiresFullScreen`); the iPhone stays portrait.
 - **The sidebar** (iPad now, the Mac's later): the shelves (Playlists, Albums, Folders), each custom playlist by name, Sources and Settings. Where there's no width, the tabs and the iPhone's shelf picker stay as they are; search stays in the content, not a search tab, which would add a button to the iPhone's tab bar.
 - **Now Playing** opens full screen on the iPad (a button in its corner makes it a sheet, remembered, for whoever wants it discreet), in two columns where there's width: the cover or visualizer beside the controls, and Up Next or the lyrics as a panel, picked with the same bottom-bar buttons that open them as sheets on the iPhone (D27). No volume slider, no tab of file details (the format badge has them). Now Playing docked as a side column while browsing waits until the two-column sheet has been used on an iPad: it would keep the visualizer drawing, and an iPad in portrait is still regular width.
 - **Navigation per window:** iPadOS offers a new window (the scene manifest allows several, for CarPlay), so the tab and the screens open belong to each window, not to the app.
 - **Mac:** a native SwiftUI app from the same target (XcodeGen's `supportedDestinations`), not Mac Catalyst, which reads as a large iPad: menus, keyboard shortcuts and windows as a Mac app has them. macOS 27, so Apple silicon only. SalemKit already builds and tests on macOS; iOS-only code (`AVAudioSession`, CarPlay, UIKit) stays behind `#if os(iOS)`. Music comes from Sources as on the iPhone (D8 unchanged), not from a local folder read in place: the library lives on the user's server.
-- **Bit-perfect on the Mac** (spike): iOS follows the file's sample rate (Phase 6's logs), but macOS keeps the output device's rate and resamples. A player for a DAC sets the device's nominal rate per track (`kAudioDevicePropertyNominalSampleRate`); a change of rate between tracks costs a gap, accepted.
+- **Bit-perfect on the Mac:** iOS follows the file's sample rate (Phase 6's logs), but macOS keeps the output device's rate and resamples. So Salem sets the device's nominal rate (`kAudioDevicePropertyNominalSampleRate`) to each track's as it becomes the current one, when the device offers it; a change of rate between tracks costs a gap, accepted. It changes the device for every app, so it's a setting (Match Sample Rate, on), and it acts only as a track starts playing, never on launch. ReplayGain still scales the samples: bit-perfect needs it off.
+- **The Mac's window** (Phase 14; from wireframes taken as suggestions):
+  - The iPad's sidebar as it is.
+  - The toolbar is the player, as Music's: shuffle, previous, play, next, repeat, the current track with its scrubber and format badge, AirPlay, search (⌘F). Always in sight, so the window has no bottom bar for what plays and no full-screen Now Playing.
+  - Now Playing is the inspector: the cover or the visualizer (the iPhone's pages) over Up Next or the lyrics, shown and hidden with the system's inspector command. Drawing only while it's open keeps D30's worry about the visualizer away.
+  - Track lists are a `Table`: columns that hide (ReplayGain hidden by default), double click plays, several rows selected for the context menu, Delete and dragging edit a custom playlist. **No sorting by column:** a playlist's order is its rule (D10, D21), and a sorted view would lie about what plays next. The album grid stays as on the iPad. A table can't sit in a list, so a folder with subfolders keeps the iPhone's list (`ponytail:`).
+  - Settings in its own window (⌘,), a tab for each of the iPhone's screens (Playback, Sync, Visualizer, Appearance) with the same forms; About in the app menu; Sources stay in the sidebar.
+  - **A mini player window**, in the spirit of the old desktop players that lived in a small window above everything: the cover or the visualizer, the track, the scrubber and the transport, with Float on Top. Our own design (D24), never a classic player's skin.
+  - **No volume slider and no volume shortcuts:** the app's volume scales the samples, which breaks bit-perfect; the keyboard's volume keys and Control Center change the device's. No file details tab, as on the iPad.
+  - The visualizer in a window of its own (full screen on a second display), opened with a double click on it.
+  - A menu bar extra is left as an idea: the media keys and Control Center's Now Playing already control Salem from anywhere.
 - **Apple Watch:** a remote for the iPhone through WatchConnectivity: Now Playing (play/pause, previous, next, shuffle, repeat) and the Playlists shelf to start one. No playback or music on the watch. watchOS's own Now Playing already controls Salem with no code; the app adds shuffle, repeat and choosing what plays.
 - Minimum versions with D1: macOS 27, watchOS 27.
+
+### D31. Sync between devices: one package, three ways to carry it (Phase 15)
+
+- **What travels:** what the user made, never the music (each device syncs that from its Sources, D8) nor what each device decides for its own disk and network.
+
+| Data | Shared | Kept per device |
+|---|---|---|
+| Sources | kind, name, URL, user, selected folders | passwords (a device asks on its first `401`, D7), Keep Downloaded, paused |
+| Playlists | custom playlists (name, tracks), every playlist's rules, the shelf (D20), Hide From Albums (D19) | queues and positions (D10) |
+| Plays | every device's (D17) | — |
+| Preferences | default rules, ReplayGain, the accent, the visualizer, Most Played's period | layouts, sort orders, Now Playing's presentation, the cache size, Wi-Fi only |
+
+- **Identity:** tracks already match across devices, as a track is its file's SHA-256 (D8), and custom playlists list them by it. Sources and playlists get a UUID (their integer IDs are each database's own). Provisional IDs (D25) and folder playlists name a source by its local ID: they're translated to its UUID at the package's edge, not renamed in the database.
+- **Merging:** a pure function, tested for being idempotent, commutative and associative. Sources, playlists, hidden folders and shared preferences: the latest change wins, per record, with deletions kept as tombstones; editing the same playlist on two devices at once keeps one of the edits (`ponytail:`, per field if it bites). Plays never conflict: each device counts its own, a total is the sum over devices, and another device's count only grows, so merging keeps the largest. Plays of a file a device hasn't got yet wait in a table of their own, without a foreign key to `blob`; Most Played and Least Played First read both.
+- **One format, a `.salem` package:** a zip of JSON parts, as Office's `.docx` is: a `manifest.json` (format version, device, date, the parts) and one part per kind of data. A package carries everything its device knows, other devices' plays included, so a backup and a sync are the same file, and merging one twice changes nothing. A reader refuses a newer major version and skips parts it doesn't know. Its type is declared as conforming to `public.zip-archive`.
+  - **Zip of our own** (as D3's FLAC parser): writing and reading our own entries takes the central directory, CRC-32 and the Compression framework's raw deflate; no dependency. ZIPFoundation (MIT) if it outgrows that.
+- **Three ways to carry it**, chosen in Settings › Sync (one at a time):
+  - **A file:** Export and Import, through the system's file picker and share sheet (AirDrop, any cloud the Files app reaches). Importing merges, so restoring a backup on a new device is importing into an empty library.
+  - **A WebDAV folder** on one of the Sources (its credentials), `Salem` at its root by default. Each device writes only its own package (`devices/<device UUID>.salem`, uploaded beside it and moved into place, as a `MOVE` is atomic) and reads the others': nobody writes another's file, so there's no locking. It needs a server that lets that user write; the music folders can stay read-only. Subsonic offers no files of its own: a Subsonic-only user syncs through iCloud or a file.
+  - **iCloud:** the same per-device packages in the app's iCloud Drive container, watched with `NSMetadataQuery`. The standard for most users, at no cost (the iCloud capability comes with the developer account). Rejected for now: CloudKit records through `CKSyncEngine`, which would push changes sooner but needs a schema of its own beside the package (`ponytail:` if iCloud Drive's delay shows).
+- **When:** at launch, coming to the foreground, after a library sync and a few seconds after a change. No background pushes.
+- Rejected: syncing over the local network between the two apps (Bonjour), which needs both open at once on the same network, while iOS suspends Salem when it isn't playing.
 
 ## 2. Phases
 
@@ -218,22 +250,27 @@ Ordered by dependency. Every step leaves something verifiable and a proposed com
 | 11 | WAV, AIFF and MP3; embedded lyrics; Spanish; credentials only when the server asks | D7, D26–D28 |
 | 12 | Subsonic servers (Navidrome, Gonic) as a second backend; the shared HTTP module; several clouds through rclone's `union` | D29 |
 | 13 | iPad: a sidebar of shelves and playlists where there's width, navigation per window, Now Playing full screen in two columns, a Controls menu with keyboard shortcuts | D30 |
+| 14 | Mac: a native app from the same target; the toolbar as the player, Now Playing in the inspector, tables, Settings and About, the mini player and visualizer windows, the output following each track's sample rate | D30 |
+
+**Left open from Phase 14:** with a USB DAC, check that Match Sample Rate sets it to each track's rate from the sandbox (Audio MIDI Setup shows it), that an album at one rate stays gapless, and how long the gap is when the rate changes.
 
 **Left open from Phase 6:** once Apple approves the CarPlay entitlement, see Salem's screens (tabs, covers, playing marks, Up Next; one tap on shuffle or repeat changes it once), launch the app only from CarPlay and check the queue and position, then drop the `[sdk=iphonesimulator*]` condition. In a car, check that previous on the steering wheel goes back a track (the log shows which command arrives).
 
-### Phase 14: Mac (D30)
-- [ ] Spike: bit-perfect output (D30) on this Mac with a USB DAC.
-- [ ] The macOS destination in `project.yml`; `#if os(iOS)` around the app delegate, CarPlay and the audio session; the sandbox's entitlements (outgoing connections, Keychain); `make mac` and `make run-mac`; CI builds it.
-- [ ] Mac conventions: commands in the menu bar (Playback, View), Settings in its own window (`Settings` scene), media keys and Control Center through `MPRemoteCommandCenter` as today.
-- **Verify:** on the maintainer's Mac: a WebDAV source syncs, a track on demand plays, an album is gapless, the media keys work, the visualizer draws, the DAC follows each track's rate.
+### Phase 15: Sync between devices (D31)
+- [ ] Migration `v9`: UUIDs for sources and playlists, the device's own UUID, other devices' plays in a table of their own; Most Played and Least Played First read it.
+- [ ] The `.salem` package: our zip writer and reader, the parts, the pure merge with property tests (idempotent, commutative, associative; a count never goes down; a tombstone wins over an older edit).
+- [ ] Export and Import in Settings › Sync. **Verify:** export on the iPhone, import on the Mac: sources (asking for the password), custom playlists, rules, the shelf, hidden folders, plays and Most Played arrive; importing again changes nothing.
+- [ ] Sync through a WebDAV folder. **Verify:** a change on either device shows on the other after it comes to the foreground; a read-only server says so.
+- [ ] Sync through iCloud Drive (the iCloud capability on the App ID, free). **Verify:** the same, signed in to one Apple account on both.
+- [ ] `docs/privacy.md`: what a package holds (plays among it) and where each way sends it.
 
-### Phase 15: Apple Watch (D30)
+### Phase 16: Apple Watch (D30)
 - [ ] First, check that watchOS's Now Playing already controls Salem (play/pause, skip, volume).
 - [ ] A watchOS target; WatchConnectivity: the iPhone sends what plays and the Playlists shelf (names, small covers), the watch sends commands. Check that a message from the watch wakes the iPhone app in the background.
 - [ ] Now Playing with shuffle and repeat (active in the accent color, as on the iPhone), and the shelf to start a playlist.
 - **Verify:** with a paired Apple Watch, or the watch simulator paired to the iPhone's: start a playlist from the wrist with the iPhone locked, skip, toggle shuffle and repeat, and see the iPhone, the lock screen and CarPlay follow.
 
-### Phase 16: Release (last; waiting for the app icon)
+### Phase 17: Release (last; waiting for the app icon)
 - The app icon, from an artist: an Icon Composer `.icon` file, built from separate layers (a background and one to three foreground layers, SVG or 1024 px PNG) so the Liquid Glass, dark, clear and tinted variants work.
 - One App Store record for iPhone, iPad, Mac and Apple Watch: the same bundle ID on every platform (universal purchase).
 - Privacy manifest (`PrivacyInfo.xcprivacy`) listing the required-reason APIs in use when the phase starts (so far: `UserDefaults`, file dates in the scanner and the downloads, free disk space before a sync; GRDB ships its own), `THIRD_PARTY_NOTICES.md` (the in-app acknowledgements are Phase 10's About), optional CI on GitHub Actions.
@@ -252,6 +289,8 @@ Not commitments: each starts with a proposal before any code. Salem must stay li
 - **Search: Show All** per section (search lists at most 10 of each kind).
 - **Duplicate as Playlist:** copy a folder's tracks, in order, into an editable custom playlist.
 - **Clear listening history** (last hour, today, all time), for privacy: a play takes ~170 bytes.
+- **A menu bar extra on the Mac** (opt-in): transport and the sync's progress without the window.
+- **Continue on another device:** the playing playlist's queue and second through D31's package.
 - **Sort names:** sort and index by `ALBUMARTISTSORT`, `ARTISTSORT`, `ALBUMSORT` (M4A `soaa`, `soar`, `soal`) so "The Beatles" goes under B.
 - **More sync sources,** after the release. All MIT-compatible: no SDKs, `URLSession` and system frameworks.
   - **A Files folder first:** a folder picked in the system picker, kept as a security-scoped bookmark, reaches whatever Files reaches: iCloud Drive, the Dropbox, Google Drive and OneDrive providers, USB drives, and SMB through Files › Connect to Server. No dependency, no OAuth. Limits: copies only while Salem runs, and each provider's quality varies.

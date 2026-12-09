@@ -9,6 +9,9 @@ import SwiftUI
 struct RootView: View {
     @Environment(AppDelegate.self) private var app
     @Environment(\.horizontalSizeClass) private var sizeClass
+    #if os(macOS)
+        @Environment(\.openSettings) private var openSettings
+    #endif
     @AppStorage(Accent.key) private var accent = Accent.red
     @State private var navigation = Navigation()
     @State private var showsNowPlaying = false
@@ -18,12 +21,14 @@ struct RootView: View {
     @AppStorage("nowPlaying.fullScreen") private var prefersFullScreen = true
     /// Now Playing closed to open again in the other style (`resize`).
     @State private var resizing = false
+    /// The Mac's inspector, Now Playing (plan D30): this window's, open unless closed.
+    @SceneStorage("showsInspector") private var showsInspector = true
     /// New Playlist in the sidebar: its alert lives here, since a section's action can't present one.
     @State private var namingPlaylist = false
 
     var body: some View {
         TabView(selection: $navigation.tab) {
-            if sizeClass == .regular {
+            if isWide {
                 // Loose tabs, not a section: with the sidebar hidden, the tab bar shows a section as one tab that
                 // opens its first.
                 ForEach(Shelf.allCases, id: \.self) { shelf in
@@ -63,13 +68,16 @@ struct RootView: View {
             }
             // In the sidebar, above the sections (iPadOS puts loose tabs first).
             Tab("Sources", systemImage: "externaldrive", value: .sources) { NavigationStack { SourcesView() } }
-            Tab("Settings", systemImage: "gear", value: .settings) { NavigationStack { SettingsView() } }
+            #if os(iOS)
+                // The Mac's Settings are a window of their own (⌘,).
+                Tab("Settings", systemImage: "gear", value: .settings) { NavigationStack { SettingsView() } }
+            #endif
         }
         .tabViewStyle(.sidebarAdaptable)
         .nameAlert("New Playlist", button: "Create", isPresented: $namingPlaylist) { name in
             Task { await app.createPlaylist(named: name) }
         }
-        .onChange(of: sizeClass, initial: true) { _, sizeClass in navigation.adapt(wide: sizeClass == .regular) }
+        .onChange(of: isWide, initial: true) { _, wide in navigation.adapt(wide: wide) }
         .onChange(of: app.customPlaylists) {
             // A deleted playlist's tab is gone: back to the shelf it was on.
             if case .playlist(let source) = navigation.tab,
@@ -79,30 +87,47 @@ struct RootView: View {
             }
         }
         .menuOrder(.fixed)  // New Playlist… first even in a menu that opens upward (iOS flips those by default)
-        .tabBarMinimizeBehavior(.onScrollDown)  // the tabs shrink to one while scrolling down, back on scrolling up
-        .tabViewBottomAccessory(isEnabled: app.player?.queue?.current != nil) {
-            if let player = app.player {
-                MiniPlayer(player: player) {
-                    (nowPlayingCovers, showsNowPlaying) = (sizeClass == .regular && prefersFullScreen, true)
+        #if os(iOS)
+            .tabBarMinimizeBehavior(.onScrollDown)  // the tabs shrink to one while scrolling down, back on scrolling up
+            .tabViewBottomAccessory(isEnabled: app.player?.queue?.current != nil) {
+                if let player = app.player {
+                    MiniPlayer(player: player) {
+                        (nowPlayingCovers, showsNowPlaying) = (isWide && prefersFullScreen, true)
+                    }
                 }
             }
-        }
-        .sheet(isPresented: nowPlaying(fullScreen: false), onDismiss: reopen) {
-            NowPlayingView(resize: sheetResize)
+            .sheet(isPresented: nowPlaying(fullScreen: false), onDismiss: reopen) {
+                NowPlayingView(resize: sheetResize)
                 .menuOrder(.fixed)
                 .tint(accent.color)
                 .presentationDragIndicator(.visible)  // the grabber: swipe down to close
-        }
-        .fullScreenCover(isPresented: nowPlaying(fullScreen: true), onDismiss: reopen) {
-            NowPlayingView(coversScreen: true) { resize() }
+            }
+            .fullScreenCover(isPresented: nowPlaying(fullScreen: true), onDismiss: reopen) {
+                NowPlayingView(coversScreen: true) { resize() }
                 .menuOrder(.fixed)
                 .tint(accent.color)
-        }
+            }
+        #else
+            .toolbar { if let player = app.player { PlayerToolbar(player: player) } }
+            .toolbar(removing: .title)  // the sidebar says where you are; the toolbar's middle is the player
+            .frame(minWidth: 960, minHeight: 600)  // the toolbar's player and the inspector beside the content
+            .inspector(isPresented: $showsInspector) {
+                NowPlayingInspector()
+                .inspectorColumnWidth(min: 260, ideal: 320, max: 480)
+            }
+        #endif
         // "New Playlist…" from any "Add to Playlist" menu; Now Playing, a sheet over this, has its own.
         .newPlaylistAlert(isActive: !showsNowPlaying)
         .noticeBanner(isActive: !showsNowPlaying)  // Now Playing, a sheet over this, has its own
         .onChange(of: navigation.showsSyncSettings) { _, shows in
-            if shows { (navigation.tab, showsNowPlaying) = (.settings, false) }
+            #if os(iOS)
+                if shows { (navigation.tab, showsNowPlaying) = (.settings, false) }
+            #else
+                guard shows else { return }
+                navigation.showsSyncSettings = false
+                UserDefaults.standard.set(MacSettings.Tab.sync.rawValue, forKey: MacSettings.Tab.key)
+                openSettings()
+            #endif
         }
         // Search Library (⌘F) from Now Playing: the search is behind it.
         .onChange(of: navigation.pendingSearch) { _, pending in
@@ -120,9 +145,18 @@ struct RootView: View {
         (resizing, showsNowPlaying) = (true, false)
     }
 
+    /// A sidebar where there's width; always on the Mac, whose size class is nil (plan D30).
+    private var isWide: Bool {
+        #if os(iOS)
+            sizeClass == .regular
+        #else
+            true
+        #endif
+    }
+
     /// The sheet switches to full screen only where there's width for it.
     private var sheetResize: (() -> Void)? {
-        guard sizeClass == .regular else { return nil }
+        guard isWide else { return nil }
         return { resize() }
     }
 

@@ -9,15 +9,23 @@ import SalemSourceSubsonic
 import SalemSourceWebDAV
 import SalemSync
 import SwiftUI
-import UIKit
+
+#if os(iOS)
+    import UIKit
+    typealias PlatformAppDelegate = UIApplicationDelegate
+#else
+    import AppKit
+    typealias PlatformAppDelegate = NSApplicationDelegate
+#endif
 
 /// Process-level composition root (plan D5).
 ///
 /// iOS can launch Salem with only the CarPlay scene and never create the phone UI scene,
 /// so shared state (library, playlists, queue, player) is created and restored here, not in a scene.
 /// Views reach it through the environment (`SalemApp`).
+@MainActor
 @Observable
-final class AppDelegate: NSObject, UIApplicationDelegate {
+final class AppDelegate: NSObject, PlatformAppDelegate {
     /// The one instance, for the CarPlay scene: with `@UIApplicationDelegateAdaptor`, `UIApplication.shared.delegate`
     /// is SwiftUI's own object, not this one.
     private(set) static var shared: AppDelegate?
@@ -57,9 +65,37 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         #endif
     }()
 
-    func application(
-        _ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?
-    ) -> Bool {
+    #if os(iOS)
+        func application(
+            _ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?
+        ) -> Bool {
+            launch()
+            return true
+        }
+
+        /// The system woke the app for its downloads, all finished (in staging): a sync stores them.
+        func application(
+            _ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
+            completionHandler: @escaping () -> Void
+        ) {
+            // UIKit's handler isn't marked Sendable; it's called on the main thread, as UIKit expects.
+            nonisolated(unsafe) let handler = completionHandler
+            downloads?.onEventsDelivered { handler() }
+            Task { await sync?.syncAll() }
+        }
+    #else
+        /// Before the first window, as on iOS: its views read the player.
+        func applicationWillFinishLaunching(_ notification: Notification) {
+            launch()
+        }
+
+        /// Quitting doesn't take the scenes to the background: save the second here (plan D10).
+        func applicationWillTerminate(_ notification: Notification) {
+            player?.save()
+        }
+    #endif
+
+    private func launch() {
         Self.shared = self
         do {
             // Application Support/Library: library.sqlite, blobs/ (the audio) and artwork/.
@@ -99,17 +135,19 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             self.player = player
             Task {
                 // Its top folder shows this name: given at every launch, it follows the user's language (plan D28).
-                _ = try? await database.documentsSource(named: String(localized: "On This iPhone"))
+                _ = try? await database.documentsSource(named: Self.deviceSourceName)
                 hiddenFromAlbums = (try? await database.foldersHiddenFromAlbums()) ?? []
                 notDownloaded = (try? await database.notDownloaded()) ?? []
                 await reloadPlaylists()
             }
             if !isSynthetic { startSync(scanner, in: library) }
+            #if os(macOS)
+                matchSampleRate(of: player)
+            #endif
             player.restore()  // after `startSync`: what plays next depends on what can be downloaded (plan D25)
         } catch {
             log.fault("Couldn't open the library: \(error)")
         }
-        return true
     }
 
     /// On launch and every return to the foreground: Documents (files may have been copied in meanwhile), and the
@@ -205,17 +243,6 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     private func isPasswordShared(url: URL, user: String) async -> Bool {
         let sources = (try? await scanner?.database.sources()) ?? []
         return sources.contains { $0.url?.absoluteString == url.absoluteString && $0.user == user }
-    }
-
-    /// The system woke the app for its downloads, all finished (in staging): a sync stores them.
-    func application(
-        _ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
-        completionHandler: @escaping () -> Void
-    ) {
-        // UIKit's handler isn't marked Sendable; it's called on the main thread, as UIKit expects.
-        nonisolated(unsafe) let handler = completionHandler
-        downloads?.onEventsDelivered { handler() }
-        Task { await sync?.syncAll() }
     }
 
     /// The background download session, created now, at launch, so the system can hand over downloads that finished
@@ -413,6 +440,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         if case .mostPlayed(let period) = player?.playlist?.source { period } else { picked }
     }
 
+    /// The source of the device's own Documents folder: "On This iPad", "On This Mac" (the catalog's variations).
+    static var deviceSourceName: String { String(localized: "On This iPhone") }
+
     /// The servers paused in Sources, kept between launches (plan D15).
     private static let pausedKey = "sync.paused"
 
@@ -426,6 +456,30 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     static var cacheLimit: Int64 {
         Int64(UserDefaults.standard.object(forKey: cacheSizeKey) as? Int ?? 10) * 1_000_000_000
     }
+
+    #if os(macOS)
+        /// "Match Sample Rate" in Settings › Playback (plan D30), on unless turned off.
+        static let matchSampleRateKey = "playback.matchSampleRate"
+        static var matchesSampleRate: Bool {
+            UserDefaults.standard.object(forKey: matchSampleRateKey) as? Bool ?? true
+        }
+
+        /// Sets the output device to each track's rate as it starts playing (plan D30): not while paused, so opening
+        /// Salem doesn't change the rate under another app's music. The device stays at the last rate after quitting,
+        /// as the system leaves it.
+        private func matchSampleRate(of player: PlaybackController) {
+            Task { [weak self] in
+                var matched: TrackID?
+                for await (id, playing) in Observations({ (player.queue?.current, player.isPlaying) }) {
+                    guard playing, let id, id != matched, Self.matchesSampleRate,
+                        let rate = self?.track(id)?.format?.sampleRate
+                    else { continue }
+                    matched = id
+                    OutputSampleRate.match(Double(rate))
+                }
+            }
+        }
+    #endif
 
     /// "ReplayGain" in Settings (plan D12, D15), on unless turned off.
     static let replayGainKey = "playback.replayGain"
@@ -513,25 +567,44 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     }
 }
 
-/// UIKit background time for one sync job: asked for as it starts, given back as it ends or when the time runs out
-/// (`onExpiry` first: it cancels the job).
-@MainActor
-private final class BackgroundTime {
-    private var id = UIBackgroundTaskIdentifier.invalid
+#if os(iOS)
+    /// UIKit background time for one sync job: asked for as it starts, given back as it ends or when the time runs
+    /// out (`onExpiry` first: it cancels the job).
+    @MainActor
+    private final class BackgroundTime {
+        private var id = UIBackgroundTaskIdentifier.invalid
 
-    init(_ name: String, onExpiry: @escaping () -> Void) {
-        id = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
-            onExpiry()
-            self?.end()
+        init(_ name: String, onExpiry: @escaping () -> Void) {
+            id = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
+                onExpiry()
+                self?.end()
+            }
+        }
+
+        func end() {
+            guard id != .invalid else { return }
+            UIApplication.shared.endBackgroundTask(id)
+            id = .invalid
         }
     }
+#else
+    /// A Mac app isn't suspended, but App Nap would slow a sync in a hidden window: the job holds an activity until it
+    /// ends. Never expires, so `onExpiry` is unused.
+    @MainActor
+    private final class BackgroundTime {
+        private var activity: (any NSObjectProtocol)?
 
-    func end() {
-        guard id != .invalid else { return }
-        UIApplication.shared.endBackgroundTask(id)
-        id = .invalid
+        init(_ name: String, onExpiry: @escaping () -> Void) {
+            activity = ProcessInfo.processInfo.beginActivity(
+                options: .userInitiatedAllowingIdleSystemSleep, reason: name)
+        }
+
+        func end() {
+            activity.map(ProcessInfo.processInfo.endActivity)
+            activity = nil
+        }
     }
-}
+#endif
 
 /// What an "Add to Playlist" menu adds: some tracks, or all of a folder's or an album's.
 enum Addition: Hashable {

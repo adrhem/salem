@@ -26,32 +26,48 @@ struct FolderView: View {
         // Shuffled or searched: every track it plays; else its own, under its subfolders.
         let entries = (queue != nil || searching ? allEntries : nil) ?? contents.tracks
         let found = entries.filter { $0.track.isFound(by: query, title: $0.title, extra: $0.subfolder(under: folder)) }
-        List {
-            // Searching: only the tracks found.
-            if !searching {
-                Section {
-                    PlaylistHeader(
-                        source: .folder(folder), title: title, subtitle: summary?.detail,
-                        details: String(localized: "\(count) tracks"), artworkIDs: summary?.artworkIDs ?? [],
-                        placeholder: "folder", canPlay: count > 0)
-                }
-                Section {
-                    ForEach(contents.folders, id: \.self) { name in
-                        FolderTile(folder: folder.appending(name), layout: .list, inList: true)
+        Group {
+            #if os(macOS)
+                // A table for its tracks where no subfolders show above them (an album's folder, a search); with
+                // subfolders, the list as on iOS.
+                // ponytail: a table can't sit in a list, so a folder with both lists its tracks as rows; a table
+                // under a grid of its subfolders would need its own scrolling.
+                if contents.folders.isEmpty || searching {
+                    VStack(spacing: 0) {
+                        if !searching {
+                            PlaylistHeader(
+                                source: .folder(folder), title: title, subtitle: summary?.detail,
+                                details: String(localized: "\(count) tracks"),
+                                artworkIDs: summary?.artworkIDs ?? [], placeholder: "folder", canPlay: count > 0)
+                        }
+                        let shown = queue.map { $0.inPlayOrder(found) { app.playerID($0.track.blobID) } } ?? found
+                        let played = Set(queue?.played ?? [])
+                        TrackTable(
+                            rows: Self.once(shown).enumerated().map { index, entry in
+                                TrackTable.Row(
+                                    id: entry.track.blobID, number: index + 1, track: entry.track, title: entry.title,
+                                    played: played.contains(app.playerID(entry.track.blobID)),
+                                    detail: entry.subfolder(under: folder))
+                            },
+                            source: .folder(folder),
+                            detailTitle: shown.contains { $0.subfolder(under: folder) != nil } ? "Folder" : nil)
                     }
+                } else {
+                    list(title: title, count: count, found: found, searching: searching, queue: queue)
                 }
-            }
-            TrackList(folder: folder, entries: found, queue: queue)
+            #else
+                list(title: title, count: count, found: found, searching: searching, queue: queue)
+            #endif
         }
         .findInPlaylist(
             $query, noResults: searching && found.isEmpty && (allEntries != nil || !rules.includeSubfolders)
         )
         .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarVisibility(.hidden, for: .tabBar)  // a playlist gets the whole screen; the mini player stays
+        .inlineNavigationTitle()
+        .hidesTabBar()  // a playlist gets the whole screen; the mini player stays
         .toolbar {
-            DefaultToolbarItem(kind: .search, placement: .topBarTrailing)  // Find first, then Rules, then ···
-            ToolbarItemGroup(placement: .topBarTrailing) {
+            DefaultToolbarItem(kind: .search, placement: .trailing)  // Find first, then Rules, then ···
+            ToolbarItemGroup(placement: .trailing) {
                 RulesButton(source: .folder(folder), title: title)
                 Menu("More", systemImage: "ellipsis") { AddToPlaylistMenu(addition: .playlist(.folder(folder))) }
             }
@@ -77,6 +93,38 @@ struct FolderView: View {
             allEntries = all
         }
     }
+
+    #if os(macOS)
+        /// Each file once: two identical copies in a folder are one track (plan D8), and a table's rows need their
+        /// own IDs. It plays once anyway.
+        private static func once(_ entries: [FolderContents.Entry]) -> [FolderContents.Entry] {
+            var seen = Set<TrackID>()
+            return entries.filter { seen.insert($0.track.blobID).inserted }
+        }
+    #endif
+
+    /// Its subfolders, then its tracks.
+    private func list(
+        title: String, count: Int, found: [FolderContents.Entry], searching: Bool, queue: QueueState?
+    ) -> some View {
+        List {
+            // Searching: only the tracks found.
+            if !searching {
+                Section {
+                    PlaylistHeader(
+                        source: .folder(folder), title: title, subtitle: summary?.detail,
+                        details: String(localized: "\(count) tracks"), artworkIDs: summary?.artworkIDs ?? [],
+                        placeholder: "folder", canPlay: count > 0)
+                }
+                Section {
+                    ForEach(contents.folders, id: \.self) { name in
+                        FolderTile(folder: folder.appending(name), layout: .list, inList: true)
+                    }
+                }
+            }
+            TrackList(folder: folder, entries: found, queue: queue)
+        }
+    }
 }
 
 /// An album as a playlist (plan D10, D14): its tracks in disc and track order, or in the order they play when
@@ -96,44 +144,55 @@ struct AlbumView: View {
         let played = Set(queue?.played ?? [])
         let searching = !query.allSatisfy(\.isWhitespace)
         let found = tracks.filter { $0.isFound(by: query) }
-        List {
-            if let album, !searching {  // searching: only the tracks found
-                Section {
-                    PlaylistHeader(
-                        source: .album(id: id), title: album.title, subtitle: album.artist,
-                        showArtist: artist.map { artist in { navigation.show(artist) } },
-                        details: details(album), artworkIDs: album.artworkID.map { [$0] } ?? [],
-                        canPlay: !tracks.isEmpty)
+        let shown = queue?.inPlayOrder(found, id: { app.playerID($0.blobID) }) ?? found
+        Group {
+            #if os(macOS)
+                VStack(spacing: 0) {
+                    if let album, !searching { header(album) }  // searching: only the tracks found
+                    TrackTable(
+                        rows: shown.map {
+                            TrackTable.Row(
+                                id: $0.blobID, number: $0.trackNumber, track: $0,
+                                played: played.contains(app.playerID($0.blobID)))
+                        },
+                        source: .album(id: id))
                 }
-            }
-            Section {
-                ForEach(queue?.inPlayOrder(found, id: { app.playerID($0.blobID) }) ?? found, id: \.blobID) { track in
-                    Button {
-                        Task { await app.play(.album(id: id), startingAt: track.blobID) }
-                    } label: {
-                        TrackRow(
-                            number: track.trackNumber, title: track.title ?? String(localized: "Untitled"),
-                            artist: track.artist == album?.artist ? nil : track.artist, duration: track.duration,
-                            isCurrent: app.isCurrent(track.blobID),
-                            played: played.contains(app.playerID(track.blobID)),
-                            available: app.canPlay(track.blobID)
-                        )
+            #else
+                List {
+                    if let album, !searching {  // searching: only the tracks found
+                        Section { header(album) }
                     }
-                    .tint(.primary)
-                    .contextMenu {
-                        PlayNextButton(source: .album(id: id), track: track.blobID)
-                        AddToPlaylistMenu(addition: .tracks([track.blobID]))
+                    Section {
+                        ForEach(shown, id: \.blobID) { track in
+                            Button {
+                                Task { await app.play(.album(id: id), startingAt: track.blobID) }
+                            } label: {
+                                TrackRow(
+                                    number: track.trackNumber, title: track.title ?? String(localized: "Untitled"),
+                                    artist: track.artist == album?.artist ? nil : track.artist,
+                                    duration: track.duration,
+                                    isCurrent: app.isCurrent(track.blobID),
+                                    played: played.contains(app.playerID(track.blobID)),
+                                    available: app.canPlay(track.blobID)
+                                )
+                            }
+                            .tint(.primary)
+                            .contextMenu {
+                                PlayNextButton(source: .album(id: id), track: track.blobID)
+                                AddToPlaylistMenu(addition: .tracks([track.blobID]))
+                            }
+                        }
                     }
                 }
-            }
+            #endif
         }
         .findInPlaylist($query, noResults: found.isEmpty && !tracks.isEmpty)
         .navigationTitle(album?.title ?? "")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarVisibility(.hidden, for: .tabBar)  // a playlist gets the whole screen; the mini player stays
+        .inlineNavigationTitle()
+        .hidesTabBar()  // a playlist gets the whole screen; the mini player stays
         .toolbar {
-            DefaultToolbarItem(kind: .search, placement: .topBarTrailing)  // Find first, then Rules, then ···
-            ToolbarItemGroup(placement: .topBarTrailing) {
+            DefaultToolbarItem(kind: .search, placement: .trailing)  // Find first, then Rules, then ···
+            ToolbarItemGroup(placement: .trailing) {
                 RulesButton(source: .album(id: id), title: album?.title ?? "")
                 Menu("More", systemImage: "ellipsis") { AddToPlaylistMenu(addition: .playlist(.album(id: id))) }
             }
@@ -147,6 +206,14 @@ struct AlbumView: View {
             (album, artist, tracks) = (found, foundArtist, loaded)
             savedQueue = await app.savedShuffledQueue(of: .album(id: id))
         }
+    }
+
+    private func header(_ album: Album) -> PlaylistHeader {
+        PlaylistHeader(
+            source: .album(id: id), title: album.title, subtitle: album.artist,
+            showArtist: artist.map { artist in { navigation.show(artist) } },
+            details: details(album), artworkIDs: album.artworkID.map { [$0] } ?? [],
+            canPlay: !tracks.isEmpty)
     }
 
     /// "1973 · 10 tracks · 43 min"
@@ -190,60 +257,47 @@ struct CustomPlaylistView: View {
         // A track not on this iPhone has nothing to match: hidden while searching.
         let found = (entries ?? []).filter { !searching || $0.track?.isFound(by: query) == true }
         let shown = queue.map { $0.inPlayOrder(found) { app.playerID($0.id) } } ?? found
-        List {
-            if !searching {  // searching: only the tracks found
-                Section {
-                    PlaylistHeader(
-                        source: source, title: title, subtitle: nil,
-                        details: String(localized: "\(count) tracks"), artworkIDs: summary?.artworkIDs ?? [],
-                        placeholder: "music.note.list", canPlay: entries?.contains { $0.track != nil } ?? false)
-                }
-            }
-            Section {
-                ForEach(shown) { entry in
-                    if let track = entry.track {
-                        Button {
-                            Task { await app.play(source, startingAt: track.blobID) }
-                        } label: {
-                            TrackRow(
-                                title: track.title ?? String(localized: "Untitled"), artist: track.artist,
-                                duration: track.duration,
-                                isCurrent: app.isCurrent(track.blobID),
-                                played: played.contains(app.playerID(track.blobID)),
-                                available: app.canPlay(track.blobID))
+        let header = PlaylistHeader(
+            source: source, title: title, subtitle: nil,
+            details: String(localized: "\(count) tracks"), artworkIDs: summary?.artworkIDs ?? [],
+            placeholder: "music.note.list", canPlay: entries?.contains { $0.track != nil } ?? false)
+        Group {
+            #if os(macOS)
+                VStack(spacing: 0) {
+                    if !searching { header }  // searching: only the tracks found
+                    TrackTable(
+                        rows: shown.enumerated().map { index, entry in
+                            TrackTable.Row(
+                                id: entry.id, number: index + 1, track: entry.track,
+                                played: played.contains(app.playerID(entry.id)))
+                        },
+                        source: source,
+                        remove: { ids in edit { $0.removeAll { ids.contains($0.id) } } },
+                        // In its own order only, as on iOS.
+                        move: queue != nil || searching ? nil : { ids, before in edit { $0.move(ids, before: before) } }
+                    )
+                    .overlay {
+                        if entries?.isEmpty == true {
+                            ContentUnavailableView(
+                                "No Songs", systemImage: "music.note.list",
+                                description: Text("Add songs from Albums, Folders or search."))
                         }
-                        .tint(.primary)
-                        .contextMenu {
-                            PlayNextButton(source: source, track: track.blobID)
-                            AddToPlaylistMenu(addition: .tracks([track.blobID]), excluding: source)
-                        }
-                    } else {
-                        Text("Not on This iPhone").foregroundStyle(.secondary)
                     }
                 }
-                // In a List, so a row swipes to delete; Edit drags them to reorder, in their own order only.
-                .onMove(
-                    perform: queue != nil || searching
-                        ? nil : { from, to in edit { $0.move(fromOffsets: from, toOffset: to) } }
-                )
-                .onDelete { offsets in
-                    let removed = Set(offsets.map { shown[$0].id })
-                    edit { $0.removeAll { removed.contains($0.id) } }
-                }
-            } footer: {
-                if entries?.isEmpty == true {
-                    Text("Add songs from Albums, Folders or search.")
-                }
-            }
+            #else
+                list(shown, header: header, played: played, searching: searching, queue: queue)
+            #endif
         }
         .findInPlaylist($query, noResults: searching && shown.isEmpty && entries?.isEmpty == false)
         .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarVisibility(.hidden, for: .tabBar)  // a playlist gets the whole screen; the mini player stays
+        .inlineNavigationTitle()
+        .hidesTabBar()  // a playlist gets the whole screen; the mini player stays
         .toolbar {
-            if entries?.isEmpty == false { ToolbarItem(placement: .topBarTrailing) { EditButton() } }
-            DefaultToolbarItem(kind: .search, placement: .topBarTrailing)  // after Edit: Find, Rules, ···
-            ToolbarItemGroup(placement: .topBarTrailing) {
+            #if os(iOS)  // the Mac's table reorders by dragging and removes with Delete
+                if entries?.isEmpty == false { ToolbarItem(placement: .trailing) { EditButton() } }
+            #endif
+            DefaultToolbarItem(kind: .search, placement: .trailing)  // after Edit: Find, Rules, ···
+            ToolbarItemGroup(placement: .trailing) {
                 RulesButton(source: source, title: title)
                 Menu("More", systemImage: "ellipsis") {
                     Button("Rename…", systemImage: "pencil") { renaming = true }
@@ -263,6 +317,52 @@ struct CustomPlaylistView: View {
             (summary, entries) = (found, ids.map { Entry(id: $0, track: tracks[$0]) })
         }
     }
+
+    #if os(iOS)
+        private func list(
+            _ shown: [Entry], header: PlaylistHeader, played: Set<TrackID>, searching: Bool, queue: QueueState?
+        ) -> some View {
+            List {
+                if !searching { Section { header } }  // searching: only the tracks found
+                Section {
+                    ForEach(shown) { entry in
+                        if let track = entry.track {
+                            Button {
+                                Task { await app.play(source, startingAt: track.blobID) }
+                            } label: {
+                                TrackRow(
+                                    title: track.title ?? String(localized: "Untitled"), artist: track.artist,
+                                    duration: track.duration,
+                                    isCurrent: app.isCurrent(track.blobID),
+                                    played: played.contains(app.playerID(track.blobID)),
+                                    available: app.canPlay(track.blobID))
+                            }
+                            .tint(.primary)
+                            .contextMenu {
+                                PlayNextButton(source: source, track: track.blobID)
+                                AddToPlaylistMenu(addition: .tracks([track.blobID]), excluding: source)
+                            }
+                        } else {
+                            Text("Not on This iPhone").foregroundStyle(.secondary)
+                        }
+                    }
+                    // In a List, so a row swipes to delete; Edit drags them to reorder, in their own order only.
+                    .onMove(
+                        perform: queue != nil || searching
+                            ? nil : { from, to in edit { $0.move(fromOffsets: from, toOffset: to) } }
+                    )
+                    .onDelete { offsets in
+                        let removed = Set(offsets.map { shown[$0].id })
+                        edit { $0.removeAll { removed.contains($0.id) } }
+                    }
+                } footer: {
+                    if entries?.isEmpty == true {
+                        Text("Add songs from Albums, Folders or search.")
+                    }
+                }
+            }
+        }
+    #endif
 
     /// Shows a reorder or a removal at once, then saves it; the queue follows if it's playing.
     private func edit(_ change: (inout [Entry]) -> Void) {
@@ -332,80 +432,102 @@ struct PlaylistHeader: View {
     private var shownCover: String? { artworkIDs.count < 4 ? artworkIDs.first : nil }
 
     var body: some View {
-        VStack(spacing: 6) {
-            // Borderless: in a List row, only the cover itself takes the tap.
-            Button {
-                showsCover = true
-            } label: {
-                PlaylistCover(
-                    source: source, title: title, artworkIDs: artworkIDs, size: nil, placeholder: placeholder
-                )
-                .frame(maxWidth: 240)
-                .clipShape(.rect(cornerRadius: 12))
-                .shadow(color: .black.opacity(0.2), radius: 12, y: 6)
+        // On the Mac, the cover beside the rest, over the table (plan D30); on iOS, above it, in the list.
+        #if os(macOS)
+            HStack(alignment: .bottom, spacing: 20) {
+                cover.frame(width: 180)
+                VStack(alignment: .leading, spacing: 4) { texts }
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: 420, alignment: .leading)
+                Spacer(minLength: 0)
             }
-            .buttonStyle(.borderless)
-            .disabled(shownCover == nil)
-            .coverActions(app.coverURL(shownCover))
-            .accessibilityLabel("Show Cover")
-            .coverViewer(app.coverURL(shownCover), isPresented: $showsCover)
-            .padding(.bottom, 10)
-            Text(title).font(.title2.bold())
-            if let subtitle, let showArtist {
-                // A button, not a link: a NavigationLink in a List row turns the whole row into the link.
-                Button(subtitle, action: showArtist)
-                    .font(.title3)
-                    .buttonStyle(.borderless)
-                    .accessibilityHint("Shows their albums")
-            } else if let subtitle {
-                Text(subtitle).font(.title3).foregroundStyle(.tint)
+            .padding(20)
+            .task(id: [AnyHashable(source), app.rulesRevision, app.player?.playlist?.source == source]) {
+                resumes = app.resumes(source)
             }
-            Text(details).font(.footnote).foregroundStyle(.secondary)
-            if canPlay {
-                HStack(spacing: 12) {
-                    // Pause while this playlist plays, or its track downloads to play (plan D25); Play (or Resume)
-                    // otherwise.
-                    let here = app.player?.playlist?.source == source
-                    let loading = here && app.player?.fetching != nil
-                    let playing = here && app.player?.isPlaying == true || loading
-                    Button {
-                        if playing { app.player?.pause() } else { Task { await app.play(source) } }
-                    } label: {
-                        // White like the title: left alone, the symbol takes the button's own color and vanishes.
-                        Label {
-                            Text(playing ? "Pause" : resumes ? "Resume" : "Play")
-                        } icon: {
-                            if loading {
-                                ProgressView().tint(.white)
-                            } else {
-                                Image(systemName: playing ? "pause.fill" : "play.fill")
-                            }
-                        }
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity)
-                    }
-                    .accessibilityValue(loading ? "Loading" : "")
-                    .buttonStyle(.borderedProminent)
-                    Button {
-                        Task { await app.shuffle(source) }
-                    } label: {
-                        Label("Shuffle", systemImage: "shuffle").frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.bordered)
-                }
-                .controlSize(.large)
-                .bold()
-                .padding(.top, 10)
+        #else
+            VStack(spacing: 6) {
+                cover.frame(maxWidth: 240).padding(.bottom, 10)
+                texts
             }
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .listRowBackground(Color.clear)
+            .listRowInsets(.init(top: 8, leading: 0, bottom: 8, trailing: 0))
+            // Again for another source (Most Played's periods), after the rules change (onReturn) and when another
+            // playlist starts playing.
+            .task(id: [AnyHashable(source), app.rulesRevision, app.player?.playlist?.source == source]) {
+                resumes = app.resumes(source)
+            }
+        #endif
+    }
+
+    private var cover: some View {
+        // Borderless: in a List row, only the cover itself takes the tap.
+        Button {
+            showsCover = true
+        } label: {
+            PlaylistCover(
+                source: source, title: title, artworkIDs: artworkIDs, size: nil, placeholder: placeholder
+            )
+            .clipShape(.rect(cornerRadius: 12))
+            .shadow(color: .black.opacity(0.2), radius: 12, y: 6)
         }
-        .multilineTextAlignment(.center)
-        .frame(maxWidth: .infinity)
-        .listRowBackground(Color.clear)
-        .listRowInsets(.init(top: 8, leading: 0, bottom: 8, trailing: 0))
-        // Again for another source (Most Played's periods), after the rules change (onReturn) and when another
-        // playlist starts playing.
-        .task(id: [AnyHashable(source), app.rulesRevision, app.player?.playlist?.source == source]) {
-            resumes = app.resumes(source)
+        .buttonStyle(.borderless)
+        .disabled(shownCover == nil)
+        .coverActions(app.coverURL(shownCover))
+        .accessibilityLabel("Show Cover")
+        .coverViewer(app.coverURL(shownCover), isPresented: $showsCover)
+    }
+
+    /// The name, the subtitle and details, and Play and Shuffle.
+    @ViewBuilder private var texts: some View {
+        Text(title).font(.title2.bold())
+        if let subtitle, let showArtist {
+            // A button, not a link: a NavigationLink in a List row turns the whole row into the link.
+            Button(subtitle, action: showArtist)
+                .font(.title3)
+                .buttonStyle(.borderless)
+                .accessibilityHint("Shows their albums")
+        } else if let subtitle {
+            Text(subtitle).font(.title3).foregroundStyle(.tint)
+        }
+        Text(details).font(.footnote).foregroundStyle(.secondary)
+        if canPlay {
+            HStack(spacing: 12) {
+                // Pause while this playlist plays, or its track downloads to play (plan D25); Play (or Resume)
+                // otherwise.
+                let here = app.player?.playlist?.source == source
+                let loading = here && app.player?.fetching != nil
+                let playing = here && app.player?.isPlaying == true || loading
+                Button {
+                    if playing { app.player?.pause() } else { Task { await app.play(source) } }
+                } label: {
+                    // White like the title: left alone, the symbol takes the button's own color and vanishes.
+                    Label {
+                        Text(playing ? "Pause" : resumes ? "Resume" : "Play")
+                    } icon: {
+                        if loading {
+                            ProgressView().tint(.white)
+                        } else {
+                            Image(systemName: playing ? "pause.fill" : "play.fill")
+                        }
+                    }
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                }
+                .accessibilityValue(loading ? "Loading" : "")
+                .buttonStyle(.borderedProminent)
+                Button {
+                    Task { await app.shuffle(source) }
+                } label: {
+                    Label("Shuffle", systemImage: "shuffle").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+            }
+            .controlSize(.large)
+            .bold()
+            .padding(.top, 10)
         }
     }
 }
@@ -489,52 +611,75 @@ struct MostPlayedView: View {
         let rows = ranking ?? []
         let searching = !query.allSatisfy(\.isWhitespace)
         let found = rows.filter { $0.track.isFound(by: query) }
-        List {
-            Section {
-                if !searching {  // searching: only the tracks found, in the period picked
-                    PlaylistHeader(
-                        source: source, title: String(localized: "Most Played"), subtitle: nil,
-                        details: String(localized: "\(rows.count) tracks"),
-                        artworkIDs: summary?.artworkIDs ?? [], placeholder: "chart.bar", canPlay: !rows.isEmpty)
-                }
-                Picker("Period", selection: $period) {
-                    Text("7 Days").tag(PlayPeriod.week)
-                    Text("30 Days").tag(PlayPeriod.month)
-                    Text("All Time").tag(PlayPeriod.allTime)
-                }
-                .pickerStyle(.segmented)
-                .listRowBackground(Color.clear)
-                .listRowInsets(.init(top: 0, leading: 0, bottom: 8, trailing: 0))
-            }
-            Section {
-                ForEach(queue?.inPlayOrder(found, id: \.id) ?? found) { row in
-                    Button {
-                        Task { await app.play(source, startingAt: row.id) }
-                    } label: {
-                        TrackRow(
-                            number: row.rank, title: row.track.title ?? String(localized: "Untitled"),
-                            artist: [row.track.artist, String(localized: "\(row.plays) plays")]
-                                .compactMap(\.self).joined(separator: " · "),
-                            duration: row.track.duration, isCurrent: app.player?.queue?.current == row.id,
-                            played: played.contains(row.id), available: app.canPlay(row.id))
-                    }
-                    .tint(.primary)
-                    .contextMenu {
-                        PlayNextButton(source: source, track: row.id)
-                        AddToPlaylistMenu(addition: .tracks([row.id]))
+        let shown = queue?.inPlayOrder(found, id: \.id) ?? found
+        let header = PlaylistHeader(
+            source: source, title: String(localized: "Most Played"), subtitle: nil,
+            details: String(localized: "\(rows.count) tracks"),
+            artworkIDs: summary?.artworkIDs ?? [], placeholder: "chart.bar", canPlay: !rows.isEmpty)
+        let periods = Picker("Period", selection: $period) {
+            Text("7 Days").tag(PlayPeriod.week)
+            Text("30 Days").tag(PlayPeriod.month)
+            Text("All Time").tag(PlayPeriod.allTime)
+        }
+        .pickerStyle(.segmented)
+        Group {
+            #if os(macOS)
+                VStack(spacing: 0) {
+                    if !searching { header }  // searching: only the tracks found, in the period picked
+                    periods.labelsHidden().fixedSize().padding(.bottom, 12)
+                    TrackTable(
+                        rows: shown.map {
+                            TrackTable.Row(
+                                id: $0.id, number: $0.rank, track: $0.track, played: played.contains($0.id),
+                                detail: $0.plays.formatted())
+                        },
+                        source: source, detailTitle: "Plays"
+                    )
+                    .overlay {
+                        if ranking?.isEmpty == true {
+                            ContentUnavailableView("Nothing played in this period.", systemImage: "chart.bar")
+                        }
                     }
                 }
-            } footer: {
-                if ranking?.isEmpty == true { Text("Nothing played in this period.") }
-            }
+            #else
+                List {
+                    Section {
+                        if !searching { header }  // searching: only the tracks found, in the period picked
+                        periods
+                            .listRowBackground(Color.clear)
+                            .listRowInsets(.init(top: 0, leading: 0, bottom: 8, trailing: 0))
+                    }
+                    Section {
+                        ForEach(shown) { row in
+                            Button {
+                                Task { await app.play(source, startingAt: row.id) }
+                            } label: {
+                                TrackRow(
+                                    number: row.rank, title: row.track.title ?? String(localized: "Untitled"),
+                                    artist: [row.track.artist, String(localized: "\(row.plays) plays")]
+                                        .compactMap(\.self).joined(separator: " · "),
+                                    duration: row.track.duration, isCurrent: app.player?.queue?.current == row.id,
+                                    played: played.contains(row.id), available: app.canPlay(row.id))
+                            }
+                            .tint(.primary)
+                            .contextMenu {
+                                PlayNextButton(source: source, track: row.id)
+                                AddToPlaylistMenu(addition: .tracks([row.id]))
+                            }
+                        }
+                    } footer: {
+                        if ranking?.isEmpty == true { Text("Nothing played in this period.") }
+                    }
+                }
+            #endif
         }
         .findInPlaylist($query, noResults: found.isEmpty && !rows.isEmpty)
         .navigationTitle("Most Played")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarVisibility(.hidden, for: .tabBar)  // a playlist gets the whole screen; the mini player stays
+        .inlineNavigationTitle()
+        .hidesTabBar()  // a playlist gets the whole screen; the mini player stays
         .toolbar {
-            DefaultToolbarItem(kind: .search, placement: .topBarTrailing)  // Find first, then Rules, then ···
-            ToolbarItemGroup(placement: .topBarTrailing) {
+            DefaultToolbarItem(kind: .search, placement: .trailing)  // Find first, then Rules, then ···
+            ToolbarItemGroup(placement: .trailing) {
                 RulesButton(source: source, title: String(localized: "Most Played · \(period.title)"))
                 Menu("More", systemImage: "ellipsis") { AddToPlaylistMenu(addition: .playlist(source)) }
             }
@@ -582,7 +727,7 @@ private struct FindInPlaylist: ViewModifier {
             .scrollDismissesKeyboard(.never)
             .searchable(text: $query, isPresented: $isPresented, placement: .toolbar, prompt: "Find in Playlist")
             .searchFocused($focused)
-            .searchToolbarBehavior(.minimize)
+            .minimizedSearch()
             .onSubmit(of: .search) { submitted = true }
             .onChange(of: focused) {
                 if focused {

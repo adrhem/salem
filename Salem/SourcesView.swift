@@ -264,9 +264,25 @@ private struct AddServerSection: View {
     }
 }
 
-/// How to copy music into Documents by hand.
+/// How to copy music into Documents by hand. On the Mac, Documents is in the app's container: Finder opens it.
 private struct CopyFilesSection: View {
     var body: some View {
+        #if os(macOS)
+            Section {
+                Button("Show Salem's Folder in Finder", systemImage: "folder") {
+                    NSWorkspace.shared.open(URL.documentsDirectory)
+                }
+            } header: {
+                Text("Copy Files Directly")
+            } footer: {
+                Text("Drop folders into it.")
+            }
+        #else
+            ios
+        #endif
+    }
+
+    private var ios: some View {
         Section("Copy Files Directly") {
             Label {
                 Text("Copy with Finder")
@@ -376,7 +392,7 @@ private struct SourceDetail: View {
             }
         }
         .navigationTitle(summary?.source.name ?? "")
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineNavigationTitle()
         .sheet(isPresented: $editing) {
             if let source = summary?.source { ServerForm(kind: source.kind, editing: source) { editing = false } }
         }
@@ -526,9 +542,9 @@ private struct ServerForm: View {
                                 ? "music.example.com or 192.168.1.20:4533" : "music.example.com or 192.168.1.20"
                         )
                     )
-                    .keyboardType(.URL)
+                    .urlKeyboard()
                     .textContentType(.URL)
-                    .textInputAutocapitalization(.never)
+                    .noAutocapitalization()
                     .autocorrectionDisabled()
                 } header: {
                     Text("Server")
@@ -541,7 +557,7 @@ private struct ServerForm: View {
                     if showsCredentials {
                         TextField("User", text: $user)
                             .textContentType(.username)
-                            .textInputAutocapitalization(.never)
+                            .noAutocapitalization()
                             .autocorrectionDisabled()
                             .focused($focusesUser)
                         SecureField(
@@ -559,7 +575,7 @@ private struct ServerForm: View {
             .navigationTitle(
                 editing != nil ? "Edit Server" : kind == .subsonic ? "Add Subsonic Server" : "Add WebDAV Server"
             )
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineNavigationTitle()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel", systemImage: "xmark", role: .cancel) { onDone() }
@@ -733,7 +749,7 @@ private struct FolderBrowser: View {
             }
         }
         .navigationTitle(path.isEmpty ? String(localized: "Choose Folders") : name(of: path))
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineNavigationTitle()
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 if saving {
@@ -767,5 +783,9 @@ private struct FolderBrowser: View {
 
 /// The device the app runs on, for its own music: "On This iPad" beside an iPad.
 @MainActor private var deviceSymbol: String {
-    UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone"
+    #if os(iOS)
+        UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone"
+    #else
+        "laptopcomputer"
+    #endif
 }

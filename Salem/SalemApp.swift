@@ -4,15 +4,28 @@ import SwiftUI
 
 @main
 struct SalemApp: App {
-    @UIApplicationDelegateAdaptor private var appDelegate: AppDelegate
+    #if os(iOS)
+        @UIApplicationDelegateAdaptor private var appDelegate: AppDelegate
+    #else
+        @NSApplicationDelegateAdaptor private var appDelegate: AppDelegate
+    #endif
     @Environment(\.scenePhase) private var scenePhase
+    #if os(macOS)
+        @AppStorage(MacWindow.floatsKey) private var miniPlayerFloats = true
+    #endif
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environment(appDelegate)
         }
-        .commands { AppCommands(app: appDelegate) }
+        .commands {
+            AppCommands(app: appDelegate)
+            #if os(macOS)
+                InspectorCommands()  // View › Show Inspector, for Now Playing (plan D30)
+                CommandGroup(replacing: .appInfo) { Button("About Salem") { AboutPanel.show() } }
+            #endif
+        }
         .onChange(of: scenePhase, initial: true) { _, phase in
             switch phase {
             // On launch and on every return to the foreground: files may have been copied in meanwhile.
@@ -22,6 +35,23 @@ struct SalemApp: App {
             default: break
             }
         }
+        #if os(macOS)
+            Settings {
+                MacSettings().environment(appDelegate)
+            }
+            // Window › Mini Player (⌥⌘M) and Window › Visualizer (plan D30).
+            Window("Mini Player", id: MacWindow.miniPlayer) {
+                MiniPlayerWindow().environment(appDelegate)
+            }
+            .windowStyle(.hiddenTitleBar)
+            .windowResizability(.contentSize)
+            .windowLevel(miniPlayerFloats ? .floating : .normal)
+            .keyboardShortcut("m", modifiers: [.option, .command])
+            Window("Visualizer", id: MacWindow.visualizer) {
+                VisualizerWindow().environment(appDelegate)
+            }
+            .defaultSize(width: 640, height: 480)
+        #endif
     }
 }
 
@@ -74,6 +104,11 @@ private struct AppCommands: Commands {
             Button("Search Library") { navigation?.search() }
                 .keyboardShortcut("f")
                 .disabled(navigation == nil)
+        }
+        // Pull to refresh's place where there's a keyboard (the Mac has no pull).
+        CommandGroup(after: .newItem) {
+            Button("Sync Library") { Task { await app.refresh() } }
+                .keyboardShortcut("r")
         }
     }
 }

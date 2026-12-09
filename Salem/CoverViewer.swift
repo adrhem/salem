@@ -99,9 +99,7 @@ extension View {
             if let url {
                 Button("Copy", systemImage: "doc.on.doc") {
                     // The stored JPEG as is (D16), not decoded and encoded again.
-                    if let data = try? Data(contentsOf: url) {
-                        UIPasteboard.general.setData(data, forPasteboardType: UTType.jpeg.identifier)
-                    }
+                    if let data = try? Data(contentsOf: url) { Pasteboard.copy(data, as: .jpeg) }
                 }
                 ShareLink(item: url) { Label("Share…", systemImage: "square.and.arrow.up") }
             }
@@ -110,8 +108,12 @@ extension View {
         }
     }
 
-    /// Shows `url`'s cover full screen while `isPresented`.
+    /// Shows `url`'s cover full screen while `isPresented`; in a sheet on the Mac, which has no full-screen cover.
     func coverViewer(_ url: URL?, isPresented: Binding<Bool>) -> some View {
-        fullScreenCover(isPresented: isPresented) { CoverViewer(url: url) }
+        #if os(iOS)
+            fullScreenCover(isPresented: isPresented) { CoverViewer(url: url) }
+        #else
+            sheet(isPresented: isPresented) { CoverViewer(url: url).frame(minWidth: 600, minHeight: 600) }
+        #endif
     }
 }

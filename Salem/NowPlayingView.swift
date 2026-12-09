@@ -13,7 +13,6 @@ struct NowPlayingView: View {
     @Environment(Navigation.self) private var navigation
     @AppStorage(Accent.key) private var accent = Accent.red
     @AppStorage(AppDelegate.replayGainKey) private var replayGain = true
-    @State private var showsCover = false
     @State private var showsUpNext = false
     @State private var showsLyrics = false
     /// Presented full screen (an iPad), not as a sheet: a close button, since it can't be swiped down.
@@ -24,9 +23,6 @@ struct NowPlayingView: View {
     @AppStorage("nowPlaying.panel") private var panel = Panel.upNext
     @State private var landscape = false
     @Environment(\.horizontalSizeClass) private var sizeClass
-    /// The cover or the visualizer in its place (plan D24), remembered (D15).
-    @AppStorage("nowPlaying.page") private var page = Page.cover
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dismiss) private var dismiss
     /// The playing track's album and its artist (plan D14); nil when it forms none, or none is tagged.
     @State private var album: AlbumID?
@@ -39,7 +35,7 @@ struct NowPlayingView: View {
                     if wide {
                         // Two columns: the cover or visualizer beside the controls, Up Next or the lyrics under them.
                         HStack(spacing: 48) {
-                            artwork(track, isPlaying: player.isPlaying)
+                            NowPlayingArtwork(track: track, isPlaying: player.isPlaying)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                             VStack(spacing: 20) {
                                 controls(track, id: id, player: player, wide: true)
@@ -56,7 +52,7 @@ struct NowPlayingView: View {
                     } else {
                         VStack(spacing: 20) {
                             // What's left: smaller on an SE, never pushing the controls out.
-                            artwork(track, isPlaying: player.isPlaying).frame(maxHeight: .infinity)
+                            NowPlayingArtwork(track: track, isPlaying: player.isPlaying).frame(maxHeight: .infinity)
                             controls(track, id: id, player: player, wide: false)
                         }
                         .padding(.horizontal, 24)
@@ -228,17 +224,33 @@ struct NowPlayingView: View {
         dismiss()
     }
 
+    enum Panel: String {
+        case none, upNext, lyrics
+    }
+}
+
+/// The cover, or the visualizer in its place (plan D24): on iOS pages swiped sideways, with dots; on the Mac, which
+/// has no paged style, the one picked under it. Both are picked in the context menu too. Reduce Motion keeps the
+/// cover alone, and so does AirPlay, where there are no samples to draw.
+struct NowPlayingArtwork: View {
+    let track: Track
+    let isPlaying: Bool
+    /// The Mac's picker under it; the mini player has no room for one (its context menu picks).
+    var picksPage = true
+    @Environment(AppDelegate.self) private var app
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    #if os(macOS)
+        @Environment(\.openWindow) private var openWindow
+    #endif
+    /// Remembered (D15).
+    @AppStorage("nowPlaying.page") private var page = Page.cover
+    @State private var showsCover = false
+
     enum Page: String {
         case cover, oscilloscope, spectrum
     }
 
-    enum Panel: String {
-        case none, upNext, lyrics
-    }
-
-    /// The cover, or the visualizer in its place: pages swiped sideways, with dots, or picked in the context menu
-    /// (plan D24). Reduce Motion keeps the cover alone, and so does AirPlay, where there are no samples to draw.
-    @ViewBuilder private func artwork(_ track: Track, isPlaying: Bool) -> some View {
+    var body: some View {
         let showsPages = !reduceMotion && app.engine.map { !$0.isOnAirPlay } ?? false
         let cover = Button {
             showsCover = true
@@ -249,25 +261,48 @@ struct NowPlayingView: View {
         }
         .buttonStyle(.plain)
         .disabled(track.artworkID == nil)
-        .coverActions(app.coverURL(of: track)) { if showsPages { pagePicker } }
+        .coverActions(app.coverURL(of: track)) { if showsPages { pagePicker.pickerStyle(.inline) } }
         .accessibilityLabel("Show Cover")
         .coverViewer(app.coverURL(of: track), isPresented: $showsCover)
         if showsPages, let engine = app.engine {
-            TabView(selection: $page) {
-                cover.tag(Page.cover)
-                Oscilloscope(engine: engine, isPlaying: isPlaying)
-                    .contextMenu { pagePicker }
-                    .tag(Page.oscilloscope)
-                SpectrumAnalyzer(engine: engine, isPlaying: isPlaying)
-                    .contextMenu { pagePicker }
-                    .tag(Page.spectrum)
-            }
-            .tabViewStyle(.page)
-            .indexViewStyle(.page(backgroundDisplayMode: .always))
+            #if os(iOS)
+                TabView(selection: $page) {
+                    cover.tag(Page.cover)
+                    Oscilloscope(engine: engine, isPlaying: isPlaying)
+                        .contextMenu { pagePicker.pickerStyle(.inline) }
+                        .tag(Page.oscilloscope)
+                    SpectrumAnalyzer(engine: engine, isPlaying: isPlaying)
+                        .contextMenu { pagePicker.pickerStyle(.inline) }
+                        .tag(Page.spectrum)
+                }
+                .tabViewStyle(.page)
+                .indexViewStyle(.page(backgroundDisplayMode: .always))
+            #else
+                VStack {
+                    switch page {
+                    case .cover: cover
+                    case .oscilloscope: visualizer(Oscilloscope(engine: engine, isPlaying: isPlaying))
+                    case .spectrum: visualizer(SpectrumAnalyzer(engine: engine, isPlaying: isPlaying))
+                    }
+                    if picksPage { pagePicker.pickerStyle(.segmented).labelStyle(.iconOnly).labelsHidden() }
+                }
+            #endif
         } else {
             cover
         }
     }
+
+    #if os(macOS)
+        /// A double click, or its context menu, opens it in a window of its own (`VisualizerWindow`).
+        private func visualizer(_ view: some View) -> some View {
+            view
+                .onTapGesture(count: 2) { openWindow(id: MacWindow.visualizer) }
+                .contextMenu {
+                    pagePicker.pickerStyle(.inline)
+                    Button("Open in Window", systemImage: "macwindow") { openWindow(id: MacWindow.visualizer) }
+                }
+        }
+    #endif
 
     private var pagePicker: some View {
         Picker("Show", selection: $page) {
@@ -275,7 +310,6 @@ struct NowPlayingView: View {
             Label("Oscilloscope", systemImage: "waveform.path").tag(Page.oscilloscope)
             Label("Spectrum", systemImage: "chart.bar.fill").tag(Page.spectrum)
         }
-        .pickerStyle(.inline)
     }
 }
 
@@ -295,21 +329,39 @@ struct ShuffleButton: View {
 }
 
 /// An AirPlay button: the system's route picker, in the accent while playing somewhere else.
-struct AirPlayButton: UIViewRepresentable {
-    let activeTint: Color
+#if os(iOS)
+    struct AirPlayButton: UIViewRepresentable {
+        let activeTint: Color
 
-    func makeUIView(context: Context) -> AVRoutePickerView {
-        let picker = AVRoutePickerView()
-        picker.prioritizesVideoDevices = false
-        picker.tintColor = .secondaryLabel
-        picker.accessibilityLabel = String(localized: "AirPlay")
-        return picker
-    }
+        func makeUIView(context: Context) -> AVRoutePickerView {
+            let picker = AVRoutePickerView()
+            picker.prioritizesVideoDevices = false
+            picker.tintColor = .secondaryLabel
+            picker.accessibilityLabel = String(localized: "AirPlay")
+            return picker
+        }
 
-    func updateUIView(_ picker: AVRoutePickerView, context: Context) {
-        picker.activeTintColor = UIColor(activeTint)
+        func updateUIView(_ picker: AVRoutePickerView, context: Context) {
+            picker.activeTintColor = UIColor(activeTint)
+        }
     }
-}
+#else
+    struct AirPlayButton: NSViewRepresentable {
+        let activeTint: Color
+
+        func makeNSView(context: Context) -> AVRoutePickerView {
+            let picker = AVRoutePickerView()
+            picker.isRoutePickerButtonBordered = false
+            picker.setRoutePickerButtonColor(.secondaryLabelColor, for: .normal)
+            picker.setAccessibilityLabel(String(localized: "AirPlay"))
+            return picker
+        }
+
+        func updateNSView(_ picker: AVRoutePickerView, context: Context) {
+            picker.setRoutePickerButtonColor(NSColor(activeTint), for: .active)
+        }
+    }
+#endif
 
 /// The playing track's lyrics (plan D27), following the track while open. Synced lyrics follow its time; a tap on a
 /// line plays from it.
@@ -349,7 +401,7 @@ struct LyricsView: View {
                 }
             }
             .navigationTitle(track?.title ?? String(localized: "Lyrics"))
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineNavigationTitle()
         }
         .onChange(of: player.isPlaying) { tapped = nil }
         .onChange(of: player.queue?.current) { tapped = nil }
@@ -443,8 +495,13 @@ struct UpNextView: View {
                     upNextSection(rows: rows, total: upNext.count)
                 }
                 .navigationTitle("Up Next")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar { if !rows.isEmpty { EditButton() } }
+                .inlineNavigationTitle()
+                .toolbar {
+                    // A Mac list reorders by dragging and removes from the context menu.
+                    #if os(iOS)
+                        if !rows.isEmpty { EditButton() }
+                    #endif
+                }
                 .task(id: history + rows) {
                     tracks = (try? await app.scanner?.database.tracks(history + rows)) ?? [:]
                     // Once the rows above have their real height, so the current track stays at the top.
@@ -474,6 +531,12 @@ struct UpNextView: View {
                             player.playNext(id)
                         }
                     }
+                    #if os(macOS)
+                        // A Mac list has no swipe to delete.
+                        Button("Remove", systemImage: "minus.circle", role: .destructive) {
+                            if let index = rows.firstIndex(of: id) { player.removeUpNext([index]) }
+                        }
+                    #endif
                 }
             }
             .onMove { player.moveUpNext($0, to: $1) }
@@ -639,6 +702,8 @@ struct RepeatButton: View {
 struct ProgressBar<Center: View>: View {
     let player: PlaybackController
     let duration: TimeInterval
+    /// One line, the times beside the slider and no `center`: the Mac's toolbar.
+    var compact = false
     /// Between the elapsed and the remaining time: the format.
     @ViewBuilder var center: () -> Center
     /// Where the slider was dragged to, until the seek.
@@ -649,21 +714,34 @@ struct ProgressBar<Center: View>: View {
         // Redraws twice a second while playing, never while paused.
         TimelineView(.animation(minimumInterval: 0.5, paused: !player.isPlaying)) { _ in
             let time = min(scrubbing ?? player.elapsed, duration)
-            VStack {
-                Slider(value: Binding(get: { time }, set: drag), in: 0...max(duration, 1)) { editing in
-                    if !editing { seek() }
-                }
-                .accessibilityLabel("Position")
-                HStack {
+            let slider = Slider(value: Binding(get: { time }, set: drag), in: 0...max(duration, 1)) { editing in
+                if !editing { seek() }
+            }
+            .accessibilityLabel("Position")
+            let remaining = Text(duration > 0 ? "-" + format(duration - time) : "–:––")  // unknown until downloaded
+            if compact {
+                HStack(spacing: 6) {
                     Text(format(time))
-                    Spacer()
-                    center()
-                    Spacer()
-                    Text(duration > 0 ? "-" + format(duration - time) : "–:––")  // unknown until downloaded
+                    slider.controlSize(.mini)
+                    remaining
                 }
-                .font(.caption)
+                .font(.caption2)
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
+            } else {
+                VStack {
+                    slider
+                    HStack {
+                        Text(format(time))
+                        Spacer()
+                        center()
+                        Spacer()
+                        remaining
+                    }
+                    .font(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                }
             }
         }
     }
@@ -731,7 +809,7 @@ struct Cover: View {
     var thumbnail: CGFloat?
     /// The SF Symbol shown while there's no cover.
     var placeholder = "music.note"
-    @State private var image: UIImage?
+    @State private var image: PlatformImage?
     @Environment(\.displayScale) private var scale
 
     var body: some View {
@@ -739,7 +817,7 @@ struct Cover: View {
             .aspectRatio(1, contentMode: .fit)
             .overlay {
                 if let image {
-                    Image(uiImage: image).resizable().scaledToFill()
+                    Image(platformImage: image).resizable().scaledToFill()
                 } else {
                     Image(systemName: placeholder).font(.largeTitle).foregroundStyle(.secondary)
                 }
@@ -748,17 +826,25 @@ struct Cover: View {
             .accessibilityHidden(true)
             .onDisappear { image = nil }
             .task(id: url) {
-                guard let url, let file = UIImage(contentsOfFile: url.path) else {
+                guard let url else {
                     image = nil
                     return
                 }
-                let decoded =
-                    if let thumbnail {
-                        await file.byPreparingThumbnail(
-                            ofSize: CGSize(width: thumbnail * scale, height: thumbnail * scale))
-                    } else {
-                        await file.byPreparingForDisplay()
+                #if os(iOS)
+                    guard let file = UIImage(contentsOfFile: url.path) else {
+                        image = nil
+                        return
                     }
+                    let decoded =
+                        if let thumbnail {
+                            await file.byPreparingThumbnail(
+                                ofSize: CGSize(width: thumbnail * scale, height: thumbnail * scale))
+                        } else {
+                            await file.byPreparingForDisplay()
+                        }
+                #else
+                    let decoded = await decodedImage(url, maxPixels: thumbnail.map { $0 * scale })
+                #endif
                 // The decode can't be cancelled: if the cell left the screen meanwhile, don't keep its image.
                 guard !Task.isCancelled else { return }
                 image = decoded
