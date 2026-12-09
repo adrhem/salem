@@ -21,9 +21,8 @@ struct SourcesView: View {
             } else {
                 ForEach(sources) { summary in
                     Section {
-                        NavigationLink {
-                            SourceDetail(id: summary.id)
-                        } label: {
+                        // By value, so the Mac's Back (`Navigation.back`) closes it.
+                        NavigationLink(value: summary.id) {
                             SourceCard(summary: summary)
                         }
                         .swipeActions {
@@ -38,6 +37,7 @@ struct SourcesView: View {
             }
         }
         .navigationTitle("Sources")
+        .navigationDestination(for: SourceID.self) { SourceDetail(id: $0).backButtonHiddenOnMac() }
         .toolbar {
             Menu("Add Server", systemImage: "plus") {
                 Button("WebDAV") { adding = .webdav }

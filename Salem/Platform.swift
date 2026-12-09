@@ -88,6 +88,15 @@ extension View {
         #endif
     }
 
+    /// The Mac's toolbar has a Back button of its own, ahead of the player (`RootView`).
+    func backButtonHiddenOnMac() -> some View {
+        #if os(macOS)
+            navigationBarBackButtonHidden()
+        #else
+            self
+        #endif
+    }
+
     /// The keyboard for an address.
     func urlKeyboard() -> some View {
         #if os(iOS)

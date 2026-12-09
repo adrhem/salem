@@ -70,7 +70,9 @@ struct RootView: View {
                 }
             }
             // In the sidebar, above the sections (iPadOS puts loose tabs first).
-            Tab("Sources", systemImage: "externaldrive", value: .sources) { NavigationStack { SourcesView() } }
+            Tab("Sources", systemImage: "externaldrive", value: .sources) {
+                NavigationStack(path: navigation.path(of: .sources)) { SourcesView() }
+            }
             #if os(iOS)
                 // The Mac's Settings are a window of their own (⌘,).
                 Tab("Settings", systemImage: "gear", value: .settings) { NavigationStack { SettingsView() } }
@@ -112,21 +114,28 @@ struct RootView: View {
             }
         #else
             .toolbar {
-                if let player = app.player { PlayerToolbar(player: player) }
-                // At the end, above the inspector it opens and closes, as in Finder.
-                ToolbarItem(placement: .primaryAction) {
-                    Button(
-                        showsInspector ? "Hide Now Playing" : "Show Now Playing", systemImage: "sidebar.trailing"
-                    ) {
-                        withAnimation { showsInspector.toggle() }
-                    }
+                // Back first, on its own: the system's would follow the player (`backButtonHiddenOnMac`).
+                ToolbarItem(placement: .navigation) {
+                    Button("Back", systemImage: "chevron.backward") { navigation.back() }
+                    .disabled(!navigation.canGoBack)
                 }
+                .sharedBackgroundVisibility(.hidden)
+                if let player = app.player { PlayerToolbar(player: player) }
             }
             .toolbar(removing: .title)  // the sidebar says where you are; the toolbar's middle is the player
             .frame(minWidth: 960, minHeight: 600)  // the toolbar's player and the inspector beside the content
             .inspector(isPresented: $showsInspector) {
                 NowPlayingInspector()
                 .inspectorColumnWidth(min: 260, ideal: 320, max: 480)
+                // In the inspector's part of the toolbar: from the window's own, it overflowed whatever the width. It
+                // stays there, beside Search, while the inspector is closed.
+                .toolbar {
+                    Button(
+                        showsInspector ? "Hide Now Playing" : "Show Now Playing", systemImage: "sidebar.trailing"
+                    ) {
+                        withAnimation { showsInspector.toggle() }
+                    }
+                }
             }
         #endif
         // "New Playlist…" from any "Add to Playlist" menu; Now Playing, a sheet over this, has its own.
@@ -284,7 +293,7 @@ final class Navigation {
         paths[tab, default: NavigationPath()].append(destination)
     }
 
-    /// Whether the tab showing has a screen to go back from: the library's tabs only, whose paths are kept here.
+    /// Whether the tab showing has a screen to go back from.
     var canGoBack: Bool { paths[tab]?.isEmpty == false }
 
     /// Back (⌘[): the screen under the one showing.

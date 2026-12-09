@@ -18,18 +18,19 @@ struct PlayerToolbar: ToolbarContent {
             Button("Next", systemImage: "forward.fill") { player.next() }.disabled(idle)
             RepeatButton(player: player).disabled(idle)
         }
-        // The Back button that follows, in a group of its own.
-        ToolbarSpacer(.fixed, placement: .navigation)
-        ToolbarItem(placement: .principal) {
+        // At the leading edge too: under a sidebar, the principal and trailing places drop or overflow a view this wide
+        // whatever the window's width.
+        ToolbarItem(placement: .navigation) {
             TrackDisplay(player: player)
         }
-        ToolbarItem(placement: .primaryAction) {
+        .sharedBackgroundVisibility(.hidden)  // a display, not a button among the controls
+        ToolbarItem(placement: .navigation) {
             AirPlayButton(activeTint: accent.color).frame(width: 28, height: 28)
         }
     }
 }
 
-/// What plays, in the toolbar's middle: the cover, the title and artist, the position and the format.
+/// What plays, beside the controls: the cover, the title and artist, the position and the format.
 private struct TrackDisplay: View {
     let player: PlaybackController
     @Environment(AppDelegate.self) private var app
