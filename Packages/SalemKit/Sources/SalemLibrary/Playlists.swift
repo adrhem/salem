@@ -306,8 +306,14 @@ extension LibraryDatabase {
     public func update(_ playlist: Playlist) throws {
         try writer.write { db in
             let before = try Playlist.fetchOne(db, id: playlist.id)
+            // Never stamped: created with these rules a moment ago, by the edit itself (`PlaybackController.setRules`).
+            let unstamped =
+                try Bool.fetchOne(
+                    db, sql: "SELECT changedAt IS NULL FROM playlist WHERE id = ?", arguments: [playlist.id]) ?? false
             try playlist.update(db)
-            if before?.rules != playlist.rules { try Self.stamp("playlist", where: "id = ?", [playlist.id], db) }
+            if before?.rules != playlist.rules || unstamped {
+                try Self.stamp("playlist", where: "id = ?", [playlist.id], db)
+            }
         }
     }
 

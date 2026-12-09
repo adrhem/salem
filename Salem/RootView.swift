@@ -25,7 +25,8 @@ struct RootView: View {
     @SceneStorage("showsInspector") private var showsInspector = true
     /// New Playlist in the sidebar: its alert lives here, since a section's action can't present one.
     @State private var namingPlaylist = false
-    /// Why a package opened in Salem couldn't be imported.
+    /// A package opened in Salem, waiting to be confirmed; why one couldn't be imported.
+    @State private var pendingImport: URL?
     @State private var importFailure: String?
 
     var body: some View {
@@ -131,12 +132,27 @@ struct RootView: View {
                 openSettings()
             #endif
         }
-        // A .salem package opened in Salem, from AirDrop or Finder, is imported (plan D31).
+        // A .salem package opened in Salem, from AirDrop or Finder, is imported once confirmed (plan D31): it may come
+        // from anyone, and it adds servers and changes rules.
         .onOpenURL { url in
-            guard url.pathExtension == SyncPackage.fileExtension else { return }
-            Task {
-                do { try await app.importPackage(at: url) } catch { importFailure = message(for: error) }
+            if url.pathExtension == SyncPackage.fileExtension { pendingImport = url }
+        }
+        .confirmationDialog(
+            "Import \u{201C}\(pendingImport?.deletingPathExtension().lastPathComponent ?? "")\u{201D}?",
+            isPresented: Binding {
+                pendingImport != nil
+            } set: {
+                if !$0 { pendingImport = nil }
+            },
+            titleVisibility: .visible, presenting: pendingImport
+        ) { url in
+            Button("Import") {
+                Task {
+                    do { try await app.importPackage(at: url) } catch { importFailure = message(for: error) }
+                }
             }
+        } message: { _ in
+            Text("Its servers, playlists and plays join this library.")
         }
         .alert(
             "Couldn\u{2019}t Import",

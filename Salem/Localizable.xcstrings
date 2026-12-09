@@ -1216,6 +1216,26 @@
         }
       }
     },
+    "Import" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importar"
+          }
+        }
+      }
+    },
+    "Import “%@”?" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Importar “%@”?"
+          }
+        }
+      }
+    },
     "Import Library…" : {
       "localizations" : {
         "es" : {
@@ -1324,6 +1344,16 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "Its servers, playlists and plays join this library." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sus servidores, playlists y reproducciones se suman a esta biblioteca."
           }
         }
       }

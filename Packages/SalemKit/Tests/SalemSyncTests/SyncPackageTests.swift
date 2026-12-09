@@ -73,4 +73,13 @@ actor MemoryPackages: DevicePackages {
         _ = try await mac.sync(through: folder, preferences: [:], now: now)
         #expect(try mac.savedPlaylist(for: road) != nil)
     }
+
+    /// A damaged package (a server whose MOVE isn't atomic) is skipped: the others still sync.
+    @Test func aDamagedPackageIsSkipped() async throws {
+        let folder = MemoryPackages()
+        await folder.write(Data("half a package".utf8), of: UUID())
+        let phone = try LibraryDatabase.inMemory()
+        _ = try await phone.sync(through: folder, preferences: [:], now: now)
+        #expect(await folder.packages.count == 2)
+    }
 }

@@ -1,3 +1,4 @@
+import Compression
 import Foundation
 
 /// The zip a `.salem` package is (plan D31): what Finder, `unzip` and any zip tool open. Writes DEFLATE through
@@ -57,8 +58,12 @@ public enum ZipArchive {
         return out
     }
 
-    /// The files in a zip by path; folders aren't entries of their own. Every file is checked against its CRC.
-    public static func files(in zip: Data) throws(Failure) -> [String: Data] {
+    /// The files in a zip by path, only those `named` when given; folders aren't entries of their own. Every file is
+    /// checked against its CRC. A zip may come from anyone (AirDrop): a file is refused past `maxSize`, and inflating
+    /// stops at the size it claims, so a small zip can't fill the memory.
+    public static func files(
+        in zip: Data, named names: Set<String>? = nil, maxSize: Int = 256 << 20
+    ) throws(Failure) -> [String: Data] {
         let bytes = [UInt8](zip)
         // The end of central directory record: 22 bytes, then a comment of up to 65,535.
         guard bytes.count >= 22,
@@ -87,8 +92,9 @@ public enum ZipArchive {
                 let path = String(bytes: bytes[at + 46..<at + 46 + nameLength], encoding: .utf8)
             else { throw .corrupt }
             at += 46 + nameLength + skipped
-            if path.hasSuffix("/") { continue }
-            guard flags & 1 == 0 else { throw .unsupported }  // encrypted
+            if path.hasSuffix("/") || names.map({ !$0.contains(path) }) == true { continue }
+            guard files[path] == nil else { throw .corrupt }  // two entries by one name
+            guard flags & 1 == 0, size <= maxSize else { throw .unsupported }  // encrypted, or too big
             guard local + 30 <= bytes.count, bytes.uint32(at: local) == 0x0403_4b50 else { throw .corrupt }
             let start = local + 30 + Int(bytes.uint16(at: local + 26)) + Int(bytes.uint16(at: local + 28))
             guard start + compressedSize <= bytes.count else { throw .corrupt }
@@ -97,15 +103,30 @@ public enum ZipArchive {
             switch method {
             case 0: data = body
             case 8 where size == 0: data = Data()
-            case 8:
-                guard let inflated = try? (body as NSData).decompressed(using: .zlib) as Data else { throw .corrupt }
-                data = inflated
+            case 8: data = try inflate(body, size: size)
             default: throw .unsupported
             }
             guard data.count == size, crc32(data) == crc else { throw .corrupt }
             files[path] = data
         }
         return files
+    }
+
+    /// Raw DEFLATE, up to `size` bytes: more is a lie about the size.
+    private static func inflate(_ body: Data, size: Int) throws(Failure) -> Data {
+        var inflated = Data(capacity: size)
+        do {
+            let filter = try OutputFilter(.decompress, using: .zlib) { chunk in
+                guard let chunk else { return }
+                guard inflated.count + chunk.count <= size else { throw Failure.corrupt }
+                inflated.append(chunk)
+            }
+            try filter.write(body)
+            try filter.finalize()
+        } catch {
+            throw .corrupt
+        }
+        return inflated
     }
 
     static func crc32(_ data: Data) -> UInt32 {

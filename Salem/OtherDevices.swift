@@ -88,9 +88,13 @@ extension AppDelegate {
 
     /// Imports the package at `url`, picked in Files or opened from elsewhere (AirDrop, Finder).
     func importPackage(at url: URL) async throws {
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        _ = try await syncDevices(with: [try SyncPackage(data: Data(contentsOf: url))])
+        // Read and unzipped off the main actor: with every device's plays, it may take a moment.
+        let package = try await Task.detached {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            return try SyncPackage(data: Data(contentsOf: url))
+        }.value
+        _ = try await syncDevices(with: [package])
     }
 }
 
@@ -138,7 +142,8 @@ struct OtherDevicesSection: View {
             Button("Export Library…") {
                 Task {
                     do {
-                        exported = SalemPackageFile(data: try await app.syncDevices(with: []).data())
+                        let package = try await app.syncDevices(with: [])
+                        exported = SalemPackageFile(data: try await Task.detached { try package.data() }.value)
                     } catch {
                         failure = message(for: error)
                     }

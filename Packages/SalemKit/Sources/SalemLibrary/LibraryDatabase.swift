@@ -174,10 +174,11 @@ public struct LibraryDatabase: Sendable {
         // Plan D31, sync between devices: this device's ID; an ID every device agrees on for each source; when each
         // shared record last changed and where (NULL: never edited, as a playlist only played); the deletions; the
         // shared preferences as last synced; and other devices' plays, without a foreign key to `blob`, as they may be
-        // of files not here yet. What exists so far was made on this device: it's stamped now, so it's shared.
+        // of files not here yet. What exists so far is stamped as the oldest change there can be: it's shared, but any
+        // real edit wins over it, as a device can't tell a rule edited from a playlist only played before.
         migrator.registerMigration("v9") { db in
             let device = UUID().uuidString
-            let now = Date().timeIntervalSinceReferenceDate
+            let oldest = 0.0  // 2001-01-01, as stamps count from
             try db.create(table: "device") { t in t.column("id", .text).notNull() }
             try db.execute(sql: "INSERT INTO device (id) VALUES (?)", arguments: [device])
             for table in ["source", "playlist", "hiddenFromAlbums"] {
@@ -186,7 +187,18 @@ public struct LibraryDatabase: Sendable {
                     t.add(column: "changedAt", .double)
                     t.add(column: "changedBy", .text)
                 }
-                try db.execute(sql: "UPDATE \(table) SET changedAt = ?, changedBy = ?", arguments: [now, device])
+                try db.execute(sql: "UPDATE \(table) SET changedAt = ?, changedBy = ?", arguments: [oldest, device])
+            }
+            // A playlist off the shelf with the default rules was most likely only played: no edit at all.
+            for row in try Row.fetchAll(
+                db, sql: "SELECT id, rules FROM playlist WHERE NOT listed AND json_extract(source, '$.custom') IS NULL")
+            {
+                let rules = try JSONDecoder().decode(PlaybackRules.self, from: Data((row["rules"] as String).utf8))
+                if rules == PlaybackRules() {
+                    try db.execute(
+                        sql: "UPDATE playlist SET changedAt = NULL, changedBy = NULL WHERE id = ?",
+                        arguments: [row["id"] as Int64])
+                }
             }
             for id in try Int64.fetchAll(db, sql: "SELECT id FROM source") {
                 try db.execute(
@@ -216,6 +228,7 @@ public struct LibraryDatabase: Sendable {
                 t.column("lastPlayedAt", .double).notNull()
                 t.primaryKey(["device", "blobID"])
             }
+            try db.create(index: "devicePlay_blobID", on: "devicePlay", columns: ["blobID"])
             try db.create(table: "devicePlayDate") { t in
                 t.column("device", .text).notNull()
                 t.column("blobID", .text).notNull()
@@ -310,7 +323,12 @@ extension LibraryDatabase {
     /// reused. Delete them here if the table ever grows enough to matter.
     public func remove(_ id: SourceID) async throws {
         try await writer.write { db in
-            if let source = try Source.fetchOne(db, id: id), source.kind != .documents {
+            // Removed because another device did, it has its tombstone already: a new stamp would be a new change.
+            if let source = try Source.fetchOne(db, id: id), source.kind != .documents,
+                try !Bool.fetchOne(
+                    db, sql: "SELECT EXISTS (SELECT 1 FROM tombstone WHERE kind = 'source' AND key = ?)",
+                    arguments: [source.sharedID])!
+            {
                 try Self.bury("source", source.sharedID, db)
             }
             _ = try Source.deleteOne(db, id: id)

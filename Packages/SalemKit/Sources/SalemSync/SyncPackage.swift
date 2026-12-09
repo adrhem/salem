@@ -20,6 +20,11 @@ public struct SyncPackage: Equatable, Sendable {
     public var date: Date
     public var state: SharedState
 
+    /// The parts this version reads; others are skipped unread.
+    static let partNames: Set<String> = [
+        "sources.json", "playlists.json", "hiddenFromAlbums.json", "preferences.json", "plays.json",
+    ]
+
     public init(device: UUID, date: Date, state: SharedState) {
         self.device = device
         self.date = date
@@ -51,7 +56,9 @@ public struct SyncPackage: Equatable, Sendable {
     }
 
     public init(data: Data) throws(Failure) {
-        guard let files = try? ZipArchive.files(in: data), let manifestData = files["manifest.json"] else {
+        guard let files = try? ZipArchive.files(in: data, named: Self.partNames.union(["manifest.json"])),
+            let manifestData = files["manifest.json"]
+        else {
             throw .unreadable
         }
         let decoder = JSONDecoder()
@@ -88,7 +95,8 @@ extension LibraryDatabase {
 
 extension LibraryDatabase {
     /// Syncs with the other devices' packages in `place` and leaves this device's there (plan D31). A package from a
-    /// newer Salem stops it, so nothing it shares is lost by a device that can't read it.
+    /// newer Salem stops it, so nothing it shares is lost by a device that can't read it; a damaged one is skipped, so
+    /// it doesn't stop every device until someone deletes it.
     ///
     /// ponytail: every package is read and this one written each time; they're small. Skip those unchanged (their
     /// ETag) if a library's plays make them big.
@@ -98,7 +106,11 @@ extension LibraryDatabase {
         let device = try await deviceID()
         var others: [SyncPackage] = []
         for (id, data) in try await place.read() where id != device {
-            others.append(try SyncPackage(data: data))
+            do {
+                others.append(try SyncPackage(data: data))
+            } catch .unreadable {
+                continue
+            }
         }
         let (package, changes) = try await sync(with: others, preferences: preferences, now: now)
         try await place.write(try package.data(), of: device)

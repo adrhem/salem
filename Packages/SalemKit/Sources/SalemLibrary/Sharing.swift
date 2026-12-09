@@ -48,16 +48,37 @@ extension LibraryDatabase {
     @discardableResult
     public func apply(_ state: SharedState, now: Date) async throws -> SharedChanges {
         try await writer.write { db in
-            let local = try Self.sharedState(now: now, db)
+            var local = try Self.sharedState(now: now, db)
             let device = try Self.device(db)
             var changes = SharedChanges()
+            // A stamp more than a day ahead is a clock gone wrong (or a made-up file): it would beat every edit after.
+            let latest = now.addingTimeInterval(86_400)
             func isNewer<Value>(_ record: Stamped<Value>, than mine: Stamped<Value>?) -> Bool {
-                let newer = mine.map { record.stamp > $0.stamp } ?? true
+                let newer = record.stamp.date <= latest && (mine.map { record.stamp > $0.stamp } ?? true)
                 if newer { changes.changedAnything = true }
                 return newer
             }
 
-            for (key, record) in state.sources where key != Source.documentsSharedID {
+            // The same server added on two devices before they synced is one source: both take the smaller ID. Taken
+            // here, this device's records are compared under it; kept, the other device takes it on its next sync, and
+            // what it shares under its own ID meanwhile waits.
+            var aliases: Set<String> = []
+            for (key, record) in state.sources where local.sources[key] == nil {
+                guard let shared = record.value,
+                    let mine = try Source.fetchAll(db).first(where: {
+                        $0.kind.rawValue == shared.kind && $0.url?.absoluteString == shared.url?.absoluteString
+                            && $0.user == shared.user && $0.kind != .documents && state.sources[$0.sharedID] == nil
+                    })
+                else { continue }
+                if key < mine.sharedID {
+                    try db.execute(sql: "UPDATE source SET sharedID = ? WHERE id = ?", arguments: [key, mine.id])
+                    local = try Self.sharedState(now: now, db)
+                } else {
+                    aliases.insert(key)
+                }
+            }
+
+            for (key, record) in state.sources where key != Source.documentsSharedID && !aliases.contains(key) {
                 guard isNewer(record, than: local.sources[key]) else { continue }
                 var source = try Source.filter(Column("sharedID") == key).fetchOne(db)
                 if let shared = record.value, let kind = Source.Kind(rawValue: shared.kind) {
@@ -74,6 +95,14 @@ extension LibraryDatabase {
                     if let id = source?.id { changes.removedSources.append(id) }
                     try Self.bury("source", key, record.stamp, db)
                 }
+            }
+
+            // A server removed elsewhere and not yet here (the app quit before removing it) is asked for again.
+            for id in try Int64.fetchAll(
+                db,
+                sql: "SELECT id FROM source WHERE sharedID IN (SELECT key FROM tombstone WHERE kind = 'source')")
+            where !changes.removedSources.contains(id) {
+                changes.removedSources.append(id)
             }
 
             let sources = try Self.sourceIDs(db)
@@ -137,17 +166,19 @@ extension LibraryDatabase {
             let since = now.addingTimeInterval(-Self.recentPlays).timeIntervalSince1970
             for (other, plays) in state.plays where other != device.uuidString {
                 for (track, play) in plays where !Blob.isProvisional(track) && local.plays[other]?[track] != play {
-                    changes.changedAnything = true
                     try db.execute(
                         sql: """
                             INSERT INTO devicePlay (device, blobID, count, lastPlayedAt) VALUES (?, ?, ?, ?)
                             ON CONFLICT (device, blobID) DO UPDATE SET count = MAX(count, excluded.count),
                                 lastPlayedAt = MAX(lastPlayedAt, excluded.lastPlayedAt)
+                            WHERE excluded.count > count OR excluded.lastPlayedAt > lastPlayedAt
                             """, arguments: [other, track, play.count, play.last.timeIntervalSince1970])
+                    if db.changesCount > 0 { changes.changedAnything = true }
                     for date in play.recent.map(\.timeIntervalSince1970) where date >= since {
                         try db.execute(
                             sql: "INSERT OR IGNORE INTO devicePlayDate (device, blobID, playedAt) VALUES (?, ?, ?)",
                             arguments: [other, track, date])
+                        if db.changesCount > 0 { changes.changedAnything = true }
                     }
                 }
             }
@@ -207,6 +238,9 @@ extension LibraryDatabase {
             var shared = SharedPlaylist(rules: playlist.rules, listed: row["listed"], name: row["name"])
             if case .custom = playlist.source {
                 shared.tracks = (tracks[id] ?? []).map { track in
+                    if let (source, path) = Self.elsewhere(track) {
+                        return SharedTrack(id: nil, source: source, path: path)
+                    }
                     let location = Blob.location(ofProvisional: track) ?? locations[track]
                     return SharedTrack(
                         id: Blob.isProvisional(track) ? nil : track,
@@ -346,7 +380,9 @@ extension LibraryDatabase {
     /// (plan D25), which the scanner hands to the stored track if it's downloaded directly; else its SHA-256.
     private static func trackID(of track: SharedTrack, sources: [String: SourceID], _ db: Database) throws -> TrackID? {
         if let id = track.id, try Blob.exists(db, id: id) { return id }
-        guard let shared = track.source, let sourceID = sources[shared], let path = track.path else { return track.id }
+        guard let shared = track.source, let path = track.path else { return track.id }
+        // On a server this library hasn't got: kept by its shared name, so the playlist is passed on whole.
+        guard let sourceID = sources[shared] else { return track.id ?? "~\(shared)/\(path)" }
         if let id = try String.fetchOne(
             db, sql: "SELECT blobID FROM syncEntry WHERE sourceID = ? AND path = ?", arguments: [sourceID, path])
         {
@@ -354,5 +390,16 @@ extension LibraryDatabase {
         }
         return shared == Source.documentsSharedID && track.id != nil
             ? track.id : Blob.provisionalID(sourceID: sourceID, path: path)
+    }
+
+    /// The server and path of a custom playlist's track on a server this library hasn't got (`trackID(of:)`): a
+    /// provisional ID that names the server by its shared ID rather than its row.
+    static func elsewhere(_ track: TrackID) -> (source: String, path: String)? {
+        guard Blob.isProvisional(track), Blob.location(ofProvisional: track) == nil,
+            let slash = track.firstIndex(of: "/")
+        else { return nil }
+        return (
+            String(track[track.index(after: track.startIndex)..<slash]), String(track[track.index(after: slash)...])
+        )
     }
 }

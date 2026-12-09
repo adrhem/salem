@@ -189,4 +189,55 @@ struct SharingTests {
         #expect(state.playlists["album/a"]?.value?.rules.shuffle == true)
         #expect(Array(state.hiddenFromAlbums.keys) == ["\(home.sharedID)/Live"])
     }
+
+    /// The same server added on both devices before they synced: one source on each, under one ID.
+    @Test func theSameServerAddedOnBothIsOne() async throws {
+        var mine = Source(kind: .webdav, name: "NAS", url: server.url, user: "me", folders: ["Jazz"])
+        mine.id = try await mac.add(mine)
+        try await mac.apply(try await phone.sharedState(now: now), now: now)
+        try await phone.apply(try await mac.sharedState(now: now), now: now)
+        try await mac.apply(try await phone.sharedState(now: now), now: now)
+        let (onPhone, onMac) = (try await phone.sources(), try await mac.sources())
+        #expect(onPhone.count == 1 && onMac.count == 1)
+        #expect(onPhone[0].sharedID == onMac[0].sharedID)
+        #expect(onPhone[0].sharedID == min(server.sharedID, mine.sharedID))
+    }
+
+    /// Rules set on a playlist never played (it's created by the edit) are an edit like any other.
+    @Test func theFirstRulesOfAPlaylistAreShared() async throws {
+        let playlist = try phone.playlist(for: .album(id: "b"), rules: PlaybackRules(shuffle: true))
+        try phone.update(playlist)
+        #expect(try await phone.sharedState(now: now).playlists["album/b"]?.value?.rules.shuffle == true)
+    }
+
+    /// A stamp far ahead of this device's clock is ignored: it would beat every later edit.
+    @Test func aStampFromTheFutureIsIgnored() async throws {
+        var state = SharedState()
+        state.preferences["accentColor"] = Stamped(
+            .string("blue"), Stamp(date: now.addingTimeInterval(30 * 86_400), device: UUID()))
+        #expect(try await mac.apply(state, now: now) == LibraryDatabase.SharedChanges())
+    }
+
+    /// A server removed on another device while the app couldn't remove it here is asked for again.
+    @Test func aServerLeftBehindIsRemovedLater() async throws {
+        try await mac.apply(try await phone.sharedState(now: now), now: now)
+        let id = try #require(try await mac.sources().first?.id)
+        try await phone.remove(server.id!)
+        let removal = try await phone.sharedState(now: now)
+        #expect(try await mac.apply(removal, now: now).removedSources == [id])
+        #expect(try await mac.apply(removal, now: now).removedSources == [id])  // the app quit before removing it
+        try await mac.remove(id)
+        #expect(try await mac.sharedState(now: now).sources == removal.sources)  // not stamped again
+    }
+
+    /// A custom playlist's track on a server the Mac hasn't got is passed on, not dropped.
+    @Test func aTrackOnAServerNotHereIsPassedOn() async throws {
+        var state = SharedState()
+        let track = SharedTrack(id: nil, source: "elsewhere", path: "Jazz/1.flac")
+        state.playlists["custom/\(UUID())"] = Stamped(
+            SharedPlaylist(rules: PlaybackRules(), listed: true, name: "Mix", tracks: [track]),
+            Stamp(date: now, device: UUID()))
+        try await mac.apply(state, now: now)
+        #expect(try await mac.sharedState(now: now).playlists.values.first?.value?.tracks == [track])
+    }
 }

@@ -37,6 +37,19 @@ import Testing
         #expect(throws: ZipArchive.Failure.unsupported) { try ZipArchive.files(in: encrypted) }
     }
 
+    /// A zip may come from anyone: one that inflates past the size it claims is refused, and only the files asked for
+    /// are read.
+    @Test func readsOnlyWhatItsAskedAndNoMoreThanClaimed() throws {
+        let big = Data(repeating: 0, count: 1 << 20)
+        var zip = ZipArchive.archive([("a.txt", Data("abc".utf8)), ("big.bin", big)])
+        #expect(try ZipArchive.files(in: zip, named: ["a.txt"]).keys.sorted() == ["a.txt"])
+        #expect(throws: ZipArchive.Failure.unsupported) { try ZipArchive.files(in: zip, maxSize: 1000) }
+        // big.bin claims 16 bytes in the central directory: its size field, after a.txt's entry.
+        let entry = zip.count - 22 - (46 + 7)
+        zip.replaceSubrange(entry + 24..<entry + 28, with: [16, 0, 0, 0])
+        #expect(throws: ZipArchive.Failure.corrupt) { try ZipArchive.files(in: zip) }
+    }
+
     @Test func crcMatchesTheStandardCheckValue() {
         #expect(ZipArchive.crc32(Data("123456789".utf8)) == 0xCBF4_3926)
     }

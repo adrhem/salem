@@ -53,9 +53,14 @@ public enum AlbumOrder: String, CaseIterable, Sendable {
         case .artistDescending: "\(artist) DESC, \(title)"
         case .title: "\(title), \(artist)"
         case .titleDescending: "\(title) DESC, \(artist)"
-        // Never played sums to NULL, which DESC puts last.
+        // Never played sums to NULL, which DESC puts last. Every device's plays (plan D31), each table through its
+        // index: the `everyTrackPlay` view, grouped, would be built again for every track.
         case .plays:
-            "sum((SELECT count FROM everyTrackPlay AS p WHERE p.blobID = track.blobID)) DESC, \(artist), \(title)"
+            """
+            sum(nullif(coalesce((SELECT count FROM trackPlay AS t WHERE t.blobID = track.blobID), 0)
+              + coalesce((SELECT sum(count) FROM devicePlay AS d WHERE d.blobID = track.blobID), 0), 0)) DESC,
+            \(artist), \(title)
+            """
         }
     }
 }
