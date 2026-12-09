@@ -90,6 +90,7 @@ struct NowPlayingView: View {
         .overlay(alignment: .topLeading) {
             if coversScreen {
                 Button("Close", systemImage: "chevron.down") { dismiss() }
+                    .keyboardShortcut(.cancelAction)  // Escape
                     .labelStyle(.iconOnly)
                     .font(.title3)
                     .buttonStyle(.glass)

@@ -1,3 +1,5 @@
+import SalemCore
+import SalemPlayback
 import SwiftUI
 
 @main
@@ -10,6 +12,7 @@ struct SalemApp: App {
             RootView()
                 .environment(appDelegate)
         }
+        .commands { AppCommands(app: appDelegate) }
         .onChange(of: scenePhase, initial: true) { _, phase in
             switch phase {
             // On launch and on every return to the foreground: files may have been copied in meanwhile.
@@ -18,6 +21,59 @@ struct SalemApp: App {
             case .background: appDelegate.player?.save()
             default: break
             }
+        }
+    }
+}
+
+/// The menu bar's commands and their keyboard shortcuts, on the iPad and the Mac (plan D30): Controls, and Search
+/// Library in Edit. Space types a space in a text field: text input comes before a shortcut without modifiers.
+private struct AppCommands: Commands {
+    let app: AppDelegate
+    /// The window in front: Search Library opens its search.
+    @FocusedValue(Navigation.self) private var navigation
+
+    var body: some Commands {
+        CommandMenu("Controls") {
+            if let player = app.player {
+                let idle = player.queue?.current == nil
+                Button(player.isPlaying ? "Pause" : "Play") { player.togglePlayPause() }
+                    .keyboardShortcut(.space, modifiers: [])
+                    .disabled(idle)
+                Button("Next") { player.next() }
+                    .keyboardShortcut(.rightArrow)
+                    .disabled(idle)
+                Button("Previous") { player.previous() }
+                    .keyboardShortcut(.leftArrow)
+                    .disabled(idle)
+                Divider()
+                Toggle(
+                    "Shuffle",
+                    isOn: Binding {
+                        player.rules.shuffle
+                    } set: {
+                        player.setShuffle($0)
+                    }
+                )
+                .disabled(idle)
+                Picker(
+                    "Repeat",
+                    selection: Binding {
+                        player.rules.repeatMode
+                    } set: {
+                        player.setRepeat($0)
+                    }
+                ) {
+                    Text("Off").tag(RepeatMode.off)
+                    Text("All").tag(RepeatMode.all)
+                    Text("One").tag(RepeatMode.one)
+                }
+                .disabled(idle)
+            }
+        }
+        CommandGroup(after: .textEditing) {
+            Button("Search Library") { navigation?.search() }
+                .keyboardShortcut("f")
+                .disabled(navigation == nil)
         }
     }
 }

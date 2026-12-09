@@ -105,6 +105,7 @@ struct RootView: View {
             if shows { (navigation.tab, showsNowPlaying) = (.settings, false) }
         }
         .environment(navigation)
+        .focusedSceneValue(navigation)  // for the menu bar's commands (`AppCommands`)
         .tint(accent.color)
     }
 
@@ -168,6 +169,8 @@ final class Navigation {
     var showsSyncSettings = false
     /// Tabs or a sidebar (`adapt`).
     private var wide = false
+    /// Goes up with Search Library (⌘F): the library's top, in view, opens its search (`LibraryHome`).
+    private(set) var searchRequests = 0
 
     func path(of tab: AppTab) -> Binding<NavigationPath> {
         Binding {
@@ -182,6 +185,17 @@ final class Navigation {
     func show(_ destination: some Hashable) {
         if !tab.isLibrary { tab = wide ? .shelf(Shelf.remembered) : .library }
         paths[tab, default: NavigationPath()].append(destination)
+    }
+
+    /// Search Library: back to the top of the library, where its search is, and into it. A playlist of the sidebar
+    /// has no library search: the shelf it remembers does.
+    func search() {
+        switch tab {
+        case .library, .shelf: break
+        case .mostPlayed, .playlist, .sources, .settings: tab = wide ? .shelf(Shelf.remembered) : .library
+        }
+        paths[tab] = nil
+        searchRequests += 1
     }
 
     /// Moves between the tabs and the sidebar as the window's width changes (an iPad window resized, rotated or

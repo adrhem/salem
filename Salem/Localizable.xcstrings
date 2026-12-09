@@ -737,6 +737,16 @@
         }
       }
     },
+    "Controls" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Controles"
+          }
+        }
+      }
+    },
     "Copy" : {
       "localizations" : {
         "es" : {
@@ -2189,6 +2199,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Líneas de barrido"
+          }
+        }
+      }
+    },
+    "Search Library" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buscar en la biblioteca"
           }
         }
       }

@@ -238,7 +238,9 @@ struct LibraryHome: View {
     @AppStorage("layout.folders") private var foldersLayout = Layout.list
     @AppStorage("order.albums") private var albumOrder = AlbumOrder.artist
     @AppStorage("order.folders") private var folderOrder = FolderOrder.name
+    @Environment(Navigation.self) private var navigation
     @State private var query = ""
+    @State private var searching = false
 
     private var shelf: Shelf { fixed ?? picked }
 
@@ -259,8 +261,13 @@ struct LibraryHome: View {
         }
         .navigationTitle(fixed.map { Text($0.title) } ?? Text("Library"))
         .searchable(
-            text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Titles, artists, albums"
+            text: $query, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .always),
+            prompt: "Titles, artists, albums"
         )
+        .onChange(of: navigation.searchRequests) {
+            // Only the one in view: the other shelves' tabs stay alive behind it.
+            if navigation.tab == fixed.map(AppTab.shelf) ?? .library { searching = true }
+        }
     }
 
     /// The shelf picker, and under it the shelf's sort order (Playlists have one: latest played first) and layout,
@@ -424,7 +431,7 @@ struct PlaylistTile: View {
             case .grid: cell
             }
         }
-        Group { if inList { link } else { link.buttonStyle(.plain) } }
+        Group { if inList { link } else { link.buttonStyle(.plain).hoverEffect() } }
             .contextMenu {
                 Button("Play", systemImage: "play.fill") { Task { await app.play(summary.source) } }
                 Button("Shuffle", systemImage: "shuffle") { Task { await app.shuffle(summary.source) } }
