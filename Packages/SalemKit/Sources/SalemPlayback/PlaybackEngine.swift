@@ -188,12 +188,36 @@ public final class AVQueuePlayerEngine: PlaybackEngine {
         return mix
     }
 
+    #if os(macOS)
+        /// The output device went away mid-track (turned off, unplugged; plan D30): Core Audio stops the player, and
+        /// the current and queued items fail with this status, not a damaged file's (-12848).
+        /// ponytail: an undocumented status, seen on macOS 27; if it changes, a lost device skips tracks again.
+        static let outputLost = -12746
+
+        /// When `item` failed because its output went away, it waits paused at its second, on the system's output,
+        /// instead of being skipped. Returns whether it did.
+        private func waitAfterLosingOutput(_ item: AVPlayerItem) -> Bool {
+            guard item.status == .failed,
+                ((item.error as NSError?)?.userInfo[NSUnderlyingErrorKey] as? NSError)?.code == Self.outputLost,
+                let url = (item.asset as? AVURLAsset)?.url
+            else { return false }
+            let time = item.currentTime().seconds
+            player.pause()  // it still plays (rate 1) with no item, and would start the one loaded
+            outputDevice = nil  // the app's route follows once Core Audio's device list changes
+            load(url, volume: AudioTap.of(item)?.gain ?? 1, at: time.isFinite ? time : 0)
+            return true
+        }
+    #endif
+
     /// The current track comes from `currentItem` (D2: counting end-of-item notifications drifted in the spike).
     /// Returns whether it changed.
     @discardableResult
     private func syncCurrentItem() -> Bool {
         let item = player.currentItem
         guard item !== current else { return false }
+        #if os(macOS)
+            if let current, waitAfterLosingOutput(current) { return true }
+        #endif
         // AVQueuePlayer moves past an item that failed as if it had ended.
         if current?.status == .failed { onEvent?(.failed) }
         // The queued track played if it's current, or if the player is done with it already: a very short one can

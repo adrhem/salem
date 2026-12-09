@@ -43,6 +43,34 @@ struct AVQueuePlayerEngineTests {
         #expect(events == [.advanced, .ended])
     }
 
+    #if os(macOS)
+        /// The output device picked goes away mid-track (plan D30): the track waits paused at its second, on the
+        /// system's output, instead of being skipped as a damaged file is.
+        @Test(.enabled(if: VanishingOutput.defaultOutput() != nil))
+        func losingTheOutputPausesTheTrackInsteadOfSkippingIt() async throws {
+            let output = try #require(VanishingOutput())
+            try await Task.sleep(for: .seconds(1))  // a new device takes a moment to start
+            let engine = AVQueuePlayerEngine()
+            let next = try silence(named: "next", frames: 441_000)
+            var events: [PlaybackEvent] = []
+            engine.upcoming = { (next, 1) }
+            engine.onEvent = { if [.advanced, .ended, .failed].contains($0) { events.append($0) } }
+            engine.outputDevice = output.uid
+            engine.load(try silence(named: "playing", frames: 441_000), volume: 1, at: 0)
+            engine.play()
+            try await Task.sleep(for: .seconds(1))
+            output.remove()
+            for _ in 0..<40 where engine.outputDevice != nil {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            try await Task.sleep(for: .milliseconds(300))  // any event still on its way
+            #expect(engine.outputDevice == nil)
+            #expect(events.isEmpty)
+            #expect(!engine.isPlaying)
+            #expect(engine.elapsed > 0.5)
+        }
+    #endif
+
     /// A file that isn't audio: reported as failed, then skipped as if it had ended.
     @Test func reportsAFileThatCantBePlayedThenMovesOn() async throws {
         let broken = URL.temporaryDirectory.appending(path: "broken-\(UUID().uuidString).m4a")
@@ -200,8 +228,8 @@ struct AVQueuePlayerEngineTests {
         return samples
     }
 
-    /// 0.2 s of ALAC at a constant `level` (silence by default) in a temporary .m4a.
-    func silence(named name: String, level: Float = 0) throws -> URL {
+    /// `frames` of ALAC at 44.1 kHz (0.2 s by default) at a constant `level` (silence by default) in a temporary .m4a.
+    func silence(named name: String, level: Float = 0, frames: AVAudioFrameCount = 8_820) throws -> URL {
         let url = URL.temporaryDirectory.appending(path: "\(name)-\(UUID().uuidString).m4a")
         let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1))
         let settings: [String: Any] = [
@@ -209,10 +237,43 @@ struct AVQueuePlayerEngineTests {
             AVEncoderBitDepthHintKey: 16,
         ]
         let file = try AVAudioFile(forWriting: url, settings: settings)
-        let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 8_820))
-        buffer.frameLength = 8_820
-        if let samples = buffer.floatChannelData?[0] { samples.update(repeating: level, count: 8_820) }
+        let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames))
+        buffer.frameLength = frames
+        if let samples = buffer.floatChannelData?[0] { samples.update(repeating: level, count: Int(frames)) }
         try file.write(from: buffer)
         return url
     }
 }
+
+#if os(macOS)
+    /// A private aggregate device over the default output: an output device a test can make go away. Only this process
+    /// sees it, so it never shows in the system's lists.
+    struct VanishingOutput {
+        let uid = "salem.test.\(UUID().uuidString)"
+        private var device = AudioObjectID(0)
+
+        init?() {
+            guard let output = Self.defaultOutput() else { return nil }
+            let description: [String: Any] = [
+                kAudioAggregateDeviceNameKey: "Salem Test", kAudioAggregateDeviceUIDKey: uid,
+                kAudioAggregateDeviceSubDeviceListKey: [[kAudioSubDeviceUIDKey: output]],
+                kAudioAggregateDeviceIsPrivateKey: 1,
+            ]
+            guard AudioHardwareCreateAggregateDevice(description as CFDictionary, &device) == noErr else { return nil }
+        }
+
+        func remove() { AudioHardwareDestroyAggregateDevice(device) }
+
+        /// The default output's UID; nil where there's none (a CI runner).
+        static func defaultOutput() -> String? {
+            var device = AudioObjectID(0)
+            var uid: Unmanaged<CFString>?
+            guard
+                OutputSampleRate.read(
+                    AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyDefaultOutputDevice, &device),
+                device != 0, OutputSampleRate.read(device, kAudioDevicePropertyDeviceUID, &uid)
+            else { return nil }
+            return uid?.takeRetainedValue() as String?
+        }
+    }
+#endif
