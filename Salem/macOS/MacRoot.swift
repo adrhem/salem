@@ -23,10 +23,7 @@ struct MacRoot: View {
                 Section {
                     // Always listed, unlike on the shelf, where it waits for a first play (plan D23).
                     Label("Most Played", systemImage: "chart.bar").tag(AppTab.mostPlayed)
-                    ForEach(playlists) { playlist in
-                        Label(playlist.title, systemImage: playlist.source.sidebarSymbol)
-                            .tag(AppTab.playlist(playlist.source))
-                    }
+                    ForEach(playlists) { SidebarPlaylist(playlist: $0).tag(AppTab.playlist($0.source)) }
                 } header: {
                     HStack {
                         Text("Playlists")
@@ -89,5 +86,32 @@ struct MacRoot: View {
         // Not in the Mac's sidebar: `Navigation.adapt` turns the Library into its shelf; Settings is a window.
         case .library, .settings: LibraryHome()
         }
+    }
+}
+
+/// A playlist in the sidebar, with the shelf's actions in its context menu: Play and Shuffle, then taking a folder off
+/// the shelf, or renaming or deleting a custom playlist.
+private struct SidebarPlaylist: View {
+    let playlist: PlaylistSummary
+    @Environment(AppDelegate.self) private var app
+    @State private var renaming = false
+    @State private var deleting = false
+
+    var body: some View {
+        Label(playlist.title, systemImage: playlist.source.sidebarSymbol)
+            .contextMenu {
+                Button("Play", systemImage: "play.fill") { Task { await app.play(playlist.source) } }
+                Button("Shuffle", systemImage: "shuffle") { Task { await app.shuffle(playlist.source) } }
+                Divider()
+                if case .custom = playlist.source {
+                    Button("Rename…", systemImage: "pencil") { renaming = true }
+                    Button("Delete Playlist…", systemImage: "trash", role: .destructive) { deleting = true }
+                } else {
+                    Button("Remove From Playlists", systemImage: "minus.circle") {
+                        Task { await app.setListed(playlist.source, false) }
+                    }
+                }
+            }
+            .customPlaylistActions(playlist.source, name: playlist.title, renaming: $renaming, deleting: $deleting)
     }
 }

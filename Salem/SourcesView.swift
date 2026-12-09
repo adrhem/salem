@@ -13,6 +13,8 @@ struct SourcesView: View {
     /// The kind of server being added.
     @State private var adding: Source.Kind?
     @State private var removing: Source?
+    @State private var editing: Source?
+    @State private var choosing: Source?
 
     var body: some View {
         List {
@@ -23,7 +25,13 @@ struct SourcesView: View {
                     Section {
                         // By value, so the Mac's Back (`Navigation.back`) closes it.
                         NavigationLink(value: summary.id) {
+                            // On the card, not the link: there, the Mac's click stopped opening it.
                             SourceCard(summary: summary)
+                                .contextMenu {
+                                    SourceMenu(
+                                        source: summary.source, editing: $editing, choosing: $choosing,
+                                        removing: $removing)
+                                }
                         }
                         .swipeActions {
                             if summary.source.kind != .documents {
@@ -39,13 +47,16 @@ struct SourcesView: View {
         .navigationTitle("Sources")
         .navigationDestination(for: SourceID.self) { SourceDetail(id: $0).backButtonHiddenOnMac() }
         .toolbar {
-            Menu("Add Server", systemImage: "plus") {
-                Button("WebDAV") { adding = .webdav }
-                Button {
-                    adding = .subsonic
-                } label: {
-                    Text("Subsonic")
-                    Text("Navidrome, Gonic and others")
+            // Placed by hand: in the Mac's automatic place it never showed.
+            ToolbarItem(placement: .trailing) {
+                Menu("Add Server", systemImage: "plus") {
+                    Button("WebDAV") { adding = .webdav }
+                    Button {
+                        adding = .subsonic
+                    } label: {
+                        Text("Subsonic")
+                        Text("Navidrome, Gonic and others")
+                    }
                 }
             }
         }
@@ -58,11 +69,27 @@ struct SourcesView: View {
         ) {
             if let adding { ServerForm(kind: adding, editing: nil) { self.adding = nil } }
         }
+        .sheet(isPresented: presence(of: $editing)) {
+            if let editing { ServerForm(kind: editing.kind, editing: editing) { self.editing = nil } }
+        }
+        .sheet(isPresented: presence(of: $choosing)) {
+            if let choosing { FolderChooser(source: choosing) { self.choosing = nil } }
+        }
         .confirmRemoving($removing) { await load() }
         .refreshable { await app.refresh() }
         .task(id: app.libraryRevision) { await load() }
         .onChange(of: app.sync?.outcomes) { Task { await load() } }
         .onChange(of: adding) { Task { await load() } }
+        .onChange(of: editing == nil && choosing == nil) { Task { await load() } }
+    }
+
+    /// Whether a sheet for `value` shows; closing it clears `value`.
+    private func presence<Value>(of value: Binding<Value?>) -> Binding<Bool> {
+        Binding {
+            value.wrappedValue != nil
+        } set: {
+            if !$0 { value.wrappedValue = nil }
+        }
     }
 
     private func load() async {
@@ -109,6 +136,31 @@ private struct SourceCard: View {
             Text(summary.line).font(.subheadline).foregroundStyle(.secondary)
         }
         .padding(.vertical, 4)
+    }
+}
+
+/// A source's actions, in its context menu: syncing it, and for a server its folders, account and removal.
+private struct SourceMenu: View {
+    let source: Source
+    @Binding var editing: Source?
+    @Binding var choosing: Source?
+    @Binding var removing: Source?
+    @Environment(AppDelegate.self) private var app
+
+    var body: some View {
+        let status = SourceStatus(of: source, in: app.sync)
+        Button("Sync Now", systemImage: "arrow.triangle.2.circlepath") {
+            Task { await app.sync?.sync(source, retryingFailures: true) }
+        }
+        .disabled(status.isSyncing || status.action == .resume)
+        if source.kind != .documents {
+            PauseButton(source: source)
+            Divider()
+            Button("Choose Folders…", systemImage: "folder") { choosing = source }
+            Button("Edit Server…", systemImage: "pencil") { editing = source }
+            Divider()
+            Button("Remove Server…", systemImage: "trash", role: .destructive) { removing = source }
+        }
     }
 }
 
@@ -312,32 +364,15 @@ private struct SourceDetail: View {
     @State private var removing: Source?
 
     var body: some View {
-        List {
+        Form {
             if let summary {
                 let source = summary.source
                 let status = SourceStatus(of: source, in: app.sync)
-                // A problem or a sync in progress gets its own row; how the last one went sits in the footer.
-                let isNews = status.isProblem || status.isSyncing
-                Section {
-                    if isNews { StatusLine(status: status) }
-                    switch status.action {
-                    case .signIn: Button("Sign In…") { editing = true }
-                    case .chooseFolders: Button("Choose Folders…") { choosing = true }
-                    case .resume: PauseButton(source: source).labelStyle(.titleOnly)
-                    case .syncNow:
-                        Button("Sync Now") { Task { await app.sync?.sync(source, retryingFailures: true) } }
-                            .disabled(status.isSyncing)
-                    }
-                    if source.kind != .documents && status.action != .resume {
-                        PauseButton(source: source).labelStyle(.titleOnly)
-                    }
-                } footer: {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(summary.line)
-                        Spacer(minLength: 12)
-                        if !isNews { Text(status.text).multilineTextAlignment(.trailing) }
-                    }
-                }
+                #if os(macOS)
+                    Section { header(summary, status: status) }
+                #else
+                    actions(summary, status: status)
+                #endif
                 if source.kind != .documents {
                     let folders = source.folders.sorted(
                         using: KeyPathComparator(\.self, comparator: .localizedStandard))
@@ -345,15 +380,14 @@ private struct SourceDetail: View {
                         ForEach(folders, id: \.self) { folder in
                             Toggle(folder, isOn: keeping(folder, of: source))
                                 .accessibilityLabel("Keep \(folder) Downloaded")
+                                // The Mac's way to remove one, where there's no swipe.
+                                .contextMenu {
+                                    Button("Remove Folder", systemImage: "minus.circle", role: .destructive) {
+                                        remove([folder], from: source)
+                                    }
+                                }
                         }
-                        .onDelete { offsets in
-                            var changed = source
-                            changed.folders = source.folders.filter { !offsets.map { folders[$0] }.contains($0) }
-                            Task {
-                                try? await app.save(changed, password: nil)
-                                await load()
-                            }
-                        }
+                        .onDelete { offsets in remove(offsets.map { folders[$0] }, from: source) }
                         Button("Choose Folders…") { choosing = true }
                     } header: {
                         // The toggles' column, named where they are; each toggle says it to VoiceOver already.
@@ -381,16 +415,21 @@ private struct SourceDetail: View {
                     Section("Account") {
                         LabeledContent("Address", value: source.url?.absoluteString ?? "")
                         if let user = source.user { LabeledContent("User", value: user) }
-                        Button("Edit Server…") { editing = true }
+                        #if os(iOS)  // the Mac's are in its header
+                            Button("Edit Server…") { editing = true }
+                        #endif
                     }
-                    Section {
-                        Button("Remove Server", role: .destructive) { removing = source }
-                    }
+                    #if os(iOS)
+                        Section {
+                            Button("Remove Server", role: .destructive) { removing = source }
+                        }
+                    #endif
                 } else {
                     CopyFilesSection()
                 }
             }
         }
+        .formStyle(.grouped)  // the Mac's settings look; the iPhone's Form already is
         .navigationTitle(summary?.source.name ?? "")
         .inlineNavigationTitle()
         .sheet(isPresented: $editing) {
@@ -404,6 +443,79 @@ private struct SourceDetail: View {
         .onChange(of: app.sync?.outcomes) { Task { await load() } }
         .onChange(of: app.sync?.states[id] == nil) { Task { await load() } }
         .onChange(of: editing || choosing) { Task { await load() } }
+    }
+
+    /// The iPhone's top: a problem or a sync in progress, and what can be done about it.
+    @ViewBuilder private func actions(_ summary: SourceSummary, status: SourceStatus) -> some View {
+        let source = summary.source
+        // A problem or a sync in progress gets its own row; how the last one went sits in the footer.
+        let isNews = status.isProblem || status.isSyncing
+        Section {
+            if isNews { StatusLine(status: status) }
+            switch status.action {
+            case .signIn: Button("Sign In…") { editing = true }
+            case .chooseFolders: Button("Choose Folders…") { choosing = true }
+            case .resume: PauseButton(source: source).labelStyle(.titleOnly)
+            case .syncNow:
+                Button("Sync Now") { Task { await app.sync?.sync(source, retryingFailures: true) } }
+                    .disabled(status.isSyncing)
+            }
+            if source.kind != .documents && status.action != .resume {
+                PauseButton(source: source).labelStyle(.titleOnly)
+            }
+        } footer: {
+            HStack(alignment: .firstTextBaseline) {
+                Text(summary.line)
+                Spacer(minLength: 12)
+                if !isNews { Text(status.text).multilineTextAlignment(.trailing) }
+            }
+        }
+    }
+
+    /// The Mac's top: the source, what it's doing and holds, and everything that can be done with it, in one place.
+    private func header(_ summary: SourceSummary, status: SourceStatus) -> some View {
+        let source = summary.source
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: source.kind == .documents ? deviceSymbol : "server.rack")
+                    .font(.largeTitle)
+                    .foregroundStyle(.tint)
+                    .frame(width: 44)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(source.name).font(.title2.bold())
+                    StatusLine(status: status)
+                    Text(summary.line).foregroundStyle(.secondary)
+                }
+            }
+            HStack {
+                switch status.action {
+                case .signIn: Button("Sign In…") { editing = true }
+                case .chooseFolders: Button("Choose Folders…") { choosing = true }
+                case .resume: PauseButton(source: source)
+                case .syncNow:
+                    Button("Sync Now") { Task { await app.sync?.sync(source, retryingFailures: true) } }
+                        .disabled(status.isSyncing)
+                }
+                if source.kind != .documents && status.action != .resume { PauseButton(source: source) }
+                Spacer()
+                if source.kind != .documents {
+                    Button("Edit Server…") { editing = true }
+                    Button("Remove Server…", role: .destructive) { removing = source }
+                }
+            }
+            .labelStyle(.titleOnly)
+        }
+        .padding(.vertical, 4)
+    }
+
+    /// Stops syncing `removed`; what they brought goes with the next sync.
+    private func remove(_ removed: [RemotePath], from source: Source) {
+        var changed = source
+        changed.folders = source.folders.filter { !removed.contains($0) }
+        Task {
+            try? await app.save(changed, password: nil)
+            await load()
+        }
     }
 
     /// Whether `folder` is kept downloaded (plan D25). Switching it on syncs the server, which downloads it; off,
@@ -600,6 +712,8 @@ private struct ServerForm: View {
                 }
             }
         }
+        .formStyle(.grouped)
+        .sheetSizeOnMac()
         .interactiveDismissDisabled(connecting)
         .onAppear {
             showsCredentials = kind == .subsonic
@@ -700,6 +814,7 @@ private struct FolderChooser: View {
                 }
             }
         }
+        .sheetSizeOnMac()
     }
 }
 

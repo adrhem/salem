@@ -62,7 +62,8 @@ mac: generate ## Build the Mac app (plan D30)
 
 run-mac: mac ## Build, then quit the Mac app if it runs and open the new build
 	osascript -e 'if application "Salem" is running then quit application "Salem"'
-	@while pgrep -xq Salem; do sleep 0.2; done  # quit returns before it's gone; open would fail with -609
+	@# quit returns before it's gone, and open would fail with -609. The Mac's binary only: the simulator's is Salem too.
+	@while pgrep -qf 'Salem.app/Contents/MacOS/Salem'; do sleep 0.2; done
 	open $(MAC_APP) $(if $(ARGS),--args $(ARGS))
 
 sim-music: ## Copy a folder into the app's Documents on the simulator; needs `make run` first (MUSIC=<folder>)
