@@ -14,16 +14,25 @@ struct LibraryView<Root: View>: View {
     var body: some View {
         NavigationStack(path: navigation.path(of: tab)) {
             root
-                .navigationDestination(for: PlaylistSource.self) { source in
-                    switch source {
-                    case .folder(let sourceID, let path):
-                        FolderView(folder: Folder(sourceID: sourceID, path: path)).backButtonHiddenOnMac()
-                    case .album(let id): AlbumView(id: id).backButtonHiddenOnMac()
-                    case .custom: CustomPlaylistView(source: source).backButtonHiddenOnMac()
-                    case .mostPlayed: MostPlayedView().backButtonHiddenOnMac()
-                    }
-                }
+                .navigationDestination(for: PlaylistSource.self) { PlaylistScreen(source: $0) }
                 .navigationDestination(for: Artist.self) { ArtistView(artist: $0).backButtonHiddenOnMac() }
+        }
+    }
+}
+
+/// A playlist's screen, opened in a library tab or as a sidebar's tab.
+struct PlaylistScreen: View {
+    let source: PlaylistSource
+
+    // The Mac's Back hidden on each screen, not around the switch: on a `Group` around it, the Mac stopped opening
+    // them at all.
+    var body: some View {
+        switch source {
+        case .folder(let sourceID, let path):
+            FolderView(folder: Folder(sourceID: sourceID, path: path)).backButtonHiddenOnMac()
+        case .album(let id): AlbumView(id: id).backButtonHiddenOnMac()
+        case .custom: CustomPlaylistView(source: source).backButtonHiddenOnMac()
+        case .mostPlayed: MostPlayedView().backButtonHiddenOnMac()
         }
     }
 }
@@ -732,8 +741,9 @@ struct PlaylistShelf<Header: View>: View {
             }
         }
         .refreshable { await app.refresh() }
-        // Again when a scan changed the library, the shelf changed or another playlist starts playing.
-        .task(id: [AnyHashable(app.libraryRevision), app.listed, app.player?.playlist?.id, period]) {
+        // Again when a scan changed the library or the shelf changed. Not as another playlist starts playing: its new
+        // place shows when the shelf does again, instead of under the pointer that played it.
+        .task(id: [AnyHashable(app.libraryRevision), app.listed, period]) {
             let mostPlayed = try? await app.scanner?.database.summary(
                 of: .mostPlayed(period: app.shelfPeriod(picked: period)))
             let loaded = (try? await app.scanner?.database.listedPlaylists()) ?? []

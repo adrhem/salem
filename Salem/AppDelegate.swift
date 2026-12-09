@@ -39,8 +39,12 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
     private(set) var notDownloaded: Set<TrackID> = []
     /// The playlists on the Playlists shelf (plan D20), loaded at launch.
     private(set) var listed: Set<PlaylistSource> = []
+    /// The Playlists shelf: custom playlists and the folders added to it, the latest played first.
+    private(set) var shelfPlaylists: [PlaylistSummary] = []
     /// The custom playlists, the latest played first: what "Add to Playlist" offers.
-    private(set) var customPlaylists: [PlaylistSummary] = []
+    var customPlaylists: [PlaylistSummary] {
+        shelfPlaylists.filter { if case .custom = $0.source { true } else { false } }
+    }
     /// Nil only if the library couldn't be opened at launch (logged).
     @ObservationIgnored private(set) var scanner: LibraryScanner?
     /// Nil like `scanner`. Restored at launch, paused where it was left (plan D10). Observable itself.
@@ -377,9 +381,7 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
     private func reloadPlaylists() async {
         guard let database = scanner?.database else { return }
         listed = (try? await database.listedSources()) ?? []
-        customPlaylists = ((try? await database.listedPlaylists()) ?? []).filter {
-            if case .custom = $0.source { true } else { false }
-        }
+        shelfPlaylists = (try? await database.listedPlaylists()) ?? []
     }
 
     func renamePlaylist(_ source: PlaylistSource, to name: String) async {

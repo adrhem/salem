@@ -88,8 +88,7 @@ extension View {
         #endif
     }
 
-    /// The Mac's toolbar has a Back button of its own, ahead of the player (`RootView`). On each destination itself:
-    /// on a `Group` around them, the Mac stops opening them at all.
+    /// The Mac's toolbar has a Back button of its own, ahead of the player (`MacRoot`).
     func backButtonHiddenOnMac() -> some View {
         #if os(macOS)
             navigationBarBackButtonHidden()

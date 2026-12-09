@@ -1,0 +1,93 @@
+import SalemLibrary
+import SwiftUI
+
+/// The Mac's window (plan D30): a sidebar of the shelves, Sources and the playlists, beside one navigation stack, with
+/// the player in the toolbar and Now Playing in the inspector. Not the iPad's sidebar `TabView`: on the Mac, its tabs
+/// share one stack, which keeps the path of the first tab it showed for all of them.
+struct MacRoot: View {
+    /// The Playlists shelf, by name.
+    let playlists: [PlaylistSummary]
+    @Binding var namingPlaylist: Bool
+    @Environment(AppDelegate.self) private var app
+    @Environment(Navigation.self) private var navigation
+    /// Now Playing in the inspector: this window's, open unless closed.
+    @SceneStorage("showsInspector") private var showsInspector = true
+
+    var body: some View {
+        NavigationSplitView {
+            List(selection: selection) {
+                ForEach(Shelf.allCases, id: \.self) { shelf in
+                    Label(shelf.title, systemImage: shelf.systemImage).tag(AppTab.shelf(shelf))
+                }
+                Label("Sources", systemImage: "externaldrive").tag(AppTab.sources)
+                Section {
+                    // Always listed, unlike on the shelf, where it waits for a first play (plan D23).
+                    Label("Most Played", systemImage: "chart.bar").tag(AppTab.mostPlayed)
+                    ForEach(playlists) { playlist in
+                        Label(playlist.title, systemImage: playlist.source.sidebarSymbol)
+                            .tag(AppTab.playlist(playlist.source))
+                    }
+                } header: {
+                    HStack {
+                        Text("Playlists")
+                        Spacer()
+                        Button("New Playlist", systemImage: "plus") { namingPlaylist = true }
+                            .labelStyle(.iconOnly)
+                            .buttonStyle(.borderless)
+                    }
+                }
+            }
+            .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 300)
+        } detail: {
+            // A stack of its own for each tab, so it reads that tab's path, kept in `Navigation` for coming back.
+            LibraryView(tab: navigation.tab) { root }
+                .id(navigation.tab)
+        }
+        // Around the split view, not on the detail: there, a screen's own toolbar replaced them as it opened.
+        .toolbar {
+            // Back first, on its own: the system's would follow the player (`backButtonHiddenOnMac`).
+            ToolbarItem(placement: .navigation) {
+                Button("Back", systemImage: "chevron.backward") { navigation.back() }
+                    .disabled(!navigation.canGoBack)
+            }
+            .sharedBackgroundVisibility(.hidden)
+            if let player = app.player { PlayerToolbar(player: player) }
+        }
+        .inspector(isPresented: $showsInspector) {
+            NowPlayingInspector()
+                .inspectorColumnWidth(min: 260, ideal: 320, max: 480)
+                // In the inspector's part of the toolbar, where it stays, beside Search, while closed.
+                .toolbar {
+                    Button(
+                        showsInspector ? "Hide Now Playing" : "Show Now Playing",
+                        systemImage: "sidebar.trailing"
+                    ) {
+                        withAnimation { showsInspector.toggle() }
+                    }
+                }
+        }
+        .toolbar(removing: .title)  // the sidebar says where you are; the toolbar holds the player
+        .frame(minWidth: 960, minHeight: 600)  // the toolbar's player and the inspector beside the content
+    }
+
+    /// The sidebar's row: never none, so a click on a section's header keeps what shows.
+    private var selection: Binding<AppTab?> {
+        Binding {
+            navigation.tab
+        } set: {
+            if let tab = $0 { navigation.tab = tab }
+        }
+    }
+
+    /// What the tab shows at its top.
+    @ViewBuilder private var root: some View {
+        switch navigation.tab {
+        case .shelf(let shelf): LibraryHome(fixed: shelf)
+        case .mostPlayed: MostPlayedView()
+        case .playlist(let source): PlaylistScreen(source: source)
+        case .sources: SourcesView()
+        // Not in the Mac's sidebar: `Navigation.adapt` turns the Library into its shelf; Settings is a window.
+        case .library, .settings: LibraryHome()
+        }
+    }
+}
