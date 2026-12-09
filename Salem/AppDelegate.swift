@@ -59,6 +59,14 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
     #if os(macOS)
         /// Opens the Mac's windows from AppKit's menus: a library window hands it over as it appears (`MacRoot`).
         @ObservationIgnored var openWindow: OpenWindowAction?
+        /// The Mac's output devices, for the toolbar's menu (plan D30).
+        let outputDevices = OutputDevices()
+        /// The output device picked in the toolbar (its UID), or nil for the system's output; remembered (D15).
+        var outputDevice = UserDefaults.standard.string(forKey: AppDelegate.outputDeviceKey) {
+            didSet { UserDefaults.standard.set(outputDevice, forKey: Self.outputDeviceKey) }
+        }
+        /// Where music plays now: the device picked while it's connected, else the system's output (nil).
+        var outputRoute: OutputDevice? { OutputDevice.route(outputDevice, among: outputDevices.all) }
     #endif
     @ObservationIgnored private let log = Logger(
         subsystem: Bundle.main.bundleIdentifier ?? "Salem", category: "library")
@@ -218,6 +226,7 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
             }
             if !isSynthetic { startSync(scanner, in: library) }
             #if os(macOS)
+                route(engine, of: player)
                 matchSampleRate(of: player)
             #endif
             player.restore()  // after `startSync`: what plays next depends on what can be downloaded (plan D25)
@@ -592,18 +601,34 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
             UserDefaults.standard.object(forKey: matchSampleRateKey) as? Bool ?? true
         }
 
-        /// Sets the output device to each track's rate as it starts playing (plan D30): not while paused, so opening
-        /// Salem doesn't change the rate under another app's music. The device stays at the last rate after quitting,
-        /// as the system leaves it.
+        static let outputDeviceKey = "playback.outputDevice"
+
+        /// Sends the music to `outputRoute`, again whenever the device picked changes, is unplugged or returns, and at
+        /// each play or pause: the engine moves to the system's output by itself when its device fails mid-track, and a
+        /// device that stays listed gets the music back at the next Play.
+        private func route(_ engine: AVQueuePlayerEngine, of player: PlaybackController) {
+            Task { [weak self] in
+                for await (device, _) in Observations({ (self?.outputRoute?.id, player.isPlaying) })
+                where engine.outputDevice != device {
+                    engine.outputDevice = device
+                }
+            }
+        }
+
+        /// Sets the output device (`outputRoute`) to each track's rate as it starts playing (plan D30), or as the music
+        /// moves to another device: not while paused, so opening Salem doesn't change the rate under another app's
+        /// music. The device stays at the last rate after quitting, as the system leaves it.
         private func matchSampleRate(of player: PlaybackController) {
             Task { [weak self] in
-                var matched: TrackID?
-                for await (id, playing) in Observations({ (player.queue?.current, player.isPlaying) }) {
-                    guard playing, let id, id != matched, Self.matchesSampleRate,
+                var matched: (TrackID, String?)?
+                for await (id, playing, device) in Observations({
+                    (player.queue?.current, player.isPlaying, self?.outputRoute)
+                }) {
+                    guard playing, let id, matched.map({ $0 != (id, device?.id) }) ?? true, Self.matchesSampleRate,
                         let rate = self?.track(id)?.format?.sampleRate
                     else { continue }
-                    matched = id
-                    OutputSampleRate.match(Double(rate))
+                    matched = (id, device?.id)
+                    OutputSampleRate.match(Double(rate), on: device)
                 }
             }
         }

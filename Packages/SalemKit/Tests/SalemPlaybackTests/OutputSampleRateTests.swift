@@ -14,4 +14,13 @@ struct OutputSampleRateTests {
         #expect(OutputSampleRate.choice(for: 352_800, available: dac) == nil)
         #expect(OutputSampleRate.choice(for: 0, available: [0...192_000]) == nil)  // unknown until downloaded
     }
+
+    /// Music goes to the device picked while it's connected, and to the system's output otherwise (plan D30).
+    @Test func routesToTheDevicePickedOnlyWhileItsConnected() {
+        let speakers = OutputDevice(id: "speakers", name: "MacBook Pro Speakers", object: 1)
+        let dac = OutputDevice(id: "dac", name: "FiiO K11", object: 2)
+        #expect(OutputDevice.route("dac", among: [speakers, dac]) == dac)
+        #expect(OutputDevice.route("dac", among: [speakers]) == nil)  // unplugged
+        #expect(OutputDevice.route(nil, among: [speakers, dac]) == nil)  // System Default
+    }
 }

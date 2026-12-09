@@ -4,7 +4,7 @@ import SalemPlayback
 import SwiftUI
 
 /// The Mac's player, in the window's toolbar as in Music (plan D30): the playback controls, the current track with
-/// its position and format, and AirPlay. Always in sight, so the window has no bar at the bottom for what plays.
+/// its position and format, the output device and AirPlay. Always in sight, so the window has no bar at the bottom for what plays.
 struct PlayerToolbar: ToolbarContent {
     let player: PlaybackController
     @AppStorage(Accent.key) private var accent = Accent.red
@@ -25,7 +25,32 @@ struct PlayerToolbar: ToolbarContent {
         }
         .sharedBackgroundVisibility(.hidden)  // a display, not a button among the controls
         ToolbarItem(placement: .navigation) {
+            OutputDeviceMenu()
+        }
+        ToolbarItem(placement: .navigation) {
             AirPlayButton(activeTint: accent.color).frame(width: 28, height: 28)
+        }
+    }
+}
+
+/// The device the music plays on, apart from the system's sounds (plan D30): the system's output, or one picked here.
+private struct OutputDeviceMenu: View {
+    @Environment(AppDelegate.self) private var app
+
+    var body: some View {
+        Menu("Output Device", systemImage: "hifispeaker") {
+            option(Text("System Default"), device: nil)
+            Divider()
+            ForEach(app.outputDevices.all) { option(Text($0.name), device: $0.id) }
+        }
+        .menuIndicator(.hidden)
+        .accessibilityValue(app.outputRoute?.name ?? String(localized: "System Default"))
+    }
+
+    /// A device picked and unplugged isn't listed: nothing shows checked until it returns, and System Default forgets it.
+    private func option(_ title: Text, device: String?) -> some View {
+        Toggle(isOn: Binding(get: { app.outputDevice == device }, set: { if $0 { app.outputDevice = device } })) {
+            title
         }
     }
 }

@@ -132,9 +132,16 @@ public final class AVQueuePlayerEngine: PlaybackEngine {
     public func settle() { syncCurrentItem() }
 
     public func setVolume(_ volume: Float) {
-        // The same tap, so the visualizer keeps the samples it has.
-        current?.audioMix = Self.mix(volume, tap: current?.audioMix?.inputParameters.first?.audioTapProcessor)
+        if let tap { tap.gain = volume } else { current?.audioMix = Self.mix(volume) }
     }
+
+    #if os(macOS)
+        /// The output device's Core Audio UID, or nil for the system's output (plan D30).
+        public var outputDevice: String? {
+            get { player.audioOutputDeviceUniqueID }
+            set { player.audioOutputDeviceUniqueID = newValue }
+        }
+    #endif
 
     /// The playing item's samples, for the visualizer (D24).
     public var tap: AudioTap? { AudioTap.of(current) }
@@ -164,21 +171,51 @@ public final class AVQueuePlayerEngine: PlaybackEngine {
         return item
     }
 
-    /// An audio mix that plays at `volume` and feeds `tap` (a new one by default) for the visualizer (D24). It only
-    /// attenuates (AVFoundation clamps the volume to 0…1).
-    static func mix(_ volume: Float, tap: MTAudioProcessingTap? = AudioTap.processor()) -> AVAudioMix {
+    /// An audio mix whose tap feeds the visualizer (D24) and plays at `volume` (D12). The mix's own volume only when
+    /// Media Toolbox refuses a tap: it's lost for ~20 s after the output device changes. Both only attenuate.
+    static func mix(_ volume: Float) -> AVAudioMix {
+        let tap = AudioTap.processor()
         // ponytail: the audio is assumed to be track 1, as the track's ID isn't known without loading the asset. True
         // of Salem's FLAC-in-MP4 (one track), of M4A files from iTunes and ffmpeg (a cover is an atom, not a track),
         // and of MP3, WAV and AIFF; audio in another track plays at full volume. Upgrade: store the audio track's ID
         // at import.
         let parameters = AVMutableAudioMixInputParameters()
         parameters.trackID = 1
-        if volume < 1 { parameters.setVolume(volume, at: .zero) }
+        if let tap { AudioTap.of(tap).gain = volume } else if volume < 1 { parameters.setVolume(volume, at: .zero) }
         parameters.audioTapProcessor = tap
         let mix = AVMutableAudioMix()
         mix.inputParameters = [parameters]
         return mix
     }
+
+    #if os(macOS)
+        /// The output device went away mid-track (turned off, unplugged; plan D30): Core Audio stops the player, and
+        /// the current and queued items fail with this status, not a damaged file's (-12848).
+        /// ponytail: an undocumented status, seen on macOS 27; if it changes, a lost device skips tracks again.
+        static let outputLost = -12746
+
+        /// When `item` failed because its output went away, it waits paused at its second, on the system's output,
+        /// instead of being skipped. Returns whether it did.
+        private func waitAfterLosingOutput(_ item: AVPlayerItem) -> Bool {
+            guard item.status == .failed,
+                ((item.error as NSError?)?.userInfo[NSUnderlyingErrorKey] as? NSError)?.code == Self.outputLost,
+                let url = (item.asset as? AVURLAsset)?.url
+            else { return false }
+            let time = item.currentTime().seconds
+            player.pause()  // it still plays (rate 1) with no item, and would start the one loaded
+            outputDevice = nil  // the app's route follows once Core Audio's device list changes
+            // Its ReplayGain: the tap's, or the mix's volume when Media Toolbox refused a tap.
+            var volume: Float = 1
+            if let tap = AudioTap.of(item) {
+                volume = tap.gain
+            } else {
+                _ = item.audioMix?.inputParameters.first?.getVolumeRamp(
+                    for: .zero, startVolume: &volume, endVolume: nil, timeRange: nil)
+            }
+            load(url, volume: volume, at: time.isFinite ? time : 0)
+            return true
+        }
+    #endif
 
     /// The current track comes from `currentItem` (D2: counting end-of-item notifications drifted in the spike).
     /// Returns whether it changed.
@@ -186,6 +223,9 @@ public final class AVQueuePlayerEngine: PlaybackEngine {
     private func syncCurrentItem() -> Bool {
         let item = player.currentItem
         guard item !== current else { return false }
+        #if os(macOS)
+            if let current, waitAfterLosingOutput(current) { return true }
+        #endif
         // AVQueuePlayer moves past an item that failed as if it had ended.
         if current?.status == .failed { onEvent?(.failed) }
         // The queued track played if it's current, or if the player is done with it already: a very short one can

@@ -3,13 +3,14 @@ import Accelerate
 import MediaToolbox
 import Synchronization
 
-/// One item's decoded audio, kept for the visualizer (plan D24). A read-only `MTAudioProcessingTap` on the item's mix
-/// copies each block, mixed down to mono, into a ring buffer, and notes where in the track the block starts. A reader
-/// then asks for the samples at the player's own position, so what's drawn matches what's heard whatever the output's
-/// latency (Bluetooth, AirPlay): the tap decodes ahead of it.
+/// One item's decoded audio, kept for the visualizer (plan D24) and scaled by its ReplayGain (D12). An
+/// `MTAudioProcessingTap` on the item's mix copies each block, mixed down to mono, into a ring buffer, and notes where in
+/// the track the block starts. A reader then asks for the samples at the player's own position, so what's drawn matches
+/// what's heard whatever the output's latency (Bluetooth, AirPlay): the tap decodes ahead of it. Then it scales the
+/// block in place by the item's gain: unlike the mix's volume, that survives a change of output device.
 ///
 /// The tap's callback runs on a real-time audio thread: it allocates nothing and takes no lock, only atomics. Only it
-/// writes; any thread may read.
+/// writes the ring; any thread may read it, and set the gain.
 public final class AudioTap: Sendable {
     /// Samples kept: 2^19 (2 MB), ~2.7 s at 192 kHz and ~11 s at 44.1 kHz, more than any output decodes ahead.
     static let capacity = 1 << 19
@@ -22,6 +23,8 @@ public final class AudioTap: Sendable {
     private let anchorPosition = Atomic<Int>(0)
     /// Set by the tap's prepare callback; 0 until then, or when the format isn't 32-bit float.
     private let rate = Atomic<Int>(0)
+    /// The item's ReplayGain as a `Float`'s bits (`Atomic` holds no `Float`).
+    private let gainBits = Atomic<UInt32>(Float(1).bitPattern)
 
     /// Visualizers and playing marks on screen, as SwiftUI counts them: one under a sheet, or with the screen locked,
     /// still counts. With none, the callback copies nothing (plan D24); one that appears draws flat until the tap
@@ -37,6 +40,13 @@ public final class AudioTap: Sendable {
 
     deinit { ring.deallocate() }
 
+    /// The volume the item plays at (0…1), its ReplayGain (D12); 1 by default. Heard from the next block decoded, so
+    /// ~0.1–0.4 s later (the tap decodes ahead). It only attenuates, as the mix's volume did.
+    var gain: Float {
+        get { Float(bitPattern: gainBits.load(ordering: .relaxed)) }
+        set { gainBits.store(min(1, max(0, newValue)).bitPattern, ordering: .relaxed) }
+    }
+
     /// A new tap for an item's mix input parameters, or nil if Media Toolbox refuses one.
     static func processor() -> MTAudioProcessingTap? {
         let storage = Unmanaged.passRetained(AudioTap()).toOpaque()
@@ -51,8 +61,10 @@ public final class AudioTap: Sendable {
                 var range = CMTimeRange()
                 guard MTAudioProcessingTapGetSourceAudio(tap, frames, buffers, flagsOut, &range, framesOut) == noErr
                 else { return }
-                AudioTap.of(tap).write(
-                    UnsafeMutableAudioBufferListPointer(buffers), frames: framesOut.pointee, at: range.start)
+                let audio = AudioTap.of(tap)
+                let list = UnsafeMutableAudioBufferListPointer(buffers)
+                audio.write(list, frames: framesOut.pointee, at: range.start)
+                audio.attenuate(list, frames: framesOut.pointee)
             })
         var tap: MTAudioProcessingTap?
         guard
@@ -65,7 +77,7 @@ public final class AudioTap: Sendable {
         return tap
     }
 
-    private static func of(_ tap: MTAudioProcessingTap) -> AudioTap {
+    static func of(_ tap: MTAudioProcessingTap) -> AudioTap {
         Unmanaged<AudioTap>.fromOpaque(MTAudioProcessingTapGetStorage(tap)).takeUnretainedValue()
     }
 
@@ -118,6 +130,19 @@ public final class AudioTap: Sendable {
             done += count
         }
         written.store(index + frames, ordering: .releasing)
+    }
+
+    /// Real-time thread: scales `frames` frames in place by `gain`, after `write`, so the visualizer draws the track's
+    /// own level whatever its gain.
+    /// ponytail: only a 32-bit float format is scaled (what the player has always given the tap); another plays at full
+    /// volume. Upgrade: convert in `prepare`, or fall back to the mix's volume when `prepare` sees another format.
+    func attenuate(_ buffers: UnsafeMutableAudioBufferListPointer, frames: Int) {
+        var gain = self.gain
+        guard gain < 1, rate.load(ordering: .relaxed) > 0 else { return }
+        for buffer in buffers {
+            guard let data = buffer.mData?.assumingMemoryBound(to: Float.self) else { continue }
+            vDSP_vsmul(data, 1, &gain, data, 1, vDSP_Length(frames * Int(buffer.mNumberChannels)))
+        }
     }
 
     /// The `count` samples that end at `time` in the track, or nil when they aren't decoded yet (or no longer kept).
