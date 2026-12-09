@@ -64,8 +64,8 @@ private struct TrackDisplay: View {
             }
         }
         .padding(.horizontal, 6)
-        // Narrower in a narrow window, instead of hidden under the toolbar's overflow menu.
-        .frame(minWidth: 240, idealWidth: 460, maxWidth: 460)
+        // The toolbar gives it its ideal width: room left for a playlist's Rules and ··· beside the inspector.
+        .frame(minWidth: 240, idealWidth: 380, maxWidth: 380)
     }
 }
 

@@ -15,16 +15,13 @@ struct LibraryView<Root: View>: View {
         NavigationStack(path: navigation.path(of: tab)) {
             root
                 .navigationDestination(for: PlaylistSource.self) { source in
-                    Group {
-                        switch source {
-                        case .folder(let sourceID, let path):
-                            FolderView(folder: Folder(sourceID: sourceID, path: path))
-                        case .album(let id): AlbumView(id: id)
-                        case .custom: CustomPlaylistView(source: source)
-                        case .mostPlayed: MostPlayedView()
-                        }
+                    switch source {
+                    case .folder(let sourceID, let path):
+                        FolderView(folder: Folder(sourceID: sourceID, path: path)).backButtonHiddenOnMac()
+                    case .album(let id): AlbumView(id: id).backButtonHiddenOnMac()
+                    case .custom: CustomPlaylistView(source: source).backButtonHiddenOnMac()
+                    case .mostPlayed: MostPlayedView().backButtonHiddenOnMac()
                     }
-                    .backButtonHiddenOnMac()
                 }
                 .navigationDestination(for: Artist.self) { ArtistView(artist: $0).backButtonHiddenOnMac() }
         }
