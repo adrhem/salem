@@ -132,6 +132,7 @@ struct SyncSettings: View {
             } footer: {
                 Text("Folders kept downloaded don't count.")
             }
+            OtherDevicesSection()
         }
         .navigationTitle("Sync")
     }

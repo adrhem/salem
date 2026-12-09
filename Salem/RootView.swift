@@ -25,6 +25,9 @@ struct RootView: View {
     @SceneStorage("showsInspector") private var showsInspector = true
     /// New Playlist in the sidebar: its alert lives here, since a section's action can't present one.
     @State private var namingPlaylist = false
+    /// A package opened in Salem, waiting to be confirmed; why one couldn't be imported.
+    @State private var pendingImport: URL?
+    @State private var importFailure: String?
 
     var body: some View {
         TabView(selection: $navigation.tab) {
@@ -128,6 +131,39 @@ struct RootView: View {
                 UserDefaults.standard.set(MacSettings.Tab.sync.rawValue, forKey: MacSettings.Tab.key)
                 openSettings()
             #endif
+        }
+        // A .salem package opened in Salem, from AirDrop or Finder, is imported once confirmed (plan D31): it may come
+        // from anyone, and it adds servers and changes rules.
+        .onOpenURL { url in
+            if url.pathExtension == SyncPackage.fileExtension { pendingImport = url }
+        }
+        .confirmationDialog(
+            "Import \u{201C}\(pendingImport?.deletingPathExtension().lastPathComponent ?? "")\u{201D}?",
+            isPresented: Binding {
+                pendingImport != nil
+            } set: {
+                if !$0 { pendingImport = nil }
+            },
+            titleVisibility: .visible, presenting: pendingImport
+        ) { url in
+            Button("Import") {
+                Task {
+                    do { try await app.importPackage(at: url) } catch { importFailure = message(for: error) }
+                }
+            }
+        } message: { _ in
+            Text("Its servers, playlists and plays join this library.")
+        }
+        .alert(
+            "Couldn\u{2019}t Import",
+            isPresented: Binding {
+                importFailure != nil
+            } set: {
+                if !$0 { importFailure = nil }
+            }
+        ) {
+        } message: {
+            Text(importFailure ?? "")
         }
         // Search Library (⌘F) from Now Playing: the search is behind it.
         .onChange(of: navigation.pendingSearch) { _, pending in

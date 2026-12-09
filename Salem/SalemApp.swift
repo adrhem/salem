@@ -29,9 +29,14 @@ struct SalemApp: App {
         .onChange(of: scenePhase, initial: true) { _, phase in
             switch phase {
             // On launch and on every return to the foreground: files may have been copied in meanwhile.
-            case .active: appDelegate.syncLibrary()
-            // The app may be killed from here without notice: save the second (plan D10).
-            case .background: appDelegate.player?.save()
+            case .active:
+                appDelegate.syncLibrary()
+                appDelegate.syncOtherDevices()
+            // The app may be killed from here without notice: save the second (plan D10). What changed here goes to
+            // other devices (plan D31).
+            case .background:
+                appDelegate.player?.save()
+                appDelegate.syncOtherDevices()
             default: break
             }
         }

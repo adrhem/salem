@@ -1,12 +1,13 @@
 # Privacy Policy
 
-*Last updated: December 7, 2026*
+*Last updated: December 8, 2026*
 
 Salem collects no data.
 
 - **No collection, no sharing:** Salem has no account, no analytics and no ads. Nothing about you or your music is sent to the developer or to anyone else.
 - **The network:** Salem connects only to the music servers you add, to list and download the folders you choose. Plain HTTP is allowed only to a server on your local network; anywhere else, Salem uses HTTPS. iOS asks for local network access for this.
-- **What stays on your iPhone:** your music, its tags and covers, your playlists, what you've played, and your settings. Music and the library are left out of iCloud backups. Server passwords are kept in the Keychain of this iPhone only.
+- **Your other devices:** if you export your library, or choose a server to sync your devices through, Salem writes a `.salem` file with your servers (address and user, never passwords), playlists, rules, folders hidden from albums, some settings and what you've played. It goes only where you choose: the file you save, or a `Salem` folder on that server. Never the music.
+- **What stays on your device:** your music, its tags and covers, your playlists, what you've played, and your settings, unless you share them with your other devices as above. Music and the library are left out of iCloud backups. Server passwords are kept in the Keychain of each device only.
 - **Deleting:** removing a server in Salem deletes its music and its password. Deleting the app removes everything else; remove your servers first, because iOS may keep their passwords in the Keychain after the app is gone.
 
 The source code is public: [github.com/adrhem/salem](https://github.com/adrhem/salem). Questions: [open an issue](https://github.com/adrhem/salem/issues).
@@ -15,13 +16,14 @@ The source code is public: [github.com/adrhem/salem](https://github.com/adrhem/s
 
 # Política de privacidad
 
-*Última actualización: 7 de diciembre de 2026*
+*Última actualización: 8 de diciembre de 2026*
 
 Salem no recopila datos.
 
 - **Nada se recopila ni se comparte:** Salem no tiene cuenta, analíticas ni anuncios. Nada sobre ti o tu música se envía al desarrollador ni a nadie más.
 - **La red:** Salem se conecta solo a los servidores de música que agregas, para listar y descargar las carpetas que eliges. HTTP sin cifrar solo se permite con un servidor de tu red local; con cualquier otro, Salem usa HTTPS. Para esto, iOS pide acceso a la red local.
-- **Lo que se queda en tu iPhone:** tu música, sus etiquetas y portadas, tus playlists, lo que has escuchado y tus ajustes. La música y la biblioteca no se incluyen en los respaldos de iCloud. Las contraseñas de los servidores se guardan en el llavero (Keychain) de este iPhone solamente.
+- **Tus otros dispositivos:** si exportas tu biblioteca, o eliges un servidor para sincronizar tus dispositivos, Salem escribe un archivo `.salem` con tus servidores (dirección y usuario, nunca contraseñas), playlists, reglas, carpetas ocultas de los álbumes, algunos ajustes y lo que has escuchado. Va solo a donde eliges: el archivo que guardas, o una carpeta `Salem` en ese servidor. Nunca la música.
+- **Lo que se queda en tu dispositivo:** tu música, sus etiquetas y portadas, tus playlists, lo que has escuchado y tus ajustes, salvo que los compartas con tus otros dispositivos como arriba. La música y la biblioteca no se incluyen en los respaldos de iCloud. Las contraseñas de los servidores se guardan en el llavero (Keychain) de cada dispositivo solamente.
 - **Borrar:** quitar un servidor en Salem borra su música y su contraseña. Borrar la app quita todo lo demás; quita antes tus servidores, porque iOS puede conservar sus contraseñas en el llavero después de borrar la app.
 
 El código es público: [github.com/adrhem/salem](https://github.com/adrhem/salem). Preguntas: [abre un issue](https://github.com/adrhem/salem/issues).

@@ -33,6 +33,9 @@ func message(for error: any Error) -> String {
     case SubsonicError.failed(_, let words) where !words.isEmpty: String(localized: "The server says: \(words)")
     case SubsonicError.failed(let code, _): String(localized: "The server answered with error \(code).")
     case HTTPError.noRanges: String(localized: "The server can't send part of a file.")
+    case SyncPackage.Failure.unreadable: String(localized: "It isn't a Salem library, or it's damaged.")
+    case DevicesError.serverGone: String(localized: "The server to sync through was removed.")
+    case SyncPackage.Failure.newerFormat: String(localized: "A newer Salem made it. Update Salem to import it.")
     default: error.localizedDescription
     }
 }

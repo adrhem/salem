@@ -211,7 +211,7 @@ extension LibraryDatabase {
             return PlaylistSummary(source: source, title: name, artworkIDs: artworkIDs)
         case .mostPlayed(let period):
             // There as soon as anything was played, even with nothing in this period yet.
-            guard try Bool.fetchOne(db, sql: "SELECT EXISTS (SELECT 1 FROM trackPlay)") == true else { return nil }
+            guard try Bool.fetchOne(db, sql: "SELECT EXISTS (SELECT 1 FROM everyTrackPlay)") == true else { return nil }
             let artworkIDs =
                 try shuffledCovers(of: source, db)
                 ?? covers(of: mostPlayed(period, now: .now, limit: 100, db).map(\.track), db)
@@ -286,7 +286,7 @@ extension LibraryDatabase {
     }
 
     /// The `source` column's value: the same JSON GRDB writes for it (sorted keys), so a lookup matches it exactly.
-    private static func key(of source: PlaylistSource) throws -> String {
+    static func key(of source: PlaylistSource) throws -> String {
         String(decoding: try Playlist.databaseJSONEncoder(for: "source").encode(source), as: UTF8.self)
     }
 
@@ -295,13 +295,26 @@ extension LibraryDatabase {
     /// copy held while it plays can't write it back stale.
     public func setListed(_ listed: Bool, _ source: PlaylistSource, rules: PlaybackRules = PlaybackRules()) throws {
         guard let id = try playlist(for: source, rules: rules).id else { return }
-        try writer.write {
-            try $0.execute(sql: "UPDATE playlist SET listed = ? WHERE id = ?", arguments: [listed, id])
+        try writer.write { db in
+            try db.execute(
+                sql: "UPDATE playlist SET listed = ? WHERE id = ? AND listed != ?", arguments: [listed, id, listed])
+            if db.changesCount > 0 { try Self.stamp("playlist", where: "id = ?", [id], db) }
         }
     }
 
+    /// Saves a playlist's rules, stamped when they changed (plan D31).
     public func update(_ playlist: Playlist) throws {
-        try writer.write { try playlist.update($0) }
+        try writer.write { db in
+            let before = try Playlist.fetchOne(db, id: playlist.id)
+            // Never stamped: created with these rules a moment ago, by the edit itself (`PlaybackController.setRules`).
+            let unstamped =
+                try Bool.fetchOne(
+                    db, sql: "SELECT changedAt IS NULL FROM playlist WHERE id = ?", arguments: [playlist.id]) ?? false
+            try playlist.update(db)
+            if before?.rules != playlist.rules || unstamped {
+                try Self.stamp("playlist", where: "id = ?", [playlist.id], db)
+            }
+        }
     }
 
     public func savedQueue(of playlistID: Int64) throws -> QueueState? {
@@ -402,21 +415,24 @@ extension LibraryDatabase {
             try playlist.insert(db)
             try db.execute(
                 sql: "UPDATE playlist SET name = ?, listed = 1 WHERE id = ?", arguments: [name, playlist.id])
+            try Self.stamp("playlist", where: "id = ?", [playlist.id], db)
             return playlist
         }
     }
 
     public func renamePlaylist(_ source: PlaylistSource, to name: String) throws {
-        try writer.write {
-            try $0.execute(
+        try writer.write { db in
+            try db.execute(
                 sql: "UPDATE playlist SET name = ? WHERE source = ?", arguments: [name, Self.key(of: source)])
+            try Self.stamp("playlist", where: "source = ?", [Self.key(of: source)], db)
         }
     }
 
     /// Deletes a playlist with its tracks list, rules and queue. The tracks themselves stay in the library.
     public func deletePlaylist(_ source: PlaylistSource) throws {
-        try writer.write {
-            try $0.execute(sql: "DELETE FROM playlist WHERE source = ?", arguments: [Self.key(of: source)])
+        try writer.write { db in
+            try db.execute(sql: "DELETE FROM playlist WHERE source = ?", arguments: [Self.key(of: source)])
+            if db.changesCount > 0, let key = try Self.sharedKey(of: source, db) { try Self.bury("playlist", key, db) }
         }
     }
 
@@ -436,6 +452,7 @@ extension LibraryDatabase {
                     arguments: [id, end + added, trackID])
                 added += db.changesCount  // 0 when it was already there
             }
+            if added > 0 { try Self.stamp("playlist", where: "id = ?", [id], db) }
             return added
         }
     }
@@ -452,6 +469,7 @@ extension LibraryDatabase {
                     sql: "INSERT INTO playlistTrack (playlistID, position, blobID) VALUES (?, ?, ?)",
                     arguments: [id, seen.count - 1, trackID])
             }
+            try Self.stamp("playlist", where: "id = ?", [id], db)
         }
     }
 

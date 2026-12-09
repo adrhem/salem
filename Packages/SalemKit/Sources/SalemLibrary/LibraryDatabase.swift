@@ -171,6 +171,81 @@ public struct LibraryDatabase: Sendable {
             try db.alter(table: "source") { t in t.add(column: "keptFolders", .jsonText).notNull().defaults(to: "[]") }
             try db.execute(sql: "UPDATE source SET keptFolders = folders")
         }
+        // Plan D31, sync between devices: this device's ID; an ID every device agrees on for each source; when each
+        // shared record last changed and where (NULL: never edited, as a playlist only played); the deletions; the
+        // shared preferences as last synced; and other devices' plays, without a foreign key to `blob`, as they may be
+        // of files not here yet. What exists so far is stamped as the oldest change there can be: it's shared, but any
+        // real edit wins over it, as a device can't tell a rule edited from a playlist only played before.
+        migrator.registerMigration("v9") { db in
+            let device = UUID().uuidString
+            let oldest = 0.0  // 2001-01-01, as stamps count from
+            try db.create(table: "device") { t in t.column("id", .text).notNull() }
+            try db.execute(sql: "INSERT INTO device (id) VALUES (?)", arguments: [device])
+            for table in ["source", "playlist", "hiddenFromAlbums"] {
+                try db.alter(table: table) { t in
+                    if table == "source" { t.add(column: "sharedID", .text) }
+                    t.add(column: "changedAt", .double)
+                    t.add(column: "changedBy", .text)
+                }
+                try db.execute(sql: "UPDATE \(table) SET changedAt = ?, changedBy = ?", arguments: [oldest, device])
+            }
+            // A playlist off the shelf with the default rules was most likely only played: no edit at all.
+            for row in try Row.fetchAll(
+                db, sql: "SELECT id, rules FROM playlist WHERE NOT listed AND json_extract(source, '$.custom') IS NULL")
+            {
+                let rules = try JSONDecoder().decode(PlaybackRules.self, from: Data((row["rules"] as String).utf8))
+                if rules == PlaybackRules() {
+                    try db.execute(
+                        sql: "UPDATE playlist SET changedAt = NULL, changedBy = NULL WHERE id = ?",
+                        arguments: [row["id"] as Int64])
+                }
+            }
+            for id in try Int64.fetchAll(db, sql: "SELECT id FROM source") {
+                try db.execute(
+                    sql: "UPDATE source SET sharedID = CASE kind WHEN 'documents' THEN ? ELSE ? END WHERE id = ?",
+                    arguments: [Source.documentsSharedID, UUID().uuidString, id])
+            }
+            try db.create(index: "source_sharedID", on: "source", columns: ["sharedID"], unique: true)
+            // Each path new to the library looks itself up in custom playlists (`LibraryScanner.point`).
+            try db.create(index: "playlistTrack_blobID", on: "playlistTrack", columns: ["blobID"])
+            try db.create(table: "tombstone") { t in
+                t.column("kind", .text).notNull()
+                t.column("key", .text).notNull()
+                t.column("changedAt", .double).notNull()
+                t.column("changedBy", .text).notNull()
+                t.primaryKey(["kind", "key"])
+            }
+            try db.create(table: "sharedPreference") { t in
+                t.primaryKey("key", .text)
+                t.column("value", .jsonText).notNull()
+                t.column("changedAt", .double).notNull()
+                t.column("changedBy", .text).notNull()
+            }
+            try db.create(table: "devicePlay") { t in
+                t.column("device", .text).notNull()
+                t.column("blobID", .text).notNull()
+                t.column("count", .integer).notNull()
+                t.column("lastPlayedAt", .double).notNull()
+                t.primaryKey(["device", "blobID"])
+            }
+            try db.create(index: "devicePlay_blobID", on: "devicePlay", columns: ["blobID"])
+            try db.create(table: "devicePlayDate") { t in
+                t.column("device", .text).notNull()
+                t.column("blobID", .text).notNull()
+                t.column("playedAt", .double).notNull().indexed()
+                t.primaryKey(["device", "blobID", "playedAt"])
+            }
+            // Every device's plays, this one's and the others': what Most Played and Least Played First read.
+            try db.execute(
+                sql: """
+                    CREATE VIEW everyTrackPlay AS SELECT blobID, SUM(count) AS count, MAX(lastPlayedAt) AS lastPlayedAt
+                    FROM (SELECT blobID, count, lastPlayedAt FROM trackPlay
+                          UNION ALL SELECT blobID, count, lastPlayedAt FROM devicePlay)
+                    GROUP BY blobID;
+                    CREATE VIEW everyPlay AS SELECT blobID, playedAt FROM play
+                    UNION ALL SELECT blobID, playedAt FROM devicePlayDate;
+                    """)
+        }
         return migrator
     }
 }
@@ -181,16 +256,7 @@ extension LibraryDatabase {
     /// transaction that points the path's `syncEntry` at `id`, after the blob and track of `id` exist. Plays need
     /// nothing: a track plays only once downloaded.
     static func promote(_ provisional: TrackID, to id: TrackID, _ db: Database) throws {
-        // A custom playlist holding both (the same content at two paths) keeps the one placed first.
-        try db.execute(
-            sql: """
-                DELETE FROM playlistTrack AS t WHERE t.blobID IN (:old, :new) AND EXISTS (
-                    SELECT 1 FROM playlistTrack AS o WHERE o.playlistID = t.playlistID AND o.blobID IN (:old, :new)
-                    AND o.blobID != t.blobID AND o.position < t.position)
-                """,
-            arguments: ["old": provisional, "new": id])
-        try db.execute(
-            sql: "UPDATE playlistTrack SET blobID = ? WHERE blobID = ?", arguments: [id, provisional])
+        try rename(provisional, to: id, inCustomPlaylists: db)
         // Only the queues that hold it are decoded: json_each finds it without decoding the rest in Swift.
         let states = try PlaylistState.fetchAll(
             db,
@@ -206,18 +272,48 @@ extension LibraryDatabase {
         _ = try Blob.deleteOne(db, id: provisional)  // its track goes with it (cascade)
     }
 
+    /// Puts `id` in place of `old` in custom playlists. A custom playlist holding both (the same content at two paths)
+    /// keeps the one placed first.
+    static func rename(_ old: TrackID, to id: TrackID, inCustomPlaylists db: Database) throws {
+        guard
+            try Bool.fetchOne(db, sql: "SELECT EXISTS (SELECT 1 FROM playlistTrack WHERE blobID = ?)", arguments: [old])
+                == true
+        else { return }
+        try db.execute(
+            sql: """
+                DELETE FROM playlistTrack AS t WHERE t.blobID IN (:old, :new) AND EXISTS (
+                    SELECT 1 FROM playlistTrack AS o WHERE o.playlistID = t.playlistID AND o.blobID IN (:old, :new)
+                    AND o.blobID != t.blobID AND o.position < t.position)
+                """,
+            arguments: ["old": old, "new": id])
+        try db.execute(
+            sql: "UPDATE playlistTrack SET blobID = ? WHERE blobID = ?", arguments: [id, old])
+    }
+
     /// Adds `source` and returns its ID.
     public func add(_ source: Source) async throws -> Int64 {
         try await writer.write { db in
             var source = source
             try source.insert(db)
+            try Self.stamp("source", where: "id = ?", [source.id], db)
             return source.id!
         }
     }
 
-    /// Saves a changed source: its name, address, user or folders.
+    /// Saves a changed source: its name, address, user or folders. A change to what devices share is stamped (plan
+    /// D31); what it keeps downloaded is this device's own.
     public func update(_ source: Source) async throws {
-        try await writer.write { try source.update($0) }
+        try await writer.write { db in
+            let before = try Source.fetchOne(db, id: source.id)
+            try source.update(db)
+            if before.map({
+                ($0.name, $0.url, $0.user, $0.folders) != (source.name, source.url, source.user, source.folders)
+            })
+                ?? false
+            {
+                try Self.stamp("source", where: "id = ?", [source.id], db)
+            }
+        }
     }
 
     /// Deletes a source with what came from it. Its blobs no other source points to go in the next sweep
@@ -226,7 +322,17 @@ extension LibraryDatabase {
     /// ponytail: its saved playlists (folder rules, queues) stay in `playlist`, unreachable: source IDs are never
     /// reused. Delete them here if the table ever grows enough to matter.
     public func remove(_ id: SourceID) async throws {
-        _ = try await writer.write { try Source.deleteOne($0, id: id) }
+        try await writer.write { db in
+            // Removed because another device did, it has its tombstone already: a new stamp would be a new change.
+            if let source = try Source.fetchOne(db, id: id), source.kind != .documents,
+                try !Bool.fetchOne(
+                    db, sql: "SELECT EXISTS (SELECT 1 FROM tombstone WHERE kind = 'source' AND key = ?)",
+                    arguments: [source.sharedID])!
+            {
+                try Self.bury("source", source.sharedID, db)
+            }
+            _ = try Source.deleteOne(db, id: id)
+        }
     }
 
     /// How many files a source has in the library, and the bytes those on this device take (a file shared with another
@@ -341,6 +447,11 @@ public struct Source: Codable, Identifiable, Equatable, Sendable, FetchableRecor
     public var keptFolders: [String] = []
     /// When its last complete sync (or scan) ended; nil before the first.
     public var syncedAt: Date?
+    /// What every device calls it (plan D31): a UUID for a server; each device's Documents is "documents", so a folder
+    /// playlist's rules follow the same folder there.
+    public var sharedID: String
+
+    public static let documentsSharedID = "documents"
 
     public init(
         id: SourceID? = nil, kind: Kind, name: String, url: URL? = nil, user: String? = nil, folders: [String] = []
@@ -351,6 +462,7 @@ public struct Source: Codable, Identifiable, Equatable, Sendable, FetchableRecor
         self.url = url
         self.user = user
         self.folders = folders
+        self.sharedID = kind == .documents ? Self.documentsSharedID : UUID().uuidString
     }
 
     public mutating func didInsert(_ inserted: InsertionSuccess) {

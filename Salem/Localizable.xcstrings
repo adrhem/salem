@@ -324,6 +324,16 @@
         }
       }
     },
+    "A newer Salem made it. Update Salem to import it." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lo hizo un Salem más nuevo. Actualiza Salem para importarlo."
+          }
+        }
+      }
+    },
     "About" : {
       "localizations" : {
         "es" : {
@@ -820,12 +830,32 @@
         }
       }
     },
+    "Couldn’t Import" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo importar"
+          }
+        }
+      }
+    },
     "Couldn’t Play “%@”" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "No se pudo reproducir “%@”"
+          }
+        }
+      }
+    },
+    "Couldn’t Sync" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo sincronizar"
           }
         }
       }
@@ -1036,6 +1066,16 @@
         }
       }
     },
+    "Export Library…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exportar biblioteca…"
+          }
+        }
+      }
+    },
     "Find in Playlist" : {
       "localizations" : {
         "es" : {
@@ -1176,6 +1216,36 @@
         }
       }
     },
+    "Import" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importar"
+          }
+        }
+      }
+    },
+    "Import “%@”?" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Importar “%@”?"
+          }
+        }
+      }
+    },
+    "Import Library…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importar biblioteca…"
+          }
+        }
+      }
+    },
     "In Cache" : {
       "localizations" : {
         "es" : {
@@ -1202,6 +1272,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Índice"
+          }
+        }
+      }
+    },
+    "It isn't a Salem library, or it's damaged." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No es una biblioteca de Salem, o está dañada."
           }
         }
       }
@@ -1268,6 +1348,16 @@
         }
       }
     },
+    "Its servers, playlists and plays join this library." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sus servidores, playlists y reproducciones se suman a esta biblioteca."
+          }
+        }
+      }
+    },
     "Its songs stay in your library." : {
       "localizations" : {
         "es" : {
@@ -1314,6 +1404,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Últimos 30 días"
+          }
+        }
+      }
+    },
+    "Last Sync" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Última sincronización"
           }
         }
       }
@@ -2072,6 +2172,16 @@
         }
       }
     },
+    "Other Devices" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otros dispositivos"
+          }
+        }
+      }
+    },
     "Other scripts" : {
       "localizations" : {
         "es" : {
@@ -2762,6 +2872,16 @@
         }
       }
     },
+    "Sources, playlists, rules and plays; never music." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fuentes, playlists, reglas y reproducciones; nunca música."
+          }
+        }
+      }
+    },
     "Spectrum" : {
       "localizations" : {
         "es" : {
@@ -2828,6 +2948,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sincronizar ahora"
+          }
+        }
+      }
+    },
+    "Sync Through" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sincronizar mediante"
           }
         }
       }
@@ -2968,6 +3098,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "El servidor dice: %@"
+          }
+        }
+      }
+    },
+    "The server to sync through was removed." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se eliminó el servidor para sincronizar."
           }
         }
       }

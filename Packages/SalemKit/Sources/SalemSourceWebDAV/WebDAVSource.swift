@@ -17,7 +17,7 @@ public struct WebDAVSource: RemoteSource {
     /// `unreachable` (listings).
     public let wifiOnly: Bool
     private let authorization: String?
-    private let session: URLSession
+    let session: URLSession
     let downloads: DownloadSession
 
     /// `session` lists folders; `downloads` downloads files, in the background in the app. Without a user, no
@@ -100,10 +100,10 @@ public struct WebDAVSource: RemoteSource {
             .joined(separator: "\n")
     }
 
-    static func check(_ status: Int?, expected: Int) throws {
+    static func check(_ status: Int?, expected: Int...) throws {
         guard let status else { throw WebDAVError.invalidResponse }
         switch status {
-        case expected: return
+        case _ where expected.contains(status): return
         case 401: throw RemoteSourceError.unauthorized
         default: throw HTTPError.status(status)
         }

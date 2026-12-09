@@ -53,9 +53,14 @@ public enum AlbumOrder: String, CaseIterable, Sendable {
         case .artistDescending: "\(artist) DESC, \(title)"
         case .title: "\(title), \(artist)"
         case .titleDescending: "\(title) DESC, \(artist)"
-        // Never played sums to NULL, which DESC puts last.
+        // Never played sums to NULL, which DESC puts last. Every device's plays (plan D31), each table through its
+        // index: the `everyTrackPlay` view, grouped, would be built again for every track.
         case .plays:
-            "sum((SELECT count FROM trackPlay WHERE trackPlay.blobID = track.blobID)) DESC, \(artist), \(title)"
+            """
+            sum(nullif(coalesce((SELECT count FROM trackPlay AS t WHERE t.blobID = track.blobID), 0)
+              + coalesce((SELECT sum(count) FROM devicePlay AS d WHERE d.blobID = track.blobID), 0), 0)) DESC,
+            \(artist), \(title)
+            """
         }
     }
 }
@@ -91,15 +96,25 @@ extension LibraryDatabase {
     /// shown again either way: hidden, it's covered by `folder`; shown, it goes with it.
     public func setHiddenFromAlbums(_ folder: Folder, _ hidden: Bool) async throws {
         try await writer.write { db in
-            try db.execute(
+            // Each folder shown again leaves a tombstone, so other devices show it too (plan D31).
+            let shown = try String.fetchAll(
+                db,
                 sql: """
                     DELETE FROM hiddenFromAlbums WHERE sourceID = ?
                       AND (path = ? OR ? = '' OR substr(path, 1, length(?) + 1) = ? || '/')
+                    RETURNING path
                     """, arguments: [folder.sourceID, folder.path, folder.path, folder.path, folder.path])
+            let source = try String.fetchOne(
+                db, sql: "SELECT sharedID FROM source WHERE id = ?", arguments: [folder.sourceID])
+            for path in shown where !(hidden && path == folder.path) {
+                if let source { try Self.bury("hidden", "\(source)/\(path)", db) }
+            }
             if hidden {
                 try db.execute(
                     sql: "INSERT INTO hiddenFromAlbums (sourceID, path) VALUES (?, ?)",
                     arguments: [folder.sourceID, folder.path])
+                try Self.stamp(
+                    "hiddenFromAlbums", where: "sourceID = ? AND path = ?", [folder.sourceID, folder.path], db)
             }
         }
     }
