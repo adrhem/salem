@@ -226,7 +226,7 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
             }
             if !isSynthetic { startSync(scanner, in: library) }
             #if os(macOS)
-                route(engine)
+                route(engine, of: player)
                 matchSampleRate(of: player)
             #endif
             player.restore()  // after `startSync`: what plays next depends on what can be downloaded (plan D25)
@@ -603,10 +603,13 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
 
         static let outputDeviceKey = "playback.outputDevice"
 
-        /// Sends the music to `outputRoute`, again whenever the device picked changes, or is unplugged or returns.
-        private func route(_ engine: AVQueuePlayerEngine) {
+        /// Sends the music to `outputRoute`, again whenever the device picked changes, is unplugged or returns, and at
+        /// each play or pause: the engine moves to the system's output by itself when its device fails mid-track, and a
+        /// device that stays listed gets the music back at the next Play.
+        private func route(_ engine: AVQueuePlayerEngine, of player: PlaybackController) {
             Task { [weak self] in
-                for await device in Observations({ self?.outputRoute?.id }) where engine.outputDevice != device {
+                for await (device, _) in Observations({ (self?.outputRoute?.id, player.isPlaying) })
+                where engine.outputDevice != device {
                     engine.outputDevice = device
                 }
             }

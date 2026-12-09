@@ -204,7 +204,15 @@ public final class AVQueuePlayerEngine: PlaybackEngine {
             let time = item.currentTime().seconds
             player.pause()  // it still plays (rate 1) with no item, and would start the one loaded
             outputDevice = nil  // the app's route follows once Core Audio's device list changes
-            load(url, volume: AudioTap.of(item)?.gain ?? 1, at: time.isFinite ? time : 0)
+            // Its ReplayGain: the tap's, or the mix's volume when Media Toolbox refused a tap.
+            var volume: Float = 1
+            if let tap = AudioTap.of(item) {
+                volume = tap.gain
+            } else {
+                _ = item.audioMix?.inputParameters.first?.getVolumeRamp(
+                    for: .zero, startVolume: &volume, endVolume: nil, timeRange: nil)
+            }
+            load(url, volume: volume, at: time.isFinite ? time : 0)
             return true
         }
     #endif

@@ -10,7 +10,7 @@ import Synchronization
 /// block in place by the item's gain: unlike the mix's volume, that survives a change of output device.
 ///
 /// The tap's callback runs on a real-time audio thread: it allocates nothing and takes no lock, only atomics. Only it
-/// writes; any thread may read.
+/// writes the ring; any thread may read it, and set the gain.
 public final class AudioTap: Sendable {
     /// Samples kept: 2^19 (2 MB), ~2.7 s at 192 kHz and ~11 s at 44.1 kHz, more than any output decodes ahead.
     static let capacity = 1 << 19

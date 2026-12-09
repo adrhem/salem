@@ -63,15 +63,17 @@ public struct OutputDevice: Hashable, Identifiable, Sendable {
                     mElement: kAudioObjectPropertyElementMain)
                 var streamsSize: UInt32 = 0
                 var hidden: UInt32 = 0
-                var uid: Unmanaged<CFString>?
-                var name: Unmanaged<CFString>?
+                var uidRef: Unmanaged<CFString>?
+                var nameRef: Unmanaged<CFString>?
+                // Each string is taken (released) as soon as it's read, so a later read that fails leaks nothing.
                 guard AudioObjectGetPropertyDataSize(id, &streams, 0, nil, &streamsSize) == noErr, streamsSize > 0,
                     !OutputSampleRate.read(id, kAudioDevicePropertyIsHidden, &hidden) || hidden == 0,
-                    OutputSampleRate.read(id, kAudioDevicePropertyDeviceUID, &uid), let uid,
-                    OutputSampleRate.read(id, kAudioObjectPropertyName, &name), let name
+                    OutputSampleRate.read(id, kAudioDevicePropertyDeviceUID, &uidRef),
+                    let uid = uidRef?.takeRetainedValue() as String?,
+                    OutputSampleRate.read(id, kAudioObjectPropertyName, &nameRef),
+                    let name = nameRef?.takeRetainedValue() as String?
                 else { return nil }
-                return OutputDevice(
-                    id: uid.takeRetainedValue() as String, name: name.takeRetainedValue() as String, object: id)
+                return OutputDevice(id: uid, name: name, object: id)
             }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         }
