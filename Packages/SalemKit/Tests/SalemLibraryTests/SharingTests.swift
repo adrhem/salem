@@ -84,6 +84,7 @@ struct SharingTests {
         let once = try await mac.sharedState(now: now)
         try await mac.apply(state, now: now)
         #expect(try await mac.sharedState(now: now) == once)
+        #expect(try await mac.apply(state, now: now) == LibraryDatabase.SharedChanges())
         #expect(try await phone.apply(once, now: now) == LibraryDatabase.SharedChanges())
         #expect(
             try await phone.sharedState(now: now).merging(once) == once.merging(try await phone.sharedState(now: now)))

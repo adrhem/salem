@@ -1378,6 +1378,16 @@
         }
       }
     },
+    "Last Sync" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Última sincronización"
+          }
+        }
+      }
+    },
     "Layout" : {
       "localizations" : {
         "es" : {
@@ -2912,6 +2922,16 @@
         }
       }
     },
+    "Sync Through" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sincronizar mediante"
+          }
+        }
+      }
+    },
     "Synced %@" : {
       "localizations" : {
         "es" : {
@@ -3048,6 +3068,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "El servidor dice: %@"
+          }
+        }
+      }
+    },
+    "The server to sync through was removed." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se eliminó el servidor para sincronizar."
           }
         }
       }

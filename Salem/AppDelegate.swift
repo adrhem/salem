@@ -197,7 +197,7 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
 
     /// A saved server's password from the Keychain; nil for a server without users. Throws `unauthorized` if one with
     /// a user has none stored.
-    private static func password(of source: Source) throws -> String? {
+    static func password(of source: Source) throws -> String? {
         guard let url = source.url, let user = source.user else { return nil }
         guard let password = try Keychain().password(for: url, user: user) else {
             throw RemoteSourceError.unauthorized
@@ -401,6 +401,39 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
             await reloadPlaylists()
         } catch {
             log.error("Delete playlist: \(error)")
+        }
+    }
+
+    /// Settings › Sync › Sync Through: the server whose `Salem/devices` folder this device syncs with other devices
+    /// through (its shared ID), or none (plan D31). Each device's own choice.
+    static let devicesThroughKey = "devices.through"
+    /// When the last sync with other devices through a server ended, and why the last one failed since.
+    var devicesSyncedAt: Date?
+    var devicesFailure: String?
+    @ObservationIgnored private var devicesSync: Task<Void, Never>?
+    var downloadSession: DownloadSession? { downloads }
+
+    /// Syncs with other devices through the server chosen, if any: on launch, on each return to the foreground and on
+    /// leaving it, so a change made here waits there for the next device opened. One at a time.
+    ///
+    /// ponytail: not a few seconds after each change, as D31 says; on leaving the app is enough while it's foreground
+    /// to foreground. Debounce the library's changes if two devices open at once show stale.
+    func syncOtherDevices() {
+        guard devicesSync == nil, !isSynthetic else { return }
+        let time = BackgroundTime("Devices sync", onExpiry: {})
+        devicesSync = Task {
+            defer {
+                time.end()
+                devicesSync = nil
+            }
+            do {
+                guard let place = try await devicesServer(), let database = scanner?.database else { return }
+                await take(try await database.sync(through: place, preferences: sharedPreferences, now: .now))
+                (devicesSyncedAt, devicesFailure) = (.now, nil)
+            } catch {
+                devicesFailure = message(for: error)
+                log.error("Devices sync: \(error)")
+            }
         }
     }
 

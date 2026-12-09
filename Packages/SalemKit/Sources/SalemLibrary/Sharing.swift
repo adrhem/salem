@@ -38,6 +38,8 @@ extension LibraryDatabase {
         public var changedSources: [SourceID] = []
         /// The servers another device removed, to remove with their music, as the user would (`SyncCenter.remove`).
         public var removedSources: [SourceID] = []
+        /// Whether anything was taken: views reload only then.
+        public var changedAnything = false
     }
 
     /// Takes every record of `state` changed later than here (plan D31): sources, playlists, hidden folders and
@@ -50,7 +52,9 @@ extension LibraryDatabase {
             let device = try Self.device(db)
             var changes = SharedChanges()
             func isNewer<Value>(_ record: Stamped<Value>, than mine: Stamped<Value>?) -> Bool {
-                mine.map { record.stamp > $0.stamp } ?? true
+                let newer = mine.map { record.stamp > $0.stamp } ?? true
+                if newer { changes.changedAnything = true }
+                return newer
             }
 
             for (key, record) in state.sources where key != Source.documentsSharedID {
@@ -74,8 +78,8 @@ extension LibraryDatabase {
 
             let sources = try Self.sourceIDs(db)
             for (key, record) in state.playlists {
-                guard isNewer(record, than: local.playlists[key]),
-                    let source = Self.playlistSource(sharedKey: key, sources: sources)
+                guard let source = Self.playlistSource(sharedKey: key, sources: sources),
+                    isNewer(record, than: local.playlists[key])
                 else { continue }
                 let column = try Self.key(of: source)
                 guard let shared = record.value else {
@@ -105,8 +109,8 @@ extension LibraryDatabase {
             }
 
             for (key, record) in state.hiddenFromAlbums {
-                guard isNewer(record, than: local.hiddenFromAlbums[key]),
-                    let folder = Self.folder(sharedKey: key, sources: sources)
+                guard let folder = Self.folder(sharedKey: key, sources: sources),
+                    isNewer(record, than: local.hiddenFromAlbums[key])
                 else { continue }
                 if record.value == true {
                     try db.execute(
@@ -132,7 +136,8 @@ extension LibraryDatabase {
 
             let since = now.addingTimeInterval(-Self.recentPlays).timeIntervalSince1970
             for (other, plays) in state.plays where other != device.uuidString {
-                for (track, play) in plays where !Blob.isProvisional(track) {
+                for (track, play) in plays where !Blob.isProvisional(track) && local.plays[other]?[track] != play {
+                    changes.changedAnything = true
                     try db.execute(
                         sql: """
                             INSERT INTO devicePlay (device, blobID, count, lastPlayedAt) VALUES (?, ?, ?, ?)

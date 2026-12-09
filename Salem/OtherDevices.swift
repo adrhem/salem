@@ -1,5 +1,6 @@
 import SalemCore
 import SalemLibrary
+import SalemSourceWebDAV
 import SalemSync
 import SwiftUI
 import UniformTypeIdentifiers
@@ -44,20 +45,45 @@ extension AppDelegate {
     /// Merges other devices' `packages` into the library (none: an export) and returns this device's package.
     func syncDevices(with packages: [SyncPackage]) async throws -> SyncPackage {
         guard let database = scanner?.database else { throw CocoaError(.fileReadUnknown) }
-        let defaults = UserDefaults.standard
-        let preferences = Self.sharedPreferenceKeys.reduce(into: [String: PreferenceValue]()) { values, key in
-            values[key] = PreferenceValue(defaults.object(forKey: key))
+        let (package, changes) = try await database.sync(with: packages, preferences: sharedPreferences, now: .now)
+        await take(changes)
+        return package
+    }
+
+    /// The shared preferences as this device has them; those never set aren't shared.
+    var sharedPreferences: [String: PreferenceValue] {
+        Self.sharedPreferenceKeys.reduce(into: [:]) { values, key in
+            values[key] = PreferenceValue(UserDefaults.standard.object(forKey: key))
         }
-        let (package, changes) = try await database.sync(with: packages, preferences: preferences, now: .now)
+    }
+
+    /// Sets what another device changed, and reloads what shows it.
+    func take(_ changes: LibraryDatabase.SharedChanges) async {
         for (key, value) in changes.preferences {
             switch value {
-            case .bool(let bool): defaults.set(bool, forKey: key)
-            case .number(let number): defaults.set(number, forKey: key)
-            case .string(let string): defaults.set(string, forKey: key)
+            case .bool(let bool): UserDefaults.standard.set(bool, forKey: key)
+            case .number(let number): UserDefaults.standard.set(number, forKey: key)
+            case .string(let string): UserDefaults.standard.set(string, forKey: key)
             }
         }
-        if !packages.isEmpty { await otherDevicesChanged(changes) }
-        return package
+        if changes.changedAnything { await otherDevicesChanged(changes) }
+    }
+
+    /// The server other devices sync through, if one was chosen and it's still a WebDAV server here.
+    func devicesServer() async throws -> WebDAVPackages? {
+        guard let shared = UserDefaults.standard.string(forKey: Self.devicesThroughKey), !shared.isEmpty else {
+            return nil
+        }
+        guard let downloads = downloadSession,
+            let source = try await scanner?.database.sources().first(where: {
+                $0.sharedID == shared && $0.kind == .webdav
+            }),
+            let url = source.url
+        else { throw DevicesError.serverGone }
+        return WebDAVPackages(
+            server: WebDAVSource(
+                root: url, user: source.user, password: try Self.password(of: source), wifiOnly: false,
+                downloads: downloads))
     }
 
     /// Imports the package at `url`, picked in Files or opened from elsewhere (AirDrop, Finder).
@@ -66,6 +92,11 @@ extension AppDelegate {
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         _ = try await syncDevices(with: [try SyncPackage(data: Data(contentsOf: url))])
     }
+}
+
+enum DevicesError: Error {
+    /// The server chosen to sync devices through was removed.
+    case serverGone
 }
 
 extension PreferenceValue {
@@ -86,9 +117,24 @@ struct OtherDevicesSection: View {
     @State private var exported: SalemPackageFile?
     @State private var importing = false
     @State private var failure: String?
+    @AppStorage(AppDelegate.devicesThroughKey) private var through = ""
+    /// The WebDAV servers: a Subsonic one has no files of its own to leave packages in.
+    @State private var servers: [Source] = []
 
     var body: some View {
         Section {
+            Picker("Sync Through", selection: $through) {
+                Text("Off").tag("")
+                ForEach(servers, id: \.sharedID) { Text($0.name).tag($0.sharedID) }
+            }
+            .onChange(of: through) { app.syncOtherDevices() }
+            if !through.isEmpty {
+                if let failure = app.devicesFailure {
+                    LabeledContent("Last Sync") { Text(failure).foregroundStyle(.red) }
+                } else if let date = app.devicesSyncedAt {
+                    LabeledContent("Last Sync") { Text(date, format: .relative(presentation: .named)) }
+                }
+            }
             Button("Export Library…") {
                 Task {
                     do {
@@ -103,6 +149,9 @@ struct OtherDevicesSection: View {
             Text("Other Devices")
         } footer: {
             Text("Sources, playlists, rules and plays; never music.")
+        }
+        .task(id: app.libraryRevision) {
+            servers = ((try? await app.scanner?.database.sources()) ?? []).filter { $0.kind == .webdav }
         }
         .fileExporter(
             isPresented: Binding {
