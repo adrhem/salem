@@ -35,7 +35,6 @@ struct NowPlayingView: View {
     var body: some View {
         Group {
             if let player = app.player, let id = player.queue?.current, let track = app.track(id) {
-                let wide = sizeClass == .regular && landscape
                 Group {
                     if wide {
                         // Two columns: the cover or visualizer beside the controls, Up Next or the lyrics under them.
@@ -118,6 +117,12 @@ struct NowPlayingView: View {
         } action: {
             landscape = $0
         }
+        .onChange(of: wide) { _, wide in
+            // An Up Next or lyrics sheet open as it widens moves into the panel, instead of covering it.
+            guard wide else { return }
+            if showsUpNext { (panel, showsUpNext) = (.upNext, false) }
+            if showsLyrics { (panel, showsLyrics) = (.lyrics, false) }
+        }
         .newPlaylistAlert()  // "New Playlist…" from the menu below: this sheet covers RootView's
         .noticeBanner()
     }
@@ -170,7 +175,7 @@ struct NowPlayingView: View {
             }
             .labelStyle(.iconOnly)
             .foregroundStyle(showsUpNext ? AnyShapeStyle(accent.color) : AnyShapeStyle(.secondary))
-            .accessibilityAddTraits(showsUpNext ? .isSelected : [])
+            .accessibilityValue(wide ? (showsUpNext ? "On" : "Off") : "")  // a toggle of the panel where it's wide
             .frame(width: 44, height: 44)
             Spacer()
             AirPlayButton(activeTint: accent.color).frame(width: 44, height: 44)
@@ -182,12 +187,12 @@ struct NowPlayingView: View {
             }
             .labelStyle(.iconOnly)
             .foregroundStyle(
-                !hasLyrics
-                    ? AnyShapeStyle(.quaternary) : showsLyrics ? AnyShapeStyle(accent.color) : AnyShapeStyle(.secondary)
+                showsLyrics
+                    ? AnyShapeStyle(accent.color) : hasLyrics ? AnyShapeStyle(.secondary) : AnyShapeStyle(.quaternary)
             )
-            .accessibilityAddTraits(showsLyrics ? .isSelected : [])
+            .accessibilityValue(wide ? (showsLyrics ? "On" : "Off") : "")
             .frame(width: 44, height: 44)
-            .disabled(!hasLyrics)
+            .disabled(!hasLyrics && !showsLyrics)  // its panel stays closable on a track without lyrics
             Spacer()
             Menu {
                 AddToPlaylistMenu(addition: .tracks([id]))
@@ -208,6 +213,9 @@ struct NowPlayingView: View {
         }
         .font(.title3)
     }
+
+    /// Two columns: where there's width and it's wider than tall.
+    private var wide: Bool { sizeClass == .regular && landscape }
 
     /// Shows `shown` in the panel, or hides it if it's showing.
     private func toggle(_ shown: Panel) {

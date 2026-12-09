@@ -11,7 +11,7 @@ FIXTURES = Packages/SalemKit/Tests/SalemLibraryTests/Fixtures
 DEVICE ?= $(shell xcrun devicectl list devices --filter "Reality = 'physical' AND Platform = 'iOS'" --hide-default-columns --columns Identifier --hide-headers 2>/dev/null | awk 'NR == 1 {print $$1}')
 XCODEBUILD_BASE = xcodebuild -project Salem.xcodeproj -scheme Salem -derivedDataPath build
 # SIM is a name or a UDID (`xcrun simctl list devices`): two simulators can share a name.
-SIM_KEY = $(if $(shell printf '%s' '$(SIM)' | grep -xE '[0-9A-F-]{36}'),id,name)
+SIM_KEY = $(if $(shell printf '%s' '$(SIM)' | grep -ixE '[0-9a-f-]{36}'),id,name)
 XCODEBUILD = $(XCODEBUILD_BASE) -destination 'platform=iOS Simulator,$(SIM_KEY)=$(SIM)'
 APP = build/Build/Products/Debug-iphonesimulator/Salem.app
 DEVICE_APP = build/Build/Products/Debug-iphoneos/Salem.app

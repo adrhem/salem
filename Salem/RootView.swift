@@ -112,7 +112,7 @@ struct RootView: View {
     /// Switches Now Playing between full screen and a sheet, and remembers it: it closes, and opens again in the
     /// other style once it's gone (`reopen`).
     private func resize() {
-        prefersFullScreen.toggle()
+        prefersFullScreen = !nowPlayingCovers  // the style it isn't in, whatever was preferred as it opened
         (resizing, showsNowPlaying) = (true, false)
     }
 
@@ -162,15 +162,28 @@ enum AppTab: Hashable {
 /// What a window shows: its tab and the screens open in each. One per window, since iPadOS opens several (plan D30).
 @MainActor @Observable
 final class Navigation {
-    var tab = AppTab.library
+    var tab = AppTab.library {
+        didSet { if case .shelf(let shelf) = tab { self.shelf = shelf } }
+    }
     /// The screens open in each tab of the library: Now Playing opens an album or artist there (`show`).
     var paths: [AppTab: NavigationPath] = [:]
+    /// The shelf the iPhone's Library shows, picked there or last in the sidebar. This window's own; saved only for
+    /// the next launch, so picking one in a window doesn't change another.
+    var shelf = Shelf.remembered {
+        didSet { Shelf.remembered = shelf }
+    }
     /// Settings › Sync is open: a notice that Download on Wi-Fi Only kept a track from playing opens it.
     var showsSyncSettings = false
+    /// What "New Playlist…" in an "Add to Playlist" menu will add, while its name is asked (`NewPlaylistAlert`).
+    var addingToNewPlaylist: Addition?
+    /// Search Library (⌘F) waiting for this tab's top to show, which opens its search (`LibraryHome`): the tab may not
+    /// have been built yet.
+    var pendingSearch: AppTab?
     /// Tabs or a sidebar (`adapt`).
     private var wide = false
-    /// Goes up with Search Library (⌘F): the library's top, in view, opens its search (`LibraryHome`).
-    private(set) var searchRequests = 0
+
+    /// Where the library's top is: the iPhone's Library, or the sidebar's shelf.
+    private var libraryTop: AppTab { wide ? .shelf(shelf) : .library }
 
     func path(of tab: AppTab) -> Binding<NavigationPath> {
         Binding {
@@ -183,7 +196,7 @@ final class Navigation {
     /// Opens an album or folder (a `PlaylistSource`) or an `Artist` over what's open in the library: in the tab
     /// showing, or else the iPhone's Library or the shelf it remembers.
     func show(_ destination: some Hashable) {
-        if !tab.isLibrary { tab = wide ? .shelf(Shelf.remembered) : .library }
+        if !tab.isLibrary { tab = libraryTop }
         paths[tab, default: NavigationPath()].append(destination)
     }
 
@@ -192,47 +205,39 @@ final class Navigation {
     func search() {
         switch tab {
         case .library, .shelf: break
-        case .mostPlayed, .playlist, .sources, .settings: tab = wide ? .shelf(Shelf.remembered) : .library
+        case .mostPlayed, .playlist, .sources, .settings: tab = libraryTop
         }
         paths[tab] = nil
-        searchRequests += 1
+        pendingSearch = tab
     }
 
     /// Moves between the tabs and the sidebar as the window's width changes (an iPad window resized, rotated or
-    /// split), keeping what was open: the iPhone's Library becomes the shelf it showed, and back.
+    /// split), keeping what was open: the iPhone's Library becomes the shelf it showed, and back, even while Sources or
+    /// Settings show.
     func adapt(wide: Bool) {
         guard wide != self.wide else { return }
+        let from = libraryTop
         self.wide = wide
         switch tab {
-        case .library:
-            move(to: .shelf(Shelf.remembered))
-        case .shelf(let shelf):
-            Shelf.remembered = shelf
-            move(to: .library)
+        case .library, .shelf, .sources, .settings:
+            paths[libraryTop] = paths.removeValue(forKey: from)
+            if tab == from { tab = libraryTop }
         case .mostPlayed, .playlist:
             // ponytail: the playlist's own screen only; a NavigationPath can't be prefixed, so what was pushed over it
             // is dropped. An array of typed routes would keep it.
             // Most Played's screen shows the period picked there, whatever this one says.
             let source: PlaylistSource =
                 if case .playlist(let source) = tab { source } else { .mostPlayed(period: .month) }
-            Shelf.remembered = .playlists
+            shelf = .playlists
             paths[tab] = nil
             (tab, paths[.library]) = (.library, NavigationPath([source]))
-        case .sources, .settings:
-            break
         }
-    }
-
-    /// Selects `new` with the screens open in the tab showing.
-    private func move(to new: AppTab) {
-        paths[new] = paths.removeValue(forKey: tab)
-        tab = new
     }
 }
 
 extension Shelf {
-    /// The shelf the iPhone's Library shows, picked there or last in the sidebar.
-    static var remembered: Shelf {
+    /// The shelf a new window's Library starts on: the last one picked in any.
+    fileprivate static var remembered: Shelf {
         get { UserDefaults.standard.string(forKey: key).flatMap(Shelf.init) ?? .playlists }
         set { UserDefaults.standard.set(newValue.rawValue, forKey: key) }
     }
@@ -275,6 +280,8 @@ extension View {
 private struct NewPlaylistAlert: ViewModifier {
     let isActive: Bool
     @Environment(AppDelegate.self) private var app
+    /// This window's: with two windows, only the one asked shows it.
+    @Environment(Navigation.self) private var navigation
     /// What it adds: kept here, since `addingToNewPlaylist` is cleared as the alert closes.
     @State private var adding: Addition?
 
@@ -283,15 +290,15 @@ private struct NewPlaylistAlert: ViewModifier {
             .nameAlert(
                 "New Playlist", button: "Create",
                 isPresented: Binding {
-                    isActive && app.addingToNewPlaylist != nil
+                    isActive && navigation.addingToNewPlaylist != nil
                 } set: {
-                    if !$0 { app.addingToNewPlaylist = nil }
+                    if !$0 { navigation.addingToNewPlaylist = nil }
                 }
             ) { name in
                 let addition = adding
                 Task { await app.createPlaylist(named: name, adding: addition) }
             }
-            .onChange(of: app.addingToNewPlaylist) { _, new in
+            .onChange(of: navigation.addingToNewPlaylist) { _, new in
                 if let new { adding = new }
             }
     }

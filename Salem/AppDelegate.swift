@@ -33,8 +33,6 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     private(set) var listed: Set<PlaylistSource> = []
     /// The custom playlists, the latest played first: what "Add to Playlist" offers.
     private(set) var customPlaylists: [PlaylistSummary] = []
-    /// What "New Playlist…" in an "Add to Playlist" menu will add, while its name is asked (`RootView`).
-    var addingToNewPlaylist: Addition?
     /// Nil only if the library couldn't be opened at launch (logged).
     @ObservationIgnored private(set) var scanner: LibraryScanner?
     /// Nil like `scanner`. Restored at launch, paused where it was left (plan D10). Observable itself.

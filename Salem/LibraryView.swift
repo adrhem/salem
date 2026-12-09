@@ -124,10 +124,11 @@ struct AddToPlaylistMenu: View {
     /// Not offered: the playlist the tracks are in.
     var excluding: PlaylistSource?
     @Environment(AppDelegate.self) private var app
+    @Environment(Navigation.self) private var navigation
 
     var body: some View {
         Menu("Add to Playlist", systemImage: "text.badge.plus") {
-            Button("New Playlist…", systemImage: "plus") { app.addingToNewPlaylist = addition }
+            Button("New Playlist…", systemImage: "plus") { navigation.addingToNewPlaylist = addition }
             Divider()
             ForEach(app.customPlaylists.filter { $0.source != excluding }) { playlist in
                 Button(playlist.title) { Task { await app.add(addition, to: playlist.source) } }
@@ -232,7 +233,6 @@ enum Shelf: String, CaseIterable {
 /// (`fixed`); search replaces it while typing.
 struct LibraryHome: View {
     var fixed: Shelf?
-    @AppStorage(Shelf.key) private var picked = Shelf.playlists
     @AppStorage("layout.playlists") private var playlistsLayout = Layout.grid
     @AppStorage("layout.albums") private var albumsLayout = Layout.grid
     @AppStorage("layout.folders") private var foldersLayout = Layout.list
@@ -242,7 +242,7 @@ struct LibraryHome: View {
     @State private var query = ""
     @State private var searching = false
 
-    private var shelf: Shelf { fixed ?? picked }
+    private var shelf: Shelf { fixed ?? navigation.shelf }
 
     var body: some View {
         Group {
@@ -264,9 +264,9 @@ struct LibraryHome: View {
             text: $query, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .always),
             prompt: "Titles, artists, albums"
         )
-        .onChange(of: navigation.searchRequests) {
-            // Only the one in view: the other shelves' tabs stay alive behind it.
-            if navigation.tab == fixed.map(AppTab.shelf) ?? .library { searching = true }
+        .onChange(of: navigation.pendingSearch, initial: true) { _, pending in
+            // Only the one asked: the other shelves' tabs stay alive behind it. Also as this one is first built.
+            if pending == fixed.map(AppTab.shelf) ?? .library { (searching, navigation.pendingSearch) = (true, nil) }
         }
     }
 
@@ -275,7 +275,7 @@ struct LibraryHome: View {
     private func header(controls: Bool) -> some View {
         VStack(spacing: 10) {
             if fixed == nil {
-                Picker("Show", selection: $picked) {
+                Picker("Show", selection: Bindable(navigation).shelf) {
                     ForEach(Shelf.allCases, id: \.self) { Text($0.title) }
                 }
                 .pickerStyle(.segmented)
