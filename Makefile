@@ -56,8 +56,9 @@ run: build ## Build, then install and launch on the simulator
 run-synthetic: ## Like run, on a made-up 20,000-track library instead of Documents (debug builds only)
 	$(MAKE) run ARGS=--synthetic-library
 
+# A Mac build is signed with the team in Config/Local.xcconfig; CI has none, so it builds unsigned there.
 mac: generate ## Build the Mac app (plan D30)
-	$(XCODEBUILD_BASE) -destination 'platform=macOS' build
+	$(XCODEBUILD_BASE) -destination 'platform=macOS' $(if $(CI),CODE_SIGNING_ALLOWED=NO) build
 
 run-mac: mac ## Build, then quit the Mac app if it runs and open the new build
 	osascript -e 'if application "Salem" is running then quit application "Salem"'
