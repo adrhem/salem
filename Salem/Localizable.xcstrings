@@ -324,6 +324,16 @@
         }
       }
     },
+    "A newer Salem made it. Update Salem to import it." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lo hizo un Salem más nuevo. Actualiza Salem para importarlo."
+          }
+        }
+      }
+    },
     "About" : {
       "localizations" : {
         "es" : {
@@ -820,12 +830,32 @@
         }
       }
     },
+    "Couldn’t Import" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo importar"
+          }
+        }
+      }
+    },
     "Couldn’t Play “%@”" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "No se pudo reproducir “%@”"
+          }
+        }
+      }
+    },
+    "Couldn’t Sync" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo sincronizar"
           }
         }
       }
@@ -1036,6 +1066,16 @@
         }
       }
     },
+    "Export Library…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exportar biblioteca…"
+          }
+        }
+      }
+    },
     "Find in Playlist" : {
       "localizations" : {
         "es" : {
@@ -1176,6 +1216,16 @@
         }
       }
     },
+    "Import Library…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importar biblioteca…"
+          }
+        }
+      }
+    },
     "In Cache" : {
       "localizations" : {
         "es" : {
@@ -1202,6 +1252,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Índice"
+          }
+        }
+      }
+    },
+    "It isn't a Salem library, or it's damaged." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No es una biblioteca de Salem, o está dañada."
           }
         }
       }
@@ -2072,6 +2132,16 @@
         }
       }
     },
+    "Other Devices" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otros dispositivos"
+          }
+        }
+      }
+    },
     "Other scripts" : {
       "localizations" : {
         "es" : {
@@ -2758,6 +2828,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Fuentes"
+          }
+        }
+      }
+    },
+    "Sources, playlists, rules and plays; never music." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fuentes, playlists, reglas y reproducciones; nunca música."
           }
         }
       }

@@ -30,14 +30,25 @@ extension LibraryDatabase {
         }
     }
 
+    /// What applying another device's state leaves to the app.
+    public struct SharedChanges: Equatable, Sendable {
+        /// The preferences another device changed, to set.
+        public var preferences: [String: PreferenceValue] = [:]
+        /// The servers another device added or changed, to sync.
+        public var changedSources: [SourceID] = []
+        /// The servers another device removed, to remove with their music, as the user would (`SyncCenter.remove`).
+        public var removedSources: [SourceID] = []
+    }
+
     /// Takes every record of `state` changed later than here (plan D31): sources, playlists, hidden folders and
-    /// preferences, deletions included; other devices' plays are kept as their largest counts. Returns the preferences
-    /// that changed, for the app to set. A playlist or hidden folder of a source this library hasn't got is left out.
+    /// preferences, deletions included; other devices' plays are kept as their largest counts. A playlist or hidden
+    /// folder of a source this library hasn't got is left out.
     @discardableResult
-    public func apply(_ state: SharedState, now: Date) async throws -> [String: PreferenceValue] {
+    public func apply(_ state: SharedState, now: Date) async throws -> SharedChanges {
         try await writer.write { db in
             let local = try Self.sharedState(now: now, db)
             let device = try Self.device(db)
+            var changes = SharedChanges()
             func isNewer<Value>(_ record: Stamped<Value>, than mine: Stamped<Value>?) -> Bool {
                 mine.map { record.stamp > $0.stamp } ?? true
             }
@@ -53,9 +64,10 @@ extension LibraryDatabase {
                     source!.user = shared.user
                     source!.folders = shared.folders
                     try source!.save(db)
+                    changes.changedSources.append(source!.id!)
                     try Self.restamp("source", key, record.stamp, where: "sharedID = ?", [key], db)
                 } else {
-                    if let id = source?.id { _ = try Source.deleteOne(db, id: id) }
+                    if let id = source?.id { changes.removedSources.append(id) }
                     try Self.bury("source", key, record.stamp, db)
                 }
             }
@@ -112,11 +124,10 @@ extension LibraryDatabase {
                 }
             }
 
-            var preferences: [String: PreferenceValue] = [:]
             for (key, record) in state.preferences where isNewer(record, than: local.preferences[key]) {
                 guard let value = record.value else { continue }
                 try Self.savePreference(key, value, record.stamp, db)
-                preferences[key] = value
+                changes.preferences[key] = value
             }
 
             let since = now.addingTimeInterval(-Self.recentPlays).timeIntervalSince1970
@@ -136,7 +147,7 @@ extension LibraryDatabase {
                 }
             }
             try db.execute(sql: "DELETE FROM devicePlayDate WHERE playedAt < ?", arguments: [since])
-            return preferences
+            return changes
         }
     }
 

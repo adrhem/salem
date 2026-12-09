@@ -74,11 +74,11 @@ public struct SyncPackage: Equatable, Sendable {
 
 extension LibraryDatabase {
     /// Syncs this library with other devices' packages (plan D31): notes the shared `preferences` as they are here,
-    /// merges every package in, and returns this device's package, which holds everything it knows now, with the
-    /// preferences another device changed, for the app to set. With no packages, it's an export.
+    /// merges every package in, and returns this device's package, which holds everything it knows now, with what
+    /// the app has left to do. With no packages, it's an export.
     public func sync(
         with packages: [SyncPackage], preferences: [String: PreferenceValue], now: Date
-    ) async throws -> (package: SyncPackage, preferences: [String: PreferenceValue]) {
+    ) async throws -> (package: SyncPackage, changes: SharedChanges) {
         try await notePreferences(preferences, now: now)
         let merged = packages.reduce(try await sharedState(now: now)) { $0.merging($1.state) }
         let changed = try await apply(merged, now: now)

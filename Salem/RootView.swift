@@ -25,6 +25,8 @@ struct RootView: View {
     @SceneStorage("showsInspector") private var showsInspector = true
     /// New Playlist in the sidebar: its alert lives here, since a section's action can't present one.
     @State private var namingPlaylist = false
+    /// Why a package opened in Salem couldn't be imported.
+    @State private var importFailure: String?
 
     var body: some View {
         TabView(selection: $navigation.tab) {
@@ -128,6 +130,24 @@ struct RootView: View {
                 UserDefaults.standard.set(MacSettings.Tab.sync.rawValue, forKey: MacSettings.Tab.key)
                 openSettings()
             #endif
+        }
+        // A .salem package opened in Salem, from AirDrop or Finder, is imported (plan D31).
+        .onOpenURL { url in
+            guard url.pathExtension == SyncPackage.fileExtension else { return }
+            Task {
+                do { try await app.importPackage(at: url) } catch { importFailure = message(for: error) }
+            }
+        }
+        .alert(
+            "Couldn\u{2019}t Import",
+            isPresented: Binding {
+                importFailure != nil
+            } set: {
+                if !$0 { importFailure = nil }
+            }
+        ) {
+        } message: {
+            Text(importFailure ?? "")
         }
         // Search Library (⌘F) from Now Playing: the search is behind it.
         .onChange(of: navigation.pendingSearch) { _, pending in

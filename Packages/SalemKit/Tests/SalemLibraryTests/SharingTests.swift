@@ -84,7 +84,7 @@ struct SharingTests {
         let once = try await mac.sharedState(now: now)
         try await mac.apply(state, now: now)
         #expect(try await mac.sharedState(now: now) == once)
-        #expect(try await phone.apply(once, now: now).isEmpty)
+        #expect(try await phone.apply(once, now: now) == LibraryDatabase.SharedChanges())
         #expect(
             try await phone.sharedState(now: now).merging(once) == once.merging(try await phone.sharedState(now: now)))
     }
@@ -124,7 +124,7 @@ struct SharingTests {
     @Test func preferencesChangedHereAreStampedAndTravel() async throws {
         try await phone.notePreferences(["accentColor": .string("blue")], now: now)
         let changed = try await mac.apply(try await phone.sharedState(now: now), now: now)
-        #expect(changed == ["accentColor": .string("blue")])
+        #expect(changed.preferences == ["accentColor": .string("blue")])
         // The Mac sees the value it was given as already synced: not a change of its own.
         try await mac.notePreferences(["accentColor": .string("blue")], now: now.addingTimeInterval(1))
         #expect(try await mac.sharedState(now: now).preferences["accentColor"]?.stamp.device == phone.deviceID())
@@ -139,8 +139,10 @@ struct SharingTests {
         try await phone.update(kept)
         #expect(try await phone.sharedState(now: now).sources == before)
         try await phone.remove(server.id!)
-        try await mac.apply(try await phone.sharedState(now: now), now: now)
-        #expect(try await mac.sources().contains { $0.sharedID == server.sharedID } == false)
+        let id = try #require(try await mac.sources().first { $0.sharedID == server.sharedID }?.id)
+        #expect(try await mac.apply(try await phone.sharedState(now: now), now: now).removedSources == [id])
+        // Until the app removes it, the deletion is what the Mac shares.
+        #expect(try await mac.sharedState(now: now).sources[server.sharedID]?.value == nil)
     }
 
     /// A path a custom playlist named before it reached this device, downloaded directly: the playlist gets its track.

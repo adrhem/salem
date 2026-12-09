@@ -42,7 +42,7 @@ import Testing
         let fromPhone = try await phone.sync(with: [], preferences: ["accentColor": .string("blue")], now: now).package
         let (fromMac, changed) = try await mac.sync(
             with: [try SyncPackage(data: fromPhone.data())], preferences: [:], now: now)
-        #expect(changed == ["accentColor": .string("blue")])
+        #expect(changed.preferences == ["accentColor": .string("blue")])
         _ = try await phone.sync(with: [fromMac], preferences: ["accentColor": .string("blue")], now: now)
         #expect(try await phone.sharedState(now: now) == mac.sharedState(now: now))
         #expect(try await phone.listedPlaylists().count == 2)

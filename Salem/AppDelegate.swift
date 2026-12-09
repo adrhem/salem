@@ -404,6 +404,27 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
         }
     }
 
+    /// Another device's changes came in (plan D31): servers it removed go with their music, those it added or changed
+    /// sync, views reload, and the playing playlist follows its new rules.
+    func otherDevicesChanged(_ changes: LibraryDatabase.SharedChanges) async {
+        guard let database = scanner?.database else { return }
+        for id in changes.removedSources {
+            if let source = try? await database.source(id) { await remove(source) }
+        }
+        for id in changes.changedSources {
+            if let source = try? await database.source(id) { Task { await sync?.sync(source) } }
+        }
+        hiddenFromAlbums = (try? await database.foldersHiddenFromAlbums()) ?? hiddenFromAlbums
+        await reloadPlaylists()
+        if let player, let playlist = player.playlist,
+            let rules = (try? database.savedPlaylist(for: playlist.source))?.rules, rules != playlist.rules
+        {
+            player.setRules(rules)
+        }
+        rulesRevision += 1
+        await libraryChanged()
+    }
+
     /// Views reload, and the queue playing follows its folder or album.
     private func libraryChanged() async {
         notDownloaded = (try? await scanner?.database.notDownloaded()) ?? notDownloaded
