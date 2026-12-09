@@ -4,10 +4,35 @@ import SwiftUI
 
 /// The Mac's extra windows (plan D30), opened from the Window menu.
 enum MacWindow {
+    /// The library's windows: `SalemApp`'s `WindowGroup`.
+    static let main = "main"
     static let miniPlayer = "miniPlayer"
     static let visualizer = "visualizer"
     /// Whether the mini player floats above every window, remembered (D15).
     static let floatsKey = "miniPlayer.floats"
+
+    /// Brings a library window to the front, or opens one if all are closed.
+    @MainActor static func showMain(_ openWindow: OpenWindowAction) {
+        // SwiftUI names a group's windows after its ID: "main-AppWindow-1".
+        let windows = NSApp.windows.filter { $0.identifier?.rawValue.hasPrefix(main + "-") == true }
+        if let window = windows.first(where: \.isVisible) ?? windows.first(where: \.isMiniaturized) {
+            if window.isMiniaturized { window.deminiaturize(nil) }
+            window.makeKeyAndOrderFront(nil)
+        } else {
+            openWindow(id: main)
+        }
+    }
+}
+
+/// Window › Salem (⌘0), as in Music: back to the library from the mini player or the visualizer.
+struct MainWindowCommand: Commands {
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some Commands {
+        CommandGroup(before: .singleWindowList) {
+            Button("Salem") { MacWindow.showMain(openWindow) }.keyboardShortcut("0")
+        }
+    }
 }
 
 /// A small window of its own, in the spirit of the desktop players that lived above everything else: the cover or the
@@ -63,15 +88,21 @@ struct MiniPlayerWindow: View {
 
 /// The visualizer alone, as large as its window, full screen on a second display if wanted: the oscilloscope or the
 /// spectrum picked in its context menu, with the track at the bottom. Reduce Motion and AirPlay show the cover, as
-/// Now Playing does (plan D24).
+/// Now Playing does (plan D24). The controls show while the pointer moves, as a movie's do, and hide with it.
 struct VisualizerWindow: View {
     @Environment(AppDelegate.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.openWindow) private var openWindow
     @AppStorage("visualizer.window.page") private var page = NowPlayingArtwork.Page.oscilloscope
     @AppStorage(Accent.key) private var accent = Accent.red
+    @State private var showsControls = false
+    @State private var overControls = false
+    @State private var showsUpNext = false
+    /// Hides the controls once the pointer rests; each move starts it again.
+    @State private var hiding: Task<Void, Never>?
 
     var body: some View {
-        ZStack(alignment: .bottomLeading) {
+        ZStack(alignment: .bottom) {
             Color.black
             if let engine = app.engine, let player = app.player {
                 Group {
@@ -84,18 +115,29 @@ struct VisualizerWindow: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                if let track = player.queue?.current.flatMap(app.track) {
-                    VStack(alignment: .leading) {
-                        Text(track.title ?? String(localized: "Untitled")).font(.headline)
-                        Text([track.artist, track.format?.quality].compactMap(\.self).joined(separator: " · "))
-                            .foregroundStyle(.secondary)
+                HStack(alignment: .bottom) {
+                    if let track = player.queue?.current.flatMap(app.track) {
+                        VStack(alignment: .leading) {
+                            Text(track.title ?? String(localized: "Untitled")).font(.headline)
+                            Text([track.artist, track.format?.quality].compactMap(\.self).joined(separator: " · "))
+                                .foregroundStyle(.secondary)
+                        }
+                        .lineLimit(1)
+                        .foregroundStyle(.white)
                     }
-                    .foregroundStyle(.white)
-                    .padding()
+                    Spacer()
+                    controls(player).opacity(showsControls ? 1 : 0)
                 }
+                .padding()
             }
         }
         .frame(minWidth: 320, minHeight: 240)
+        .onContinuousHover { phase in
+            switch phase {
+            case .active: reveal()
+            case .ended: hide()
+            }
+        }
         .contextMenu {
             Picker("Show", selection: $page) {
                 Label("Oscilloscope", systemImage: "waveform.path").tag(NowPlayingArtwork.Page.oscilloscope)
@@ -104,5 +146,44 @@ struct VisualizerWindow: View {
             .pickerStyle(.inline)
         }
         .tint(accent.color)
+    }
+
+    private func controls(_ player: PlaybackController) -> some View {
+        HStack(spacing: 16) {
+            Button("Previous", systemImage: "backward.fill") { player.previous() }
+            PlayPauseButton(player: player).font(.title2)
+            Button("Next", systemImage: "forward.fill") { player.next() }
+            Divider().frame(height: 20)
+            Button("Up Next", systemImage: "list.bullet") { showsUpNext.toggle() }
+                .popover(isPresented: $showsUpNext) { UpNextView(player: player).frame(width: 360, height: 480) }
+            Button("Show Main Window", systemImage: "macwindow") { MacWindow.showMain(openWindow) }
+        }
+        .labelStyle(.iconOnly)
+        .buttonStyle(.borderless)
+        .font(.title3)
+        .tint(.white)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .glassEffect()
+        .onHover { overControls = $0 }
+        .onChange(of: showsUpNext) { if !showsUpNext { reveal() } }
+        .allowsHitTesting(showsControls)
+        .accessibilityHidden(!showsControls)
+    }
+
+    private func reveal() {
+        withAnimation(.easeOut(duration: 0.2)) { showsControls = true }
+        hiding?.cancel()
+        hiding = Task {
+            try? await Task.sleep(for: .seconds(2))
+            if !Task.isCancelled { hide(pointer: true) }
+        }
+    }
+
+    /// Unless the pointer is on them or Up Next is open. Resting in the window, the pointer hides too, until it moves.
+    private func hide(pointer: Bool = false) {
+        guard !overControls, !showsUpNext else { return }
+        withAnimation(.easeIn(duration: 0.4)) { showsControls = false }
+        if pointer { NSCursor.setHiddenUntilMouseMoves(true) }
     }
 }

@@ -15,7 +15,7 @@ struct SalemApp: App {
     #endif
 
     var body: some Scene {
-        WindowGroup {
+        WindowGroup(id: "main") {  // `MacWindow.main`: Window › Salem finds it by this
             RootView()
                 .environment(appDelegate)
         }
@@ -23,6 +23,7 @@ struct SalemApp: App {
             AppCommands(app: appDelegate)
             #if os(macOS)
                 InspectorCommands()  // View › Show Inspector, for Now Playing (plan D30)
+                MainWindowCommand()
                 CommandGroup(replacing: .appInfo) { Button("About Salem") { AboutPanel.show() } }
             #endif
         }
