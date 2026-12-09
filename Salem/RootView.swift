@@ -18,6 +18,8 @@ struct RootView: View {
     @AppStorage("nowPlaying.fullScreen") private var prefersFullScreen = true
     /// Now Playing closed to open again in the other style (`resize`).
     @State private var resizing = false
+    /// The Mac's inspector, Now Playing (plan D30): this window's, open unless closed.
+    @SceneStorage("showsInspector") private var showsInspector = true
     /// New Playlist in the sidebar: its alert lives here, since a section's action can't present one.
     @State private var namingPlaylist = false
 
@@ -98,6 +100,13 @@ struct RootView: View {
                 NowPlayingView(coversScreen: true) { resize() }
                 .menuOrder(.fixed)
                 .tint(accent.color)
+            }
+        #else
+            .toolbar { if let player = app.player { PlayerToolbar(player: player) } }
+            .toolbar(removing: .title)  // the sidebar says where you are; the toolbar's middle is the player
+            .inspector(isPresented: $showsInspector) {
+                NowPlayingInspector()
+                .inspectorColumnWidth(min: 260, ideal: 320, max: 480)
             }
         #endif
         // "New Playlist…" from any "Add to Playlist" menu; Now Playing, a sheet over this, has its own.

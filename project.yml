@@ -28,8 +28,11 @@ targets:
         excludes:
           - buildServer.json # local SourceKit-LSP config, see README
           - CarPlay.swift # below, iOS only
+          - macOS # below, the Mac only
       - path: Salem/CarPlay.swift
         destinationFilters: [iOS]
+      - path: Salem/macOS
+        destinationFilters: [macOS]
       # Shown in Settings › About › Acknowledgements.
       - path: THIRD_PARTY_NOTICES.md
         buildPhase: resources

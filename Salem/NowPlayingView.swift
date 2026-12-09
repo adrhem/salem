@@ -13,7 +13,6 @@ struct NowPlayingView: View {
     @Environment(Navigation.self) private var navigation
     @AppStorage(Accent.key) private var accent = Accent.red
     @AppStorage(AppDelegate.replayGainKey) private var replayGain = true
-    @State private var showsCover = false
     @State private var showsUpNext = false
     @State private var showsLyrics = false
     /// Presented full screen (an iPad), not as a sheet: a close button, since it can't be swiped down.
@@ -24,9 +23,6 @@ struct NowPlayingView: View {
     @AppStorage("nowPlaying.panel") private var panel = Panel.upNext
     @State private var landscape = false
     @Environment(\.horizontalSizeClass) private var sizeClass
-    /// The cover or the visualizer in its place (plan D24), remembered (D15).
-    @AppStorage("nowPlaying.page") private var page = Page.cover
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dismiss) private var dismiss
     /// The playing track's album and its artist (plan D14); nil when it forms none, or none is tagged.
     @State private var album: AlbumID?
@@ -39,7 +35,7 @@ struct NowPlayingView: View {
                     if wide {
                         // Two columns: the cover or visualizer beside the controls, Up Next or the lyrics under them.
                         HStack(spacing: 48) {
-                            artwork(track, isPlaying: player.isPlaying)
+                            NowPlayingArtwork(track: track, isPlaying: player.isPlaying)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                             VStack(spacing: 20) {
                                 controls(track, id: id, player: player, wide: true)
@@ -56,7 +52,7 @@ struct NowPlayingView: View {
                     } else {
                         VStack(spacing: 20) {
                             // What's left: smaller on an SE, never pushing the controls out.
-                            artwork(track, isPlaying: player.isPlaying).frame(maxHeight: .infinity)
+                            NowPlayingArtwork(track: track, isPlaying: player.isPlaying).frame(maxHeight: .infinity)
                             controls(track, id: id, player: player, wide: false)
                         }
                         .padding(.horizontal, 24)
@@ -228,17 +224,28 @@ struct NowPlayingView: View {
         dismiss()
     }
 
+    enum Panel: String {
+        case none, upNext, lyrics
+    }
+}
+
+/// The cover, or the visualizer in its place (plan D24): on iOS pages swiped sideways, with dots; on the Mac, which
+/// has no paged style, the one picked under it. Both are picked in the context menu too. Reduce Motion keeps the
+/// cover alone, and so does AirPlay, where there are no samples to draw.
+struct NowPlayingArtwork: View {
+    let track: Track
+    let isPlaying: Bool
+    @Environment(AppDelegate.self) private var app
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Remembered (D15).
+    @AppStorage("nowPlaying.page") private var page = Page.cover
+    @State private var showsCover = false
+
     enum Page: String {
         case cover, oscilloscope, spectrum
     }
 
-    enum Panel: String {
-        case none, upNext, lyrics
-    }
-
-    /// The cover, or the visualizer in its place: pages swiped sideways, with dots, or picked in the context menu
-    /// (plan D24). Reduce Motion keeps the cover alone, and so does AirPlay, where there are no samples to draw.
-    @ViewBuilder private func artwork(_ track: Track, isPlaying: Bool) -> some View {
+    var body: some View {
         let showsPages = !reduceMotion && app.engine.map { !$0.isOnAirPlay } ?? false
         let cover = Button {
             showsCover = true
@@ -249,20 +256,38 @@ struct NowPlayingView: View {
         }
         .buttonStyle(.plain)
         .disabled(track.artworkID == nil)
-        .coverActions(app.coverURL(of: track)) { if showsPages { pagePicker } }
+        .coverActions(app.coverURL(of: track)) { if showsPages { pagePicker.pickerStyle(.inline) } }
         .accessibilityLabel("Show Cover")
         .coverViewer(app.coverURL(of: track), isPresented: $showsCover)
         if showsPages, let engine = app.engine {
-            TabView(selection: $page) {
-                cover.tag(Page.cover)
-                Oscilloscope(engine: engine, isPlaying: isPlaying)
-                    .contextMenu { pagePicker }
-                    .tag(Page.oscilloscope)
-                SpectrumAnalyzer(engine: engine, isPlaying: isPlaying)
-                    .contextMenu { pagePicker }
-                    .tag(Page.spectrum)
-            }
-            .pagedTabs()
+            #if os(iOS)
+                TabView(selection: $page) {
+                    cover.tag(Page.cover)
+                    Oscilloscope(engine: engine, isPlaying: isPlaying)
+                        .contextMenu { pagePicker.pickerStyle(.inline) }
+                        .tag(Page.oscilloscope)
+                    SpectrumAnalyzer(engine: engine, isPlaying: isPlaying)
+                        .contextMenu { pagePicker.pickerStyle(.inline) }
+                        .tag(Page.spectrum)
+                }
+                .tabViewStyle(.page)
+                .indexViewStyle(.page(backgroundDisplayMode: .always))
+            #else
+                VStack {
+                    switch page {
+                    case .cover: cover
+                    case .oscilloscope:
+                        Oscilloscope(engine: engine, isPlaying: isPlaying).contextMenu {
+                            pagePicker.pickerStyle(.inline)
+                        }
+                    case .spectrum:
+                        SpectrumAnalyzer(engine: engine, isPlaying: isPlaying).contextMenu {
+                            pagePicker.pickerStyle(.inline)
+                        }
+                    }
+                    pagePicker.pickerStyle(.segmented).labelStyle(.iconOnly).labelsHidden()
+                }
+            #endif
         } else {
             cover
         }
@@ -274,7 +299,6 @@ struct NowPlayingView: View {
             Label("Oscilloscope", systemImage: "waveform.path").tag(Page.oscilloscope)
             Label("Spectrum", systemImage: "chart.bar.fill").tag(Page.spectrum)
         }
-        .pickerStyle(.inline)
     }
 }
 
@@ -491,6 +515,12 @@ struct UpNextView: View {
                             player.playNext(id)
                         }
                     }
+                    #if os(macOS)
+                        // A Mac list has no swipe to delete.
+                        Button("Remove", systemImage: "minus.circle", role: .destructive) {
+                            if let index = rows.firstIndex(of: id) { player.removeUpNext([index]) }
+                        }
+                    #endif
                 }
             }
             .onMove { player.moveUpNext($0, to: $1) }
@@ -656,6 +686,8 @@ struct RepeatButton: View {
 struct ProgressBar<Center: View>: View {
     let player: PlaybackController
     let duration: TimeInterval
+    /// One line, the times beside the slider and no `center`: the Mac's toolbar.
+    var compact = false
     /// Between the elapsed and the remaining time: the format.
     @ViewBuilder var center: () -> Center
     /// Where the slider was dragged to, until the seek.
@@ -666,21 +698,34 @@ struct ProgressBar<Center: View>: View {
         // Redraws twice a second while playing, never while paused.
         TimelineView(.animation(minimumInterval: 0.5, paused: !player.isPlaying)) { _ in
             let time = min(scrubbing ?? player.elapsed, duration)
-            VStack {
-                Slider(value: Binding(get: { time }, set: drag), in: 0...max(duration, 1)) { editing in
-                    if !editing { seek() }
-                }
-                .accessibilityLabel("Position")
-                HStack {
+            let slider = Slider(value: Binding(get: { time }, set: drag), in: 0...max(duration, 1)) { editing in
+                if !editing { seek() }
+            }
+            .accessibilityLabel("Position")
+            let remaining = Text(duration > 0 ? "-" + format(duration - time) : "–:––")  // unknown until downloaded
+            if compact {
+                HStack(spacing: 6) {
                     Text(format(time))
-                    Spacer()
-                    center()
-                    Spacer()
-                    Text(duration > 0 ? "-" + format(duration - time) : "–:––")  // unknown until downloaded
+                    slider.controlSize(.mini)
+                    remaining
                 }
-                .font(.caption)
+                .font(.caption2)
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
+            } else {
+                VStack {
+                    slider
+                    HStack {
+                        Text(format(time))
+                        Spacer()
+                        center()
+                        Spacer()
+                        remaining
+                    }
+                    .font(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                }
             }
         }
     }

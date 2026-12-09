@@ -1,0 +1,97 @@
+import SalemCore
+import SalemLibrary
+import SalemPlayback
+import SwiftUI
+
+/// The Mac's player, in the window's toolbar as in Music (plan D30): the playback controls, the current track with
+/// its position and format, and AirPlay. Always in sight, so the window has no bar at the bottom for what plays.
+struct PlayerToolbar: ToolbarContent {
+    let player: PlaybackController
+    @AppStorage(Accent.key) private var accent = Accent.red
+
+    var body: some ToolbarContent {
+        let idle = player.queue?.current == nil
+        ToolbarItemGroup(placement: .navigation) {
+            ShuffleButton(player: player).disabled(idle)
+            Button("Previous", systemImage: "backward.fill") { player.previous() }.disabled(idle)
+            PlayPauseButton(player: player).disabled(idle)
+            Button("Next", systemImage: "forward.fill") { player.next() }.disabled(idle)
+            RepeatButton(player: player).disabled(idle)
+        }
+        ToolbarItem(placement: .principal) {
+            TrackDisplay(player: player)
+        }
+        ToolbarItem(placement: .primaryAction) {
+            AirPlayButton(activeTint: accent.color).frame(width: 28, height: 28)
+        }
+    }
+}
+
+/// What plays, in the toolbar's middle: the cover, the title and artist, the position and the format.
+private struct TrackDisplay: View {
+    let player: PlaybackController
+    @Environment(AppDelegate.self) private var app
+    @AppStorage(AppDelegate.replayGainKey) private var replayGain = true
+
+    var body: some View {
+        HStack(spacing: 10) {
+            if let id = player.queue?.current, let track = app.track(id) {
+                Cover(url: app.coverURL(of: track, thumbnail: true), thumbnail: 34)
+                    .frame(width: 34, height: 34)
+                    .clipShape(.rect(cornerRadius: 4))
+                VStack(spacing: 1) {
+                    HStack(spacing: 4) {
+                        Text(track.title ?? String(localized: "Untitled")).fontWeight(.semibold)
+                        if let artist = track.artist { Text("— \(artist)").foregroundStyle(.secondary) }
+                    }
+                    .font(.callout)
+                    .lineLimit(1)
+                    ProgressBar(player: player, duration: track.duration, compact: true) { EmptyView() }
+                }
+                if let format = track.format {
+                    FormatBadge(
+                        format: format, track: id,
+                        replayGain: replayGain
+                            ? ReplayGain(tags: track.tags).summary(player.replayGainMode) : String(localized: "Off"))
+                }
+            } else {
+                Image(systemName: "music.note").foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityLabel("Nothing playing")
+            }
+        }
+        .padding(.horizontal, 6)
+        .frame(width: 460)
+    }
+}
+
+/// Now Playing in the window's inspector (plan D30): the cover or the visualizer, then Up Next or the lyrics. The
+/// toolbar holds the rest. Closed, nothing here draws.
+struct NowPlayingInspector: View {
+    @Environment(AppDelegate.self) private var app
+    /// The iPad's panel setting: Up Next unless the lyrics were picked.
+    @AppStorage("nowPlaying.panel") private var panel = NowPlayingView.Panel.upNext
+
+    var body: some View {
+        if let player = app.player, let id = player.queue?.current, let track = app.track(id) {
+            VStack(spacing: 12) {
+                NowPlayingArtwork(track: track, isPlaying: player.isPlaying)
+                    .padding([.horizontal, .top])
+                Picker("Show", selection: $panel) {
+                    Text("Up Next").tag(NowPlayingView.Panel.upNext)
+                    Text("Lyrics").tag(NowPlayingView.Panel.lyrics)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .padding(.horizontal)
+                if panel == .lyrics {
+                    LyricsView(player: player)
+                } else {
+                    UpNextView(player: player)
+                }
+            }
+        } else {
+            ContentUnavailableView("Nothing playing", systemImage: "music.note")
+        }
+    }
+}

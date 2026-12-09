@@ -16,7 +16,12 @@ struct SalemApp: App {
             RootView()
                 .environment(appDelegate)
         }
-        .commands { AppCommands(app: appDelegate) }
+        .commands {
+            AppCommands(app: appDelegate)
+            #if os(macOS)
+                InspectorCommands()  // View › Show Inspector, for Now Playing (plan D30)
+            #endif
+        }
         .onChange(of: scenePhase, initial: true) { _, phase in
             switch phase {
             // On launch and on every return to the foreground: files may have been copied in meanwhile.

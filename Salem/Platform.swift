@@ -104,15 +104,6 @@ extension View {
             self
         #endif
     }
-
-    /// Pages swiped sideways with their dots on iOS; on the Mac, which has no paged style, the Show menu picks one.
-    func pagedTabs() -> some View {
-        #if os(iOS)
-            tabViewStyle(.page).indexViewStyle(.page(backgroundDisplayMode: .always))
-        #else
-            tabViewStyle(.tabBarOnly)
-        #endif
-    }
 }
 
 /// Edit on iOS, for reordering and deleting rows; a Mac list reorders by dragging and deletes with the menu.
