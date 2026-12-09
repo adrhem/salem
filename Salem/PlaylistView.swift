@@ -43,7 +43,7 @@ struct FolderView: View {
                         let shown = queue.map { $0.inPlayOrder(found) { app.playerID($0.track.blobID) } } ?? found
                         let played = Set(queue?.played ?? [])
                         TrackTable(
-                            rows: shown.enumerated().map { index, entry in
+                            rows: Self.once(shown).enumerated().map { index, entry in
                                 TrackTable.Row(
                                     id: entry.track.blobID, number: index + 1, track: entry.track, title: entry.title,
                                     played: played.contains(app.playerID(entry.track.blobID)),
@@ -93,6 +93,15 @@ struct FolderView: View {
             allEntries = all
         }
     }
+
+    #if os(macOS)
+        /// Each file once: two identical copies in a folder are one track (plan D8), and a table's rows need their
+        /// own IDs. It plays once anyway.
+        private static func once(_ entries: [FolderContents.Entry]) -> [FolderContents.Entry] {
+            var seen = Set<TrackID>()
+            return entries.filter { seen.insert($0.track.blobID).inserted }
+        }
+    #endif
 
     /// Its subfolders, then its tracks.
     private func list(
@@ -284,7 +293,9 @@ struct CustomPlaylistView: View {
         .inlineNavigationTitle()
         .hidesTabBar()  // a playlist gets the whole screen; the mini player stays
         .toolbar {
-            if entries?.isEmpty == false { ToolbarItem(placement: .trailing) { EditToggle() } }
+            #if os(iOS)  // the Mac's table reorders by dragging and removes with Delete
+                if entries?.isEmpty == false { ToolbarItem(placement: .trailing) { EditButton() } }
+            #endif
             DefaultToolbarItem(kind: .search, placement: .trailing)  // after Edit: Find, Rules, ···
             ToolbarItemGroup(placement: .trailing) {
                 RulesButton(source: source, title: title)
@@ -622,7 +633,13 @@ struct MostPlayedView: View {
                                 id: $0.id, number: $0.rank, track: $0.track, played: played.contains($0.id),
                                 detail: $0.plays.formatted())
                         },
-                        source: source, detailTitle: "Plays")
+                        source: source, detailTitle: "Plays"
+                    )
+                    .overlay {
+                        if ranking?.isEmpty == true {
+                            ContentUnavailableView("Nothing played in this period.", systemImage: "chart.bar")
+                        }
+                    }
                 }
             #else
                 List {

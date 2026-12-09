@@ -62,9 +62,11 @@ struct MiniPlayerWindow: View {
 }
 
 /// The visualizer alone, as large as its window, full screen on a second display if wanted: the oscilloscope or the
-/// spectrum picked in its context menu, with the track at the bottom.
+/// spectrum picked in its context menu, with the track at the bottom. Reduce Motion and AirPlay show the cover, as
+/// Now Playing does (plan D24).
 struct VisualizerWindow: View {
     @Environment(AppDelegate.self) private var app
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("visualizer.window.page") private var page = NowPlayingArtwork.Page.oscilloscope
     @AppStorage(Accent.key) private var accent = Accent.red
 
@@ -73,7 +75,9 @@ struct VisualizerWindow: View {
             Color.black
             if let engine = app.engine, let player = app.player {
                 Group {
-                    if page == .spectrum {
+                    if reduceMotion || engine.isOnAirPlay {
+                        Cover(url: player.queue?.current.flatMap(app.track).flatMap { app.coverURL(of: $0) })
+                    } else if page == .spectrum {
                         SpectrumAnalyzer(engine: engine, isPlaying: player.isPlaying)
                     } else {
                         Oscilloscope(engine: engine, isPlaying: player.isPlaying)

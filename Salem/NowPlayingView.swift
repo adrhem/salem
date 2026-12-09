@@ -496,7 +496,12 @@ struct UpNextView: View {
                 }
                 .navigationTitle("Up Next")
                 .inlineNavigationTitle()
-                .toolbar { if !rows.isEmpty { EditToggle() } }
+                .toolbar {
+                    // A Mac list reorders by dragging and removes from the context menu.
+                    #if os(iOS)
+                        if !rows.isEmpty { EditButton() }
+                    #endif
+                }
                 .task(id: history + rows) {
                     tracks = (try? await app.scanner?.database.tracks(history + rows)) ?? [:]
                     // Once the rows above have their real height, so the current track stays at the top.

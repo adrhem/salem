@@ -33,11 +33,13 @@ struct TrackTable: View {
     @AppStorage(Accent.key) private var accent = Accent.red
     @AppStorage(AppDelegate.replayGainKey) private var replayGain = true
     @State private var selection: Set<TrackID> = []
-    /// Which columns show and their widths, as JSON (`TableColumnCustomization` is Codable).
+    /// Which columns show and their widths, saved as JSON (`TableColumnCustomization` is Codable): read once, as the
+    /// table appears, and written on each change.
     @AppStorage("trackTable.columns") private var savedColumns = Data()
+    @State private var columns = TableColumnCustomization<Row>()
 
     var body: some View {
-        Table(of: Row.self, selection: $selection, columnCustomization: columns) {
+        Table(of: Row.self, selection: $selection, columnCustomization: $columns) {
             TableColumn("#") { row in number(row) }
                 .width(min: 28, ideal: 32, max: 48)
                 .customizationID("number")
@@ -54,9 +56,10 @@ struct TrackTable: View {
                 .customizationID("artist")
             TableColumn("Album") { row in Text(row.track?.album ?? "").foregroundStyle(.secondary) }
                 .customizationID("album")
-            TableColumn(detailTitle ?? "") { row in Text(row.detail ?? "").foregroundStyle(.secondary) }
-                .customizationID("detail")
-                .disabledCustomizationBehavior(.visibility)
+            if let detailTitle {
+                TableColumn(detailTitle) { row in Text(row.detail ?? "").foregroundStyle(.secondary) }
+                    .customizationID("detail")
+            }
             TableColumn("Format") { row in
                 Text(row.track?.format?.quality ?? "").foregroundStyle(.secondary)
             }
@@ -79,9 +82,13 @@ struct TrackTable: View {
             .customizationID("time")
         } rows: {
             ForEach(rows) { row in
-                TableRow(row)
-                    .draggable(row.id)
-                    .dropDestination(for: String.self) { dragged in move?(dragged, row.id) }
+                if let move {
+                    TableRow(row)
+                        .draggable(row.id)
+                        .dropDestination(for: String.self) { dragged in move(dragged, row.id) }
+                } else {
+                    TableRow(row)
+                }
             }
         }
         .contextMenu(forSelectionType: TrackID.self) { ids in
@@ -90,9 +97,12 @@ struct TrackTable: View {
             guard let first = inOrder(ids).first, rows.first(where: { $0.id == first })?.track != nil else { return }
             Task { await app.play(source, startingAt: first) }
         }
-        .onDeleteCommand { remove?(inOrder(selection)) }  // the Delete key, in a custom playlist
-        .onAppear { hideDetail() }
-        .onChange(of: detailTitle == nil) { hideDetail() }
+        // The Delete key, in a custom playlist; disabled elsewhere.
+        .onDeleteCommand(perform: remove.map { remove in { remove(inOrder(selection)) } })
+        .onAppear {
+            columns = (try? JSONDecoder().decode(TableColumnCustomization<Row>.self, from: savedColumns)) ?? .init()
+        }
+        .onChange(of: columns) { savedColumns = (try? JSONEncoder().encode(columns)) ?? Data() }
     }
 
     @ViewBuilder private func number(_ row: Row) -> some View {
@@ -125,19 +135,6 @@ struct TrackTable: View {
     /// The selection in the table's order: a Set has none.
     private func inOrder(_ ids: Set<TrackID>) -> [TrackID] {
         rows.map(\.id).filter(ids.contains)
-    }
-
-    /// The detail column shows only where a playlist has one.
-    private func hideDetail() {
-        columns.wrappedValue[visibility: "detail"] = detailTitle == nil ? .hidden : .visible
-    }
-
-    private var columns: Binding<TableColumnCustomization<Row>> {
-        Binding {
-            (try? JSONDecoder().decode(TableColumnCustomization<Row>.self, from: savedColumns)) ?? .init()
-        } set: {
-            savedColumns = (try? JSONEncoder().encode($0)) ?? Data()
-        }
     }
 
     /// "−6.20"

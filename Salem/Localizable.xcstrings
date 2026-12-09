@@ -3174,10 +3174,40 @@
     },
     "Won't use cellular or Personal Hotspot." : {
       "localizations" : {
+        "en" : {
+          "variations" : {
+            "device" : {
+              "mac" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Won't use an iPhone's Personal Hotspot."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Won't use cellular or Personal Hotspot."
+                }
+              }
+            }
+          }
+        },
         "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No usará datos celulares ni Compartir Internet."
+          "variations" : {
+            "device" : {
+              "mac" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "No usará Compartir Internet de un iPhone."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "No usará datos celulares ni Compartir Internet."
+                }
+              }
+            }
           }
         }
       }

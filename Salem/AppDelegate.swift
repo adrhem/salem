@@ -464,12 +464,17 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
             UserDefaults.standard.object(forKey: matchSampleRateKey) as? Bool ?? true
         }
 
-        /// Sets the output device to each track's rate as it becomes the current one (plan D30).
+        /// Sets the output device to each track's rate as it starts playing (plan D30): not while paused, so opening
+        /// Salem doesn't change the rate under another app's music. The device stays at the last rate after quitting,
+        /// as the system leaves it.
         private func matchSampleRate(of player: PlaybackController) {
             Task { [weak self] in
-                for await id in Observations({ player.queue?.current }) {
-                    guard Self.matchesSampleRate, let rate = id.flatMap({ self?.track($0) })?.format?.sampleRate
+                var matched: TrackID?
+                for await (id, playing) in Observations({ (player.queue?.current, player.isPlaying) }) {
+                    guard playing, let id, id != matched, Self.matchesSampleRate,
+                        let rate = self?.track(id)?.format?.sampleRate
                     else { continue }
+                    matched = id
                     OutputSampleRate.match(Double(rate))
                 }
             }
@@ -590,7 +595,8 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
         private var activity: (any NSObjectProtocol)?
 
         init(_ name: String, onExpiry: @escaping () -> Void) {
-            activity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: name)
+            activity = ProcessInfo.processInfo.beginActivity(
+                options: .userInitiatedAllowingIdleSystemSleep, reason: name)
         }
 
         func end() {

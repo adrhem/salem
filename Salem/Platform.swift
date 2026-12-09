@@ -106,15 +106,6 @@ extension View {
     }
 }
 
-/// Edit on iOS, for reordering and deleting rows; a Mac list reorders by dragging and deletes with the menu.
-struct EditToggle: View {
-    var body: some View {
-        #if os(iOS)
-            EditButton()
-        #endif
-    }
-}
-
 extension SearchFieldPlacement {
     /// Under the title, always shown, on iOS; in the toolbar on the Mac.
     static var libraryDrawer: Self {

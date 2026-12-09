@@ -91,6 +91,12 @@ public final class SystemControls {
         commands.changeShuffleModeCommand.currentShuffleType = controller.rules.shuffle ? .items : .off
         commands.changeRepeatModeCommand.currentRepeatType = MPRepeatType(controller.rules.repeatMode)
         let center = MPNowPlayingInfoCenter.default()
+        #if os(macOS)
+            // There's no audio session to tell it on the Mac: without this the media keys and Control Center may not
+            // reach Salem.
+            center.playbackState =
+                controller.queue?.current == nil ? .stopped : controller.isPlaying ? .playing : .paused
+        #endif
         guard let id = controller.queue?.current else {
             shown = nil
             center.nowPlayingInfo = nil
