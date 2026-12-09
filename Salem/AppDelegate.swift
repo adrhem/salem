@@ -33,13 +33,6 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     private(set) var listed: Set<PlaylistSource> = []
     /// The custom playlists, the latest played first: what "Add to Playlist" offers.
     private(set) var customPlaylists: [PlaylistSummary] = []
-    /// What "New Playlist…" in an "Add to Playlist" menu will add, while its name is asked (`RootView`).
-    var addingToNewPlaylist: Addition?
-    /// The selected tab and the Library tab's screens: Now Playing opens an album or artist there (`show`).
-    var tab = AppTab.library
-    var libraryPath = NavigationPath()
-    /// Settings › Sync is open: a notice that Download on Wi-Fi Only kept a track from playing opens it.
-    var showsSyncSettings = false
     /// Nil only if the library couldn't be opened at launch (logged).
     @ObservationIgnored private(set) var scanner: LibraryScanner?
     /// Nil like `scanner`. Restored at launch, paused where it was left (plan D10). Observable itself.
@@ -503,12 +496,6 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     /// The saved queue of `source` if it's shuffled and comes back as it was: `LibraryDatabase.savedShuffledQueue`.
     func savedShuffledQueue(of source: PlaylistSource) async -> QueueState? {
         try? await scanner?.database.savedShuffledQueue(of: source)
-    }
-
-    /// Opens an album or folder (a `PlaylistSource`) or an `Artist` in the Library tab, over what's open there.
-    func show(_ destination: some Hashable) {
-        tab = .library
-        libraryPath.append(destination)
     }
 
     func track(_ id: TrackID) -> Track? {

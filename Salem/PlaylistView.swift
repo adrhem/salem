@@ -84,6 +84,7 @@ struct FolderView: View {
 struct AlbumView: View {
     let id: AlbumID
     @Environment(AppDelegate.self) private var app
+    @Environment(Navigation.self) private var navigation
     @State private var album: Album?
     @State private var artist: Artist?
     @State private var tracks: [Track] = []
@@ -100,7 +101,7 @@ struct AlbumView: View {
                 Section {
                     PlaylistHeader(
                         source: .album(id: id), title: album.title, subtitle: album.artist,
-                        showArtist: artist.map { artist in { app.show(artist) } },
+                        showArtist: artist.map { artist in { navigation.show(artist) } },
                         details: details(album), artworkIDs: album.artworkID.map { [$0] } ?? [],
                         canPlay: !tracks.isEmpty)
                 }

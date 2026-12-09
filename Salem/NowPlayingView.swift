@@ -7,13 +7,23 @@ import SwiftUI
 /// The current track, large. One kind of element per level (AGENTS.md, Now Playing layout): the cover; title, artist
 /// (a link to their albums) and album; the position with the format beside it; the playback controls; and a bottom
 /// bar of ways out (Up Next, AirPlay, lyrics, a menu of actions). The cover takes the room that's left, so the rest fits an iPhone SE.
+/// Where there's width and it's wider than tall, two columns, with Up Next or the lyrics as a panel (plan D30).
 struct NowPlayingView: View {
     @Environment(AppDelegate.self) private var app
+    @Environment(Navigation.self) private var navigation
     @AppStorage(Accent.key) private var accent = Accent.red
     @AppStorage(AppDelegate.replayGainKey) private var replayGain = true
     @State private var showsCover = false
     @State private var showsUpNext = false
     @State private var showsLyrics = false
+    /// Presented full screen (an iPad), not as a sheet: a close button, since it can't be swiped down.
+    var coversScreen = false
+    /// Switches between full screen and a sheet where there's room for both (an iPad); nil on the iPhone.
+    var resize: (() -> Void)?
+    /// What shows under the controls in two columns, remembered (D15).
+    @AppStorage("nowPlaying.panel") private var panel = Panel.upNext
+    @State private var landscape = false
+    @Environment(\.horizontalSizeClass) private var sizeClass
     /// The cover or the visualizer in its place (plan D24), remembered (D15).
     @AppStorage("nowPlaying.page") private var page = Page.cover
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -25,82 +35,35 @@ struct NowPlayingView: View {
     var body: some View {
         Group {
             if let player = app.player, let id = player.queue?.current, let track = app.track(id) {
-                VStack(spacing: 20) {
-                    artwork(track, isPlaying: player.isPlaying)
-                        .frame(maxHeight: .infinity)  // what's left: smaller on an SE, never pushing the controls out
-                    VStack(spacing: 2) {
-                        Text(track.title ?? String(localized: "Untitled")).font(.title3.bold())
-                        if let name = track.artist {
-                            if let artist {
-                                Button(name) { go(to: artist) }.accessibilityHint("Shows their albums")
-                            } else {
-                                Text(name).foregroundStyle(.secondary)
-                            }
-                        }
-                        if let album = track.album { Text(album).foregroundStyle(.secondary) }
-                    }
-                    .lineLimit(1)
-                    ProgressBar(player: player, duration: track.duration) {
-                        if let format = track.format {
-                            FormatBadge(
-                                format: format, track: id,
-                                replayGain: replayGain
-                                    ? ReplayGain(tags: track.tags).summary(player.replayGainMode)
-                                    : String(localized: "Off"))
-                        }
-                    }
-                    HStack {
-                        ShuffleButton(player: player)
-                        Spacer()
-                        Button("Previous", systemImage: "backward.fill") { player.previous() }.font(.title)
-                        Spacer()
-                        PlayPauseButton(player: player)
-                            .font(.system(size: 44))
-                            .controlSize(.large)
-                        Spacer()
-                        Button("Next", systemImage: "forward.fill") { player.next() }.font(.title)
-                        Spacer()
-                        RepeatButton(player: player)
-                    }
-                    .labelStyle(.iconOnly)
-                    .tint(.primary)
-                    HStack {
-                        Button("Up Next", systemImage: "list.bullet") { showsUpNext = true }
-                            .labelStyle(.iconOnly)
-                            .foregroundStyle(.secondary)
-                            .frame(width: 44, height: 44)
-                        Spacer()
-                        AirPlayButton(activeTint: accent.color).frame(width: 44, height: 44)
-                        Spacer()
-                        let hasLyrics = Lyrics(tags: track.tags) != nil
-                        Button("Lyrics", systemImage: "quote.bubble") { showsLyrics = true }
-                            .labelStyle(.iconOnly)
-                            .foregroundStyle(hasLyrics ? .secondary : .quaternary)
-                            .frame(width: 44, height: 44)
-                            .disabled(!hasLyrics)
-                        Spacer()
-                        Menu {
-                            AddToPlaylistMenu(addition: .tracks([id]))
-                            // Not while that album is what plays: it's where you came from.
-                            if let album, player.playlist?.source != .album(id: album) {
-                                Button("Go to Album", systemImage: "square.stack") {
-                                    go(to: PlaylistSource.album(id: album))
+                Group {
+                    if wide {
+                        // Two columns: the cover or visualizer beside the controls, Up Next or the lyrics under them.
+                        HStack(spacing: 48) {
+                            artwork(track, isPlaying: player.isPlaying)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            VStack(spacing: 20) {
+                                controls(track, id: id, player: player, wide: true)
+                                switch panel {
+                                case .upNext: UpNextView(player: player).clipShape(.rect(cornerRadius: 16))
+                                case .lyrics: LyricsView(player: player).clipShape(.rect(cornerRadius: 16))
+                                case .none: EmptyView()
                                 }
                             }
-                            if let artist {
-                                Button("Go to Artist", systemImage: "music.microphone") { go(to: artist) }
-                            }
-                        } label: {
-                            Image(systemName: "ellipsis").frame(width: 44, height: 44)
+                            .frame(maxWidth: 480)
                         }
-                        .foregroundStyle(.secondary)
-                        .accessibilityLabel("More")
+                        .padding(.horizontal, 32)
+                        .padding(.bottom, 24)
+                    } else {
+                        VStack(spacing: 20) {
+                            // What's left: smaller on an SE, never pushing the controls out.
+                            artwork(track, isPlaying: player.isPlaying).frame(maxHeight: .infinity)
+                            controls(track, id: id, player: player, wide: false)
+                        }
+                        .padding(.horizontal, 24)
+                        .padding(.bottom, 8)
                     }
-                    .font(.title3)
                 }
-                .padding(.horizontal, 24)
-                .padding(.top, 32)
-                .padding(.bottom, 8)
+                .padding(.top, coversScreen || resize != nil ? 64 : 32)  // under the buttons in the corners
                 .task(id: track.albumKey) {
                     var found: (AlbumID?, Artist?) = (nil, nil)
                     if let key = track.albumKey, let database = app.scanner?.database {
@@ -123,18 +86,154 @@ struct NowPlayingView: View {
                 ContentUnavailableView("Nothing playing", systemImage: "music.note")
             }
         }
-        .newPlaylistAlert()  // "New Playlist…" from the menu above: this sheet covers RootView's
+        .overlay(alignment: .topLeading) {
+            if coversScreen {
+                Button("Close", systemImage: "chevron.down") { dismiss() }
+                    .keyboardShortcut(.cancelAction)  // Escape
+                    .labelStyle(.iconOnly)
+                    .font(.title3)
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.circle)
+                    .padding()
+            }
+        }
+        .overlay(alignment: .topTrailing) {
+            if let resize {
+                Button(
+                    coversScreen ? "Exit Full Screen" : "Full Screen",
+                    systemImage: coversScreen
+                        ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                    action: resize
+                )
+                .labelStyle(.iconOnly)
+                .font(.title3)
+                .buttonStyle(.glass)
+                .buttonBorderShape(.circle)
+                .padding()
+            }
+        }
+        .onGeometryChange(for: Bool.self) {
+            $0.size.width > $0.size.height
+        } action: {
+            landscape = $0
+        }
+        .onChange(of: wide) { _, wide in
+            // An Up Next or lyrics sheet open as it widens moves into the panel, instead of covering it.
+            guard wide else { return }
+            if showsUpNext { (panel, showsUpNext) = (.upNext, false) }
+            if showsLyrics { (panel, showsLyrics) = (.lyrics, false) }
+        }
+        .newPlaylistAlert()  // "New Playlist…" from the menu below: this sheet covers RootView's
         .noticeBanner()
+    }
+
+    /// Title, artist (a link to their albums) and album; the position with the format beside it; the playback
+    /// controls; and the bottom bar of ways out. `wide`: Up Next and Lyrics pick the panel beside the cover instead of
+    /// opening sheets.
+    @ViewBuilder
+    private func controls(_ track: Track, id: TrackID, player: PlaybackController, wide: Bool) -> some View {
+        VStack(spacing: 2) {
+            Text(track.title ?? String(localized: "Untitled")).font(.title3.bold())
+            if let name = track.artist {
+                if let artist {
+                    Button(name) { go(to: artist) }.accessibilityHint("Shows their albums")
+                } else {
+                    Text(name).foregroundStyle(.secondary)
+                }
+            }
+            if let album = track.album { Text(album).foregroundStyle(.secondary) }
+        }
+        .lineLimit(1)
+        ProgressBar(player: player, duration: track.duration) {
+            if let format = track.format {
+                FormatBadge(
+                    format: format, track: id,
+                    replayGain: replayGain
+                        ? ReplayGain(tags: track.tags).summary(player.replayGainMode)
+                        : String(localized: "Off"))
+            }
+        }
+        HStack {
+            ShuffleButton(player: player)
+            Spacer()
+            Button("Previous", systemImage: "backward.fill") { player.previous() }.font(.title)
+            Spacer()
+            PlayPauseButton(player: player)
+                .font(.system(size: 44))
+                .controlSize(.large)
+            Spacer()
+            Button("Next", systemImage: "forward.fill") { player.next() }.font(.title)
+            Spacer()
+            RepeatButton(player: player)
+        }
+        .labelStyle(.iconOnly)
+        .tint(.primary)
+        HStack {
+            let showsUpNext = wide && panel == .upNext
+            Button("Up Next", systemImage: "list.bullet") {
+                if wide { toggle(.upNext) } else { self.showsUpNext = true }
+            }
+            .labelStyle(.iconOnly)
+            .foregroundStyle(showsUpNext ? AnyShapeStyle(accent.color) : AnyShapeStyle(.secondary))
+            .accessibilityValue(wide ? (showsUpNext ? "On" : "Off") : "")  // a toggle of the panel where it's wide
+            .frame(width: 44, height: 44)
+            Spacer()
+            AirPlayButton(activeTint: accent.color).frame(width: 44, height: 44)
+            Spacer()
+            let hasLyrics = Lyrics(tags: track.tags) != nil
+            let showsLyrics = wide && panel == .lyrics
+            Button("Lyrics", systemImage: "quote.bubble") {
+                if wide { toggle(.lyrics) } else { self.showsLyrics = true }
+            }
+            .labelStyle(.iconOnly)
+            .foregroundStyle(
+                showsLyrics
+                    ? AnyShapeStyle(accent.color) : hasLyrics ? AnyShapeStyle(.secondary) : AnyShapeStyle(.quaternary)
+            )
+            .accessibilityValue(wide ? (showsLyrics ? "On" : "Off") : "")
+            .frame(width: 44, height: 44)
+            .disabled(!hasLyrics && !showsLyrics)  // its panel stays closable on a track without lyrics
+            Spacer()
+            Menu {
+                AddToPlaylistMenu(addition: .tracks([id]))
+                // Not while that album is what plays: it's where you came from.
+                if let album, player.playlist?.source != .album(id: album) {
+                    Button("Go to Album", systemImage: "square.stack") {
+                        go(to: PlaylistSource.album(id: album))
+                    }
+                }
+                if let artist {
+                    Button("Go to Artist", systemImage: "music.microphone") { go(to: artist) }
+                }
+            } label: {
+                Image(systemName: "ellipsis").frame(width: 44, height: 44)
+            }
+            .foregroundStyle(.secondary)
+            .accessibilityLabel("More")
+        }
+        .font(.title3)
+    }
+
+    /// Two columns: where there's width and it's wider than tall.
+    private var wide: Bool { sizeClass == .regular && landscape }
+
+    /// Shows `shown` in the panel, or hides it if it's showing.
+    private func toggle(_ shown: Panel) {
+        panel = panel == shown ? .none : shown
     }
 
     /// Closes Now Playing and opens `destination` in the Library tab.
     private func go(to destination: some Hashable) {
-        app.show(destination)
+        navigation.show(destination)
         dismiss()
     }
 
     enum Page: String {
         case cover, oscilloscope, spectrum
+    }
+
+    enum Panel: String {
+        case none, upNext, lyrics
     }
 
     /// The cover, or the visualizer in its place: pages swiped sideways, with dots, or picked in the context menu

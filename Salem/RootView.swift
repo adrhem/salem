@@ -1,45 +1,250 @@
+import SalemCore
+import SalemLibrary
 import SalemPlayback
 import SalemSync
 import SwiftUI
 
-/// The app's tabs, with the player docked above the tab bar while something is queued.
+/// The app's tabs, with the player docked above the tab bar while something is queued. Where there's width, a sidebar
+/// instead: the shelves and each custom playlist are tabs of their own (plan D30).
 struct RootView: View {
     @Environment(AppDelegate.self) private var app
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @AppStorage(Accent.key) private var accent = Accent.red
+    @State private var navigation = Navigation()
     @State private var showsNowPlaying = false
+    /// Now Playing opens full screen where there's width (an iPad), unless a sheet was chosen there, and as a sheet
+    /// where there isn't (plan D30). Picked as it opens: a presentation can't change style while it shows.
+    @State private var nowPlayingCovers = false
+    @AppStorage("nowPlaying.fullScreen") private var prefersFullScreen = true
+    /// Now Playing closed to open again in the other style (`resize`).
+    @State private var resizing = false
+    /// New Playlist in the sidebar: its alert lives here, since a section's action can't present one.
+    @State private var namingPlaylist = false
 
     var body: some View {
-        @Bindable var app = app
-        TabView(selection: $app.tab) {
-            Tab("Library", systemImage: "music.note.square.stack", value: .library) { LibraryView() }
+        TabView(selection: $navigation.tab) {
+            if sizeClass == .regular {
+                // Loose tabs, not a section: with the sidebar hidden, the tab bar shows a section as one tab that
+                // opens its first.
+                ForEach(Shelf.allCases, id: \.self) { shelf in
+                    Tab(value: AppTab.shelf(shelf)) {
+                        LibraryView(tab: .shelf(shelf)) { LibraryHome(fixed: shelf) }
+                    } label: {
+                        Label {
+                            Text(shelf.title)
+                        } icon: {
+                            Image(systemName: shelf.systemImage)
+                        }
+                    }
+                }
+                // Never empty, so New Playlist is there from the first launch: Most Played is always listed here,
+                // unlike on the shelf, where it waits for a first play (plan D23).
+                TabSection("Playlists") {
+                    Tab("Most Played", systemImage: "chart.bar", value: AppTab.mostPlayed) {
+                        LibraryView(tab: .mostPlayed) { MostPlayedView() }
+                    }
+                    .tabPlacement(.sidebarOnly)
+                    ForEach(sidebarPlaylists) { playlist in
+                        Tab(playlist.title, systemImage: "music.note.list", value: AppTab.playlist(playlist.source)) {
+                            LibraryView(tab: .playlist(playlist.source)) { CustomPlaylistView(source: playlist.source) }
+                        }
+                        .tabPlacement(.sidebarOnly)
+                    }
+                }
+                .sectionActions {
+                    Button("New Playlist", systemImage: "plus") { namingPlaylist = true }
+                }
+                // The section and each of its tabs: the Playlists shelf stands for them in the tab bar.
+                .tabPlacement(.sidebarOnly)
+            } else {
+                Tab("Library", systemImage: "music.note.square.stack", value: .library) {
+                    LibraryView(tab: .library) { LibraryHome() }
+                }
+            }
+            // In the sidebar, above the sections (iPadOS puts loose tabs first).
             Tab("Sources", systemImage: "externaldrive", value: .sources) { NavigationStack { SourcesView() } }
             Tab("Settings", systemImage: "gear", value: .settings) { NavigationStack { SettingsView() } }
+        }
+        .tabViewStyle(.sidebarAdaptable)
+        .nameAlert("New Playlist", button: "Create", isPresented: $namingPlaylist) { name in
+            Task { await app.createPlaylist(named: name) }
+        }
+        .onChange(of: sizeClass, initial: true) { _, sizeClass in navigation.adapt(wide: sizeClass == .regular) }
+        .onChange(of: app.customPlaylists) {
+            // A deleted playlist's tab is gone: back to the shelf it was on.
+            if case .playlist(let source) = navigation.tab,
+                !app.customPlaylists.contains(where: { $0.source == source })
+            {
+                navigation.tab = .shelf(.playlists)
+            }
         }
         .menuOrder(.fixed)  // New Playlist… first even in a menu that opens upward (iOS flips those by default)
         .tabBarMinimizeBehavior(.onScrollDown)  // the tabs shrink to one while scrolling down, back on scrolling up
         .tabViewBottomAccessory(isEnabled: app.player?.queue?.current != nil) {
             if let player = app.player {
-                MiniPlayer(player: player) { showsNowPlaying = true }
+                MiniPlayer(player: player) {
+                    (nowPlayingCovers, showsNowPlaying) = (sizeClass == .regular && prefersFullScreen, true)
+                }
             }
         }
-        .sheet(isPresented: $showsNowPlaying) {
-            NowPlayingView()
+        .sheet(isPresented: nowPlaying(fullScreen: false), onDismiss: reopen) {
+            NowPlayingView(resize: sheetResize)
                 .menuOrder(.fixed)
                 .tint(accent.color)
                 .presentationDragIndicator(.visible)  // the grabber: swipe down to close
         }
+        .fullScreenCover(isPresented: nowPlaying(fullScreen: true), onDismiss: reopen) {
+            NowPlayingView(coversScreen: true) { resize() }
+                .menuOrder(.fixed)
+                .tint(accent.color)
+        }
         // "New Playlist…" from any "Add to Playlist" menu; Now Playing, a sheet over this, has its own.
         .newPlaylistAlert(isActive: !showsNowPlaying)
         .noticeBanner(isActive: !showsNowPlaying)  // Now Playing, a sheet over this, has its own
-        .onChange(of: app.showsSyncSettings) { _, shows in
-            if shows { (app.tab, showsNowPlaying) = (.settings, false) }
+        .onChange(of: navigation.showsSyncSettings) { _, shows in
+            if shows { (navigation.tab, showsNowPlaying) = (.settings, false) }
         }
+        // Search Library (⌘F) from Now Playing: the search is behind it.
+        .onChange(of: navigation.pendingSearch) { _, pending in
+            if pending != nil { showsNowPlaying = false }
+        }
+        .environment(navigation)
+        .focusedSceneValue(navigation)  // for the menu bar's commands (`AppCommands`)
         .tint(accent.color)
+    }
+
+    /// Switches Now Playing between full screen and a sheet, and remembers it: it closes, and opens again in the
+    /// other style once it's gone (`reopen`).
+    private func resize() {
+        prefersFullScreen = !nowPlayingCovers  // the style it isn't in, whatever was preferred as it opened
+        (resizing, showsNowPlaying) = (true, false)
+    }
+
+    /// The sheet switches to full screen only where there's width for it.
+    private var sheetResize: (() -> Void)? {
+        guard sizeClass == .regular else { return nil }
+        return { resize() }
+    }
+
+    private func reopen() {
+        guard resizing else { return }
+        (resizing, nowPlayingCovers, showsNowPlaying) = (false, prefersFullScreen, true)
+    }
+
+    private func nowPlaying(fullScreen: Bool) -> Binding<Bool> {
+        Binding {
+            showsNowPlaying && nowPlayingCovers == fullScreen
+        } set: {
+            showsNowPlaying = $0
+        }
+    }
+
+    /// The custom playlists by name: a sidebar that reordered itself with every play would move under the pointer.
+    private var sidebarPlaylists: [PlaylistSummary] {
+        app.customPlaylists.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     }
 }
 
 enum AppTab: Hashable {
-    case library, sources, settings
+    /// The iPhone's Library, its shelves picked at the top.
+    case library
+    /// A shelf, Most Played, or a custom playlist, in the sidebar.
+    case shelf(Shelf)
+    case mostPlayed
+    case playlist(PlaylistSource)
+    case sources, settings
+
+    /// Whether it shows the library, where an album or artist opens.
+    var isLibrary: Bool {
+        switch self {
+        case .library, .shelf, .mostPlayed, .playlist: true
+        case .sources, .settings: false
+        }
+    }
+}
+
+/// What a window shows: its tab and the screens open in each. One per window, since iPadOS opens several (plan D30).
+@MainActor @Observable
+final class Navigation {
+    var tab = AppTab.library {
+        didSet { if case .shelf(let shelf) = tab { self.shelf = shelf } }
+    }
+    /// The screens open in each tab of the library: Now Playing opens an album or artist there (`show`).
+    var paths: [AppTab: NavigationPath] = [:]
+    /// The shelf the iPhone's Library shows, picked there or last in the sidebar. This window's own; saved only for
+    /// the next launch, so picking one in a window doesn't change another.
+    var shelf = Shelf.remembered {
+        didSet { Shelf.remembered = shelf }
+    }
+    /// Settings › Sync is open: a notice that Download on Wi-Fi Only kept a track from playing opens it.
+    var showsSyncSettings = false
+    /// What "New Playlist…" in an "Add to Playlist" menu will add, while its name is asked (`NewPlaylistAlert`).
+    var addingToNewPlaylist: Addition?
+    /// Search Library (⌘F) waiting for this tab's top to show, which opens its search (`LibraryHome`): the tab may not
+    /// have been built yet.
+    var pendingSearch: AppTab?
+    /// Tabs or a sidebar (`adapt`).
+    private var wide = false
+
+    /// Where the library's top is: the iPhone's Library, or the sidebar's shelf.
+    private var libraryTop: AppTab { wide ? .shelf(shelf) : .library }
+
+    func path(of tab: AppTab) -> Binding<NavigationPath> {
+        Binding {
+            self.paths[tab] ?? NavigationPath()
+        } set: {
+            self.paths[tab] = $0
+        }
+    }
+
+    /// Opens an album or folder (a `PlaylistSource`) or an `Artist` over what's open in the library: in the tab
+    /// showing, or else the iPhone's Library or the shelf it remembers.
+    func show(_ destination: some Hashable) {
+        if !tab.isLibrary { tab = libraryTop }
+        paths[tab, default: NavigationPath()].append(destination)
+    }
+
+    /// Search Library: back to the top of the library, where its search is, and into it. A playlist of the sidebar
+    /// has no library search: the shelf it remembers does.
+    func search() {
+        switch tab {
+        case .library, .shelf: break
+        case .mostPlayed, .playlist, .sources, .settings: tab = libraryTop
+        }
+        paths[tab] = nil
+        pendingSearch = tab
+    }
+
+    /// Moves between the tabs and the sidebar as the window's width changes (an iPad window resized, rotated or
+    /// split), keeping what was open: the iPhone's Library becomes the shelf it showed, and back, even while Sources or
+    /// Settings show.
+    func adapt(wide: Bool) {
+        guard wide != self.wide else { return }
+        let from = libraryTop
+        self.wide = wide
+        switch tab {
+        case .library, .shelf, .sources, .settings:
+            paths[libraryTop] = paths.removeValue(forKey: from)
+            if tab == from { tab = libraryTop }
+        case .mostPlayed, .playlist:
+            // ponytail: the playlist's own screen only; a NavigationPath can't be prefixed, so what was pushed over it
+            // is dropped. An array of typed routes would keep it.
+            // Most Played's screen shows the period picked there, whatever this one says.
+            let source: PlaylistSource =
+                if case .playlist(let source) = tab { source } else { .mostPlayed(period: .month) }
+            shelf = .playlists
+            paths[tab] = nil
+            (tab, paths[.library]) = (.library, NavigationPath([source]))
+        }
+    }
+}
+
+extension Shelf {
+    /// The shelf a new window's Library starts on: the last one picked in any.
+    fileprivate static var remembered: Shelf {
+        get { UserDefaults.standard.string(forKey: key).flatMap(Shelf.init) ?? .playlists }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: key) }
+    }
 }
 
 /// The one accent color, chosen in Settings. System colors, so each adapts to dark mode and Increase Contrast.
@@ -79,6 +284,8 @@ extension View {
 private struct NewPlaylistAlert: ViewModifier {
     let isActive: Bool
     @Environment(AppDelegate.self) private var app
+    /// This window's: with two windows, only the one asked shows it.
+    @Environment(Navigation.self) private var navigation
     /// What it adds: kept here, since `addingToNewPlaylist` is cleared as the alert closes.
     @State private var adding: Addition?
 
@@ -87,15 +294,15 @@ private struct NewPlaylistAlert: ViewModifier {
             .nameAlert(
                 "New Playlist", button: "Create",
                 isPresented: Binding {
-                    isActive && app.addingToNewPlaylist != nil
+                    isActive && navigation.addingToNewPlaylist != nil
                 } set: {
-                    if !$0 { app.addingToNewPlaylist = nil }
+                    if !$0 { navigation.addingToNewPlaylist = nil }
                 }
             ) { name in
                 let addition = adding
                 Task { await app.createPlaylist(named: name, adding: addition) }
             }
-            .onChange(of: app.addingToNewPlaylist) { _, new in
+            .onChange(of: navigation.addingToNewPlaylist) { _, new in
                 if let new { adding = new }
             }
     }
@@ -103,7 +310,9 @@ private struct NewPlaylistAlert: ViewModifier {
 
 private struct NoticeBanner: ViewModifier {
     let isActive: Bool
+    @MainActor private static var announced: UUID?
     @Environment(AppDelegate.self) private var app
+    @Environment(Navigation.self) private var navigation
     @State private var shown: PlaybackController.Notice?
 
     func body(content: Content) -> some View {
@@ -129,7 +338,7 @@ private struct NoticeBanner: ViewModifier {
                     .glassEffect(.regular, in: .rect(cornerRadius: 20))
                     .padding(.horizontal)
                     .onTapGesture {
-                        if opensSettings { app.showsSyncSettings = true }
+                        if opensSettings { navigation.showsSyncSettings = true }
                         self.shown = nil
                     }
                     .accessibilityElement(children: .combine)
@@ -140,9 +349,12 @@ private struct NoticeBanner: ViewModifier {
             }
             .animation(.spring, value: shown)
             .onChange(of: app.player?.notice) { _, notice in
-                guard isActive else { return }  // shown, and announced, once
+                guard isActive else { return }  // shown once per window
                 shown = notice
-                if let notice { AccessibilityNotification.Announcement("\(notice.title). \(notice.detail)").post() }
+                // Announced once, though every window shows it: the player is the app's.
+                guard let notice, notice.id != Self.announced else { return }
+                Self.announced = notice.id
+                AccessibilityNotification.Announcement("\(notice.title). \(notice.detail)").post()
             }
             .task(id: shown?.id) {
                 guard shown != nil, (try? await Task.sleep(for: .seconds(4))) != nil else { return }

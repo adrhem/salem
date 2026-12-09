@@ -32,7 +32,7 @@ targets:
       Debug: Config/Shared.xcconfig
       Release: Config/Shared.xcconfig
     settings:
-      TARGETED_DEVICE_FAMILY: "1" # iPhone only for now
+      TARGETED_DEVICE_FAMILY: "1,2" # iPhone and iPad (plan D30)
       # The compiler collects Text("..."), String(localized:) and the like into Localizable.xcstrings; the
       # Info.plist's texts go in InfoPlist.xcstrings (plan D28).
       SWIFT_EMIT_LOC_STRINGS: YES
@@ -46,8 +46,14 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
-        # Portrait only, like Apple Music on iPhone. App Store validation rejects a bundle that declares none.
+        # Portrait only on iPhone, like Apple Music. App Store validation rejects a bundle that declares none.
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        # Every orientation on iPad: a window there takes any size (plan D30).
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
         # Only the system's HTTPS (URLSession), which is exempt from export documentation.
         ITSAppUsesNonExemptEncryption: false
         UIBackgroundModes: [audio]

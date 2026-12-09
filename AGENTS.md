@@ -60,7 +60,7 @@ make test FILTER=SalemCoreTests  # one test target, suite or test
 make build                       # xcodegen + build for the simulator
 make run                         # build, install and launch on the simulator
 make run-synthetic               # like run, on a made-up 20,000-track library
-make device                      # build, install and launch on a connected iPhone (needs Config/Local.xcconfig)
+make device                      # build, install and launch on a connected iPhone or iPad (needs Config/Local.xcconfig)
 make fixtures                    # regenerate the test fixtures (needs ffmpeg and flac from Homebrew)
 make test-subsonic SUBSONIC=http://<user>:<password>@<host>:<port>  # the Subsonic backend against a running server
 make format                      # swift format in place
@@ -68,7 +68,7 @@ make strings-export LANG=es      # sync the String Catalogs with the code; an XL
 make check                       # lint + test + test-sim: run before proposing a commit (CI runs the same)
 ```
 
-Simulator targets accept `SIM="<device name>"` (default `iPhone 18 Pro`).
+Simulator targets accept `SIM="<device name or UDID>"` (default `iPhone 18 Pro`).
 
 Adding a module: create `Sources/<Name>/` and `Tests/<Name>Tests/` with at least one `.swift` file each, add it to `modules` in `Packages/SalemKit/Package.swift`, then to the app's `dependencies` and the scheme's test targets in `project.yml`.
 
@@ -137,4 +137,4 @@ Reasons in [docs/plan.md](docs/plan.md), under the same number.
 | D27 | Lyrics: embedded only, synced when they carry LRC timestamps; no online lookup. |
 | D28 | Localization: String Catalogs, English source, Spanish first; SalemKit returns values, the app words them; XLIFF through `make`. |
 | D29 | Subsonic and OpenSubsonic as the second backend (`download`, never `stream`, ranged reads as WebDAV); the server's tree as folders (artist › album on Navidrome); tags from the file only; ETag = hash of the song's API fields; no server of our own; several clouds through rclone's `union`. |
-| D30 | iPad and Mac from the same SwiftUI target (not Catalyst; macOS 27, Apple silicon; music from Sources); Apple Watch as a remote through WatchConnectivity. |
+| D30 | iPad and Mac from the same SwiftUI target (not Catalyst; macOS 27, Apple silicon; music from Sources); Apple Watch as a remote through WatchConnectivity. A sidebar where there's width (shelves, custom playlists, Sources, Settings), the iPhone unchanged; Now Playing full screen on the iPad (a sheet if chosen), two columns where there's width; navigation per window. |

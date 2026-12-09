@@ -5,7 +5,7 @@ import SwiftUI
 /// inline; About last.
 struct SettingsView: View {
     @AppStorage(Accent.key) private var accent = Accent.red
-    @Environment(AppDelegate.self) private var app
+    @Environment(Navigation.self) private var navigation
 
     var body: some View {
         Form {
@@ -31,7 +31,7 @@ struct SettingsView: View {
             }
         }
         .navigationTitle("Settings")
-        .navigationDestination(isPresented: Bindable(app).showsSyncSettings) { SyncSettings() }
+        .navigationDestination(isPresented: Bindable(navigation).showsSyncSettings) { SyncSettings() }
     }
 
     private static let version: String = {
