@@ -20,6 +20,7 @@ struct SalemApp: App {
             AppCommands(app: appDelegate)
             #if os(macOS)
                 InspectorCommands()  // View › Show Inspector, for Now Playing (plan D30)
+                CommandGroup(replacing: .appInfo) { Button("About Salem") { AboutPanel.show() } }
             #endif
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
@@ -31,6 +32,11 @@ struct SalemApp: App {
             default: break
             }
         }
+        #if os(macOS)
+            Settings {
+                MacSettings().environment(appDelegate)
+            }
+        #endif
     }
 }
 

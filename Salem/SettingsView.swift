@@ -22,10 +22,7 @@ struct SettingsView: View {
             }
             Section("About") {
                 LabeledContent("Version", value: Self.version)
-                Link("Source Code", destination: URL(string: "https://github.com/adrhem/salem")!)
-                Link("MIT License", destination: URL(string: "https://github.com/adrhem/salem/blob/main/LICENSE")!)
-                // docs/privacy.md on GitHub Pages; its path never moves (AGENTS.md, Layout).
-                Link("Privacy Policy", destination: URL(string: "https://adrhem.github.io/salem/privacy")!)
+                ForEach(SettingsLinks.all, id: \.url) { Link($0.title, destination: $0.url) }
                 NavigationLink("Acknowledgements") { Acknowledgements() }
                 LabeledContent("Made by", value: "adrhem")
             }
@@ -40,6 +37,16 @@ struct SettingsView: View {
         let build = info?["CFBundleVersion"] as? String ?? "?"
         return "\(version) (\(build))"
     }()
+}
+
+/// About's links, in Settings on iOS and in the Mac's About panel.
+enum SettingsLinks {
+    static let all: [(title: String, url: URL)] = [
+        (String(localized: "Source Code"), URL(string: "https://github.com/adrhem/salem")!),
+        (String(localized: "MIT License"), URL(string: "https://github.com/adrhem/salem/blob/main/LICENSE")!),
+        // docs/privacy.md on GitHub Pages; its path never moves (AGENTS.md, Layout).
+        (String(localized: "Privacy Policy"), URL(string: "https://adrhem.github.io/salem/privacy")!),
+    ]
 }
 
 /// Settings › Playback: the rules every playlist starts with, then ReplayGain.
@@ -123,7 +130,7 @@ struct SyncSettings: View {
 /// The licenses of the software Salem includes, read from the bundled THIRD_PARTY_NOTICES.md: each `## Name` section
 /// and the license in its code block.
 struct Acknowledgements: View {
-    private static let notices: [(name: String, license: String)] = {
+    static let notices: [(name: String, license: String)] = {
         guard let url = Bundle.main.url(forResource: "THIRD_PARTY_NOTICES", withExtension: "md"),
             let text = try? String(contentsOf: url, encoding: .utf8)
         else { return [] }

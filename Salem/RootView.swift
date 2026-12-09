@@ -9,6 +9,9 @@ import SwiftUI
 struct RootView: View {
     @Environment(AppDelegate.self) private var app
     @Environment(\.horizontalSizeClass) private var sizeClass
+    #if os(macOS)
+        @Environment(\.openSettings) private var openSettings
+    #endif
     @AppStorage(Accent.key) private var accent = Accent.red
     @State private var navigation = Navigation()
     @State private var showsNowPlaying = false
@@ -65,7 +68,10 @@ struct RootView: View {
             }
             // In the sidebar, above the sections (iPadOS puts loose tabs first).
             Tab("Sources", systemImage: "externaldrive", value: .sources) { NavigationStack { SourcesView() } }
-            Tab("Settings", systemImage: "gear", value: .settings) { NavigationStack { SettingsView() } }
+            #if os(iOS)
+                // The Mac's Settings are a window of their own (⌘,).
+                Tab("Settings", systemImage: "gear", value: .settings) { NavigationStack { SettingsView() } }
+            #endif
         }
         .tabViewStyle(.sidebarAdaptable)
         .nameAlert("New Playlist", button: "Create", isPresented: $namingPlaylist) { name in
@@ -113,7 +119,14 @@ struct RootView: View {
         .newPlaylistAlert(isActive: !showsNowPlaying)
         .noticeBanner(isActive: !showsNowPlaying)  // Now Playing, a sheet over this, has its own
         .onChange(of: navigation.showsSyncSettings) { _, shows in
-            if shows { (navigation.tab, showsNowPlaying) = (.settings, false) }
+            #if os(iOS)
+                if shows { (navigation.tab, showsNowPlaying) = (.settings, false) }
+            #else
+                guard shows else { return }
+                navigation.showsSyncSettings = false
+                UserDefaults.standard.set(MacSettings.Tab.sync.rawValue, forKey: MacSettings.Tab.key)
+                openSettings()
+            #endif
         }
         // Search Library (⌘F) from Now Playing: the search is behind it.
         .onChange(of: navigation.pendingSearch) { _, pending in
