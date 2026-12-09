@@ -90,6 +90,7 @@ struct TrackTable: View {
             guard let first = inOrder(ids).first, rows.first(where: { $0.id == first })?.track != nil else { return }
             Task { await app.play(source, startingAt: first) }
         }
+        .onDeleteCommand { remove?(inOrder(selection)) }  // the Delete key, in a custom playlist
         .onAppear { hideDetail() }
         .onChange(of: detailTitle == nil) { hideDetail() }
     }

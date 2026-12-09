@@ -105,5 +105,10 @@ private struct AppCommands: Commands {
                 .keyboardShortcut("f")
                 .disabled(navigation == nil)
         }
+        // Pull to refresh's place where there's a keyboard (the Mac has no pull).
+        CommandGroup(after: .newItem) {
+            Button("Sync Library") { Task { await app.refresh() } }
+                .keyboardShortcut("r")
+        }
     }
 }

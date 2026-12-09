@@ -110,6 +110,7 @@ struct RootView: View {
         #else
             .toolbar { if let player = app.player { PlayerToolbar(player: player) } }
             .toolbar(removing: .title)  // the sidebar says where you are; the toolbar's middle is the player
+            .frame(minWidth: 960, minHeight: 600)  // the toolbar's player and the inspector beside the content
             .inspector(isPresented: $showsInspector) {
                 NowPlayingInspector()
                 .inspectorColumnWidth(min: 260, ideal: 320, max: 480)

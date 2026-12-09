@@ -2812,6 +2812,16 @@
         }
       }
     },
+    "Sync Library" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sincronizar biblioteca"
+          }
+        }
+      }
+    },
     "Sync Now" : {
       "localizations" : {
         "es" : {
