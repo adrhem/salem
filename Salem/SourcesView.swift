@@ -103,7 +103,7 @@ private struct SourceCard: View {
     var body: some View {
         let status = SourceStatus(of: summary.source, in: app.sync)
         VStack(alignment: .leading, spacing: 6) {
-            Label(summary.source.name, systemImage: summary.source.kind == .documents ? "iphone" : "server.rack")
+            Label(summary.source.name, systemImage: summary.source.kind == .documents ? deviceSymbol : "server.rack")
                 .font(.headline)
             StatusLine(status: status)
             Text(summary.line).font(.subheadline).foregroundStyle(.secondary)
@@ -763,4 +763,9 @@ private struct FolderBrowser: View {
             self.error = message(for: error)
         }
     }
+}
+
+/// The device the app runs on, for its own music: "On This iPad" beside an iPad.
+@MainActor private var deviceSymbol: String {
+    UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone"
 }

@@ -82,7 +82,7 @@ Then, once:
 2. Connect the iPhone by USB, unlock it and tap *Trust This Computer*.
 3. Turn on *Settings > Privacy & Security > Developer Mode* on the iPhone (it restarts), then confirm *Turn On* after unlocking.
 
-`make device` builds, installs and launches the app on the first connected iPhone or iPad (`DEVICE=<UDID>` picks another; `xcrun devicectl list devices` lists them). The first run registers the device on the team and creates the development certificate and profile. After that the iPhone can also be reached over Wi-Fi.
+`make device` builds, installs and launches the app on the first connected iPhone or iPad (`DEVICE=<UDID>` picks another; `xcrun devicectl list devices` lists them). The first run registers the device on the team and creates the development certificate and profile. After that the device can also be reached over Wi-Fi.
 
 ### Editor setup (VS Code)
 

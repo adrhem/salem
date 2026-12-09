@@ -104,6 +104,10 @@ struct RootView: View {
         .onChange(of: navigation.showsSyncSettings) { _, shows in
             if shows { (navigation.tab, showsNowPlaying) = (.settings, false) }
         }
+        // Search Library (⌘F) from Now Playing: the search is behind it.
+        .onChange(of: navigation.pendingSearch) { _, pending in
+            if pending != nil { showsNowPlaying = false }
+        }
         .environment(navigation)
         .focusedSceneValue(navigation)  // for the menu bar's commands (`AppCommands`)
         .tint(accent.color)
@@ -306,6 +310,7 @@ private struct NewPlaylistAlert: ViewModifier {
 
 private struct NoticeBanner: ViewModifier {
     let isActive: Bool
+    @MainActor private static var announced: UUID?
     @Environment(AppDelegate.self) private var app
     @Environment(Navigation.self) private var navigation
     @State private var shown: PlaybackController.Notice?
@@ -344,9 +349,12 @@ private struct NoticeBanner: ViewModifier {
             }
             .animation(.spring, value: shown)
             .onChange(of: app.player?.notice) { _, notice in
-                guard isActive else { return }  // shown, and announced, once
+                guard isActive else { return }  // shown once per window
                 shown = notice
-                if let notice { AccessibilityNotification.Announcement("\(notice.title). \(notice.detail)").post() }
+                // Announced once, though every window shows it: the player is the app's.
+                guard let notice, notice.id != Self.announced else { return }
+                Self.announced = notice.id
+                AccessibilityNotification.Announcement("\(notice.title). \(notice.detail)").post()
             }
             .task(id: shown?.id) {
                 guard shown != nil, (try? await Task.sleep(for: .seconds(4))) != nil else { return }
