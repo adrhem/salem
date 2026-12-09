@@ -437,12 +437,8 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
         if case .mostPlayed(let period) = player?.playlist?.source { period } else { picked }
     }
 
-    /// The source of the device's own Documents folder.
-    #if os(iOS)
-        static var deviceSourceName: String { String(localized: "On This iPhone") }
-    #else
-        static var deviceSourceName: String { String(localized: "On This Mac") }
-    #endif
+    /// The source of the device's own Documents folder: "On This iPad", "On This Mac" (the catalog's variations).
+    static var deviceSourceName: String { String(localized: "On This iPhone") }
 
     /// The servers paused in Sources, kept between launches (plan D15).
     private static let pausedKey = "sync.paused"

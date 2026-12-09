@@ -264,9 +264,25 @@ private struct AddServerSection: View {
     }
 }
 
-/// How to copy music into Documents by hand.
+/// How to copy music into Documents by hand. On the Mac, Documents is in the app's container: Finder opens it.
 private struct CopyFilesSection: View {
     var body: some View {
+        #if os(macOS)
+            Section {
+                Button("Show Salem's Folder in Finder", systemImage: "folder") {
+                    NSWorkspace.shared.open(URL.documentsDirectory)
+                }
+            } header: {
+                Text("Copy Files Directly")
+            } footer: {
+                Text("Drop folders into it.")
+            }
+        #else
+            ios
+        #endif
+    }
+
+    private var ios: some View {
         Section("Copy Files Directly") {
             Label {
                 Text("Copy with Finder")

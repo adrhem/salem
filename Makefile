@@ -149,10 +149,11 @@ lint: ## Lint Swift sources; fails on any warning
 
 # Translations (plan D28): one XLIFF per language, which a translator edits without Xcode (or Weblate, Crowdin). LANG
 # is also the shell's locale, so strings-export takes it only from the command line.
+# No -sdk: the export builds every platform the target supports, so a text only the Mac or only iOS shows isn't
+# marked stale.
 strings-export: generate ## Sync the String Catalogs with the code; write build/strings/<LANG>.xcloc (LANG=<code>)
 	@test "$(origin LANG)" = "command line" || { echo "Pass the language: make strings-export LANG=es"; exit 1; }
-	$(XCODEBUILD_BASE) -exportLocalizations -sdk iphonesimulator \
-		-localizationPath build/strings -exportLanguage $(LANG)
+	$(XCODEBUILD_BASE) -exportLocalizations -localizationPath build/strings -exportLanguage $(LANG)
 
 strings-import: generate ## Read translations into the String Catalogs (XLIFF=<.xliff or .xcloc>; default: build/strings)
 	@for f in $(or $(XLIFF),build/strings/*.xcloc); do \

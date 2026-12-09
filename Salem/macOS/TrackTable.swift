@@ -44,7 +44,7 @@ struct TrackTable: View {
             TableColumn("Title") { row in
                 Text(
                     row.track == nil
-                        ? String(localized: "Not on This Mac")
+                        ? String(localized: "Not on This iPhone")  // "Not on This Mac" (a variation)
                         : row.title ?? row.track?.title ?? String(localized: "Untitled")
                 )
                 .foregroundStyle(style(row))
