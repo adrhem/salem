@@ -12,12 +12,13 @@ A native, simple and stable music player for iPhone, iPad and Mac, built for lar
 - **Sync from your WebDAV or Subsonic server:** choose folders, keep them downloaded or play them on demand into a cache of the size you set. Files in two folders are stored once; Wi-Fi only if you want.
 - **Now Playing:** format and quality, AirPlay, embedded lyrics (synced when they carry timestamps; a tap on a line jumps to it), an oscilloscope and a spectrum in sync with what you hear.
 - **iPad and Mac:** a sidebar of shelves and playlists where there's room. On the Mac, a native app: the player in the toolbar, Now Playing in the inspector, tracks in tables, a mini player, and the output following each track's sample rate for a DAC.
+- **Your devices in sync:** servers, playlists, rules and plays travel between your iPhone, iPad and Mac through a folder on your WebDAV server, or a `.salem` file you export and import. Never the music; never a server of ours.
 - **In English and Spanish.**
 - **CarPlay:** the car's Now Playing with shuffle and repeat. Salem's own CarPlay screens are built and wait for Apple's entitlement.
 
 ## Coming soon
 
-- Sync between your devices: playlists, rules and plays, by file, WebDAV or iCloud
+- Sync between your devices through iCloud Drive
 - Apple Watch
 
 See [docs/plan.md](docs/plan.md) for the plan and the reasoning behind each decision.
