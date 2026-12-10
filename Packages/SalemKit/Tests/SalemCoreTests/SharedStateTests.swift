@@ -24,6 +24,10 @@ import Testing
             state.preferences[key] = Stamped(.string(name), stamp)
             state.identities[key] = ServerIdentity(
                 kind: "webdav", url: URL(string: "https://\(stamp.device.uuidString.prefix(1)).local"), user: nil)
+            state.queues[stamp.device.uuidString] = Stamped(
+                SharedQueue(
+                    playlist: key, tracks: [], order: [], position: 0, elapsed: stamp.date.timeIntervalSince1970),
+                stamp)
         }
         for device in devices where Bool.random(using: &random) {
             for track in ["x", "y"] where Bool.random(using: &random) {
@@ -59,7 +63,7 @@ import Testing
         let kept = state.keeping([.plays])
         #expect(kept.plays == state.plays && kept.identities == state.identities)
         #expect(kept.sources.isEmpty && kept.playlists.isEmpty && kept.hiddenFromAlbums.isEmpty)
-        #expect(kept.preferences.isEmpty)
+        #expect(kept.preferences.isEmpty && kept.queues.isEmpty)
         #expect(state.keeping(Set(SharedKind.allCases)) == state)
     }
 

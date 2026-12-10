@@ -425,7 +425,7 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
                 if phase == .interacting { clearsHeader = false }
             }
             .overlay(alignment: .trailing) {
-                if let index {
+                if let index, LetterIndex.isAvailable {
                     GeometryReader { geometry in
                         LetterIndex(
                             sections: descending ? IndexSection.all.reversed() : IndexSection.all,

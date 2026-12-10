@@ -106,6 +106,11 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
             watchMenuBarIcon()
         }
 
+        /// The Mac's scenes stay active while their windows show, so a return to Salem syncs here (plan D31).
+        func applicationDidBecomeActive(_ notification: Notification) {
+            syncOtherDevices()
+        }
+
         /// Quitting doesn't take the scenes to the background: save the second here (plan D10).
         func applicationWillTerminate(_ notification: Notification) {
             player?.save()
@@ -230,6 +235,7 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
                 matchSampleRate(of: player)
             #endif
             player.restore()  // after `startSync`: what plays next depends on what can be downloaded (plan D25)
+            sendPlaying(player)
         } catch {
             log.fault("Couldn't open the library: \(error)")
         }
@@ -608,25 +614,43 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
     /// What an import took, or Last Sync's, showing: in a sheet on iOS, a window on the Mac.
     var shownChanges: DevicesChanges?
     private var devicesSync: Task<Void, Never>?
-    /// Whether a sync with other devices is running: Sync Now shows it.
-    var isSyncingDevices: Bool { devicesSync != nil }
+    /// A send asked for while a sync ran: it goes after, so the last change here isn't left behind.
+    private var sendsAgain = false
+    /// Whether a sync with other devices is running, not a send: Sync Now shows it.
+    private(set) var isSyncingDevices = false
     var downloadSession: DownloadSession? { downloads }
 
     /// Syncs with other devices through the server chosen, if any: on launch, on each return to the foreground and on
-    /// leaving it, so a change made here waits there for the next device opened. One at a time.
+    /// leaving it, so a change made here waits there for the next device opened. One at a time. `sendOnly` leaves this
+    /// device's package without reading the others': what a track change or a pause sends while Now Playing syncs.
     ///
     /// ponytail: not a few seconds after each change, as D31 says; on leaving the app is enough while it's foreground
     /// to foreground. Debounce the library's changes if two devices open at once show stale.
-    func syncOtherDevices() {
-        guard devicesSync == nil, !isSynthetic else { return }
+    func syncOtherDevices(sendOnly: Bool = false) {
+        guard !isSynthetic else { return }
+        guard devicesSync == nil else {
+            if sendOnly { sendsAgain = true }
+            return
+        }
         let time = BackgroundTime("Devices sync", onExpiry: {})
+        isSyncingDevices = !sendOnly
         devicesSync = Task {
             defer {
                 time.end()
-                devicesSync = nil
+                (devicesSync, isSyncingDevices) = (nil, false)
+                if sendsAgain {
+                    sendsAgain = false
+                    syncOtherDevices(sendOnly: true)
+                }
             }
             do {
                 guard let place = try await devicesServer(), let database = scanner?.database else { return }
+                if sendOnly {
+                    try await database.send(
+                        through: place, preferences: sharedPreferences, now: .now, kinds: SharedKind.synced)
+                    (devicesSyncedAt, devicesFailure) = (.now, nil)
+                    return
+                }
                 let changes = try await database.sync(
                     through: place, preferences: sharedPreferences, now: .now, kinds: SharedKind.synced)
                 await take(changes)
@@ -635,6 +659,21 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
             } catch {
                 devicesFailure = message(for: error)
                 log.error("Devices sync: \(error)")
+            }
+        }
+    }
+
+    /// Sends what plays to other devices at each track change and pause, while Now Playing syncs (plan D31): the
+    /// next device opened carries on from there.
+    private func sendPlaying(_ player: PlaybackController) {
+        Task { [weak self] in
+            var last: (track: TrackID?, playing: Bool)?
+            for await (track, playing) in Observations({ (player.queue?.current, player.isPlaying) }) {
+                defer { last = (track, playing) }
+                guard let last, track != last.track || last.playing && !playing,
+                    SharedKind.synced.contains(.playback)
+                else { continue }
+                self?.syncOtherDevices(sendOnly: true)
             }
         }
     }

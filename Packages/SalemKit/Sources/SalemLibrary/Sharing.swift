@@ -9,9 +9,13 @@ extension LibraryDatabase {
     /// How long a play's date is shared: Most Played's longest period (D23). Older plays travel as counts.
     static let recentPlays: TimeInterval = 30 * 86_400
 
-    /// What this library shares, as of `now`.
+    /// What this library shares, as of `now`, with what it has loaded to play.
     public func sharedState(now: Date) async throws -> SharedState {
-        try await writer.read { try Self.sharedState(now: now, $0) }
+        try await writer.read { db in
+            var state = try Self.sharedState(now: now, db)
+            if let queue = try Self.sharedQueue(db) { state.queues[try Self.device(db).uuidString] = queue }
+            return state
+        }
     }
 
     /// This device's ID among those that share a library.
@@ -42,6 +46,15 @@ extension LibraryDatabase {
         public var changedAnything = false
         /// What changed, to tell the user.
         public var summary = Summary()
+        /// What another device played later than anything here, for the player to take if nothing plays.
+        public var queue: TakenQueue?
+    }
+
+    /// Another device's queue in this library's track IDs: the player reconciles it with the playlist's tracks here.
+    public struct TakenQueue: Equatable, Sendable {
+        public var source: PlaylistSource
+        public var state: QueueState
+        public var playedAt: Date
     }
 
     /// What another device's state changed here, to show after an import (plan D31): names where there are few,
@@ -252,6 +265,24 @@ extension LibraryDatabase {
             changes.summary.tracksWithNewPlays = played.count
             if !played.isEmpty { changes.changedAnything = true }
             try db.execute(sql: "DELETE FROM devicePlayDate WHERE playedAt < ?", arguments: [since])
+
+            // What another device played last, if later than anything played here. Taken, this device sends it on
+            // stamped as there, so it never comes back as newer.
+            let playedHere = try Double.fetchOne(db, sql: "SELECT MAX(playedAt) FROM playlistState") ?? -.infinity
+            if let newest = state.queues.filter({ $0.key != device.uuidString }).values.max(by: { $0.stamp < $1.stamp }
+            ),
+                let shared = newest.value, newest.stamp.date <= latest,
+                newest.stamp.date.timeIntervalSinceReferenceDate > playedHere,
+                let source = Self.playlistSource(sharedKey: shared.playlist, sources: sources)
+            {
+                // A track this library can't name keeps a name of its own, which the player's reconcile leaves out.
+                let trackIDs = try shared.tracks.enumerated().map { index, track in
+                    try Self.trackID(of: track, sources: sources, db) ?? "~?/\(index)"
+                }
+                let state = QueueState(
+                    trackIDs: trackIDs, order: shared.order, position: shared.position, elapsed: shared.elapsed)
+                changes.queue = TakenQueue(source: source, state: state, playedAt: newest.stamp.date)
+            }
             return changes
         }
     }
@@ -309,14 +340,8 @@ extension LibraryDatabase {
             else { continue }
             var shared = SharedPlaylist(rules: playlist.rules, listed: row["listed"], name: row["name"])
             if case .custom = playlist.source {
-                shared.tracks = (tracks[id] ?? []).map { track in
-                    if let (source, path) = Self.elsewhere(track) {
-                        return SharedTrack(id: nil, source: source, path: path)
-                    }
-                    let location = Blob.location(ofProvisional: track) ?? locations[track]
-                    return SharedTrack(
-                        id: Blob.isProvisional(track) ? nil : track,
-                        source: location.flatMap { sharedIDs[$0.sourceID] }, path: location?.path)
+                shared.tracks = (tracks[id] ?? []).map {
+                    Self.sharedTrack($0, at: locations[$0], sharedIDs: sharedIDs)
                 }
             }
             put(Stamped(shared, stamp), key, in: &state.playlists)
@@ -358,6 +383,35 @@ extension LibraryDatabase {
             }
         }
         return state
+    }
+
+    /// What this library has loaded to play: the playlist played last and its queue, stamped when it last played.
+    ///
+    /// ponytail: the queue goes whole, ~150 bytes a track before the zip's deflate, at each sync. Send only the rest of
+    /// the cycle if a 20,000-track shuffle makes syncs slow.
+    static func sharedQueue(_ db: Database) throws -> Stamped<SharedQueue>? {
+        guard let state = try PlaylistState.order(Column("playedAt").desc).fetchOne(db),
+            let playlist = try Playlist.fetchOne(db, id: state.playlistID),
+            !isOpened(playlist.source, try openedSourceIDs(db)),  // a file opened only to play stays here (D33)
+            let key = try sharedKey(of: playlist.source, db)
+        else { return nil }
+        var locations: [TrackID: (sourceID: SourceID, path: String)] = [:]
+        for row in try Row.fetchAll(
+            db,
+            sql: """
+                SELECT blobID, sourceID, MIN(path) FROM syncEntry
+                WHERE blobID IN (SELECT value FROM playlistState, json_each(queue, '$.trackIDs') WHERE playlistID = ?)
+                GROUP BY blobID
+                """, arguments: [state.playlistID])
+        {
+            locations[row[0]] = (row[1], row[2])
+        }
+        let sharedIDs = Dictionary(uniqueKeysWithValues: try sourceIDs(db).map { ($1, $0) })
+        let queue = SharedQueue(
+            playlist: key,
+            tracks: state.queue.trackIDs.map { sharedTrack($0, at: locations[$0], sharedIDs: sharedIDs) },
+            order: state.queue.order, position: state.queue.position, elapsed: state.queue.elapsed)
+        return Stamped(queue, Stamp(date: state.playedAt, device: try device(db)))
     }
 
     static func device(_ db: Database) throws -> UUID {
@@ -462,6 +516,17 @@ extension LibraryDatabase {
         }
         return shared == Source.documentsSharedID && track.id != nil
             ? track.id : Blob.provisionalID(sourceID: sourceID, path: path)
+    }
+
+    /// How every device names `track`, stored at `location` here if it was downloaded (plan D31).
+    static func sharedTrack(
+        _ track: TrackID, at location: (sourceID: SourceID, path: String)?, sharedIDs: [SourceID: String]
+    ) -> SharedTrack {
+        if let (source, path) = elsewhere(track) { return SharedTrack(id: nil, source: source, path: path) }
+        let location = Blob.location(ofProvisional: track) ?? location
+        return SharedTrack(
+            id: Blob.isProvisional(track) ? nil : track, source: location.flatMap { sharedIDs[$0.sourceID] },
+            path: location?.path)
     }
 
     /// The server and path of a custom playlist's track on a server this library hasn't got (`trackID(of:)`): a

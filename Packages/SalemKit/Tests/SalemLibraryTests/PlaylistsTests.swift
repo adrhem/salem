@@ -63,6 +63,22 @@ struct PlaylistsTests {
         #expect(try database.savedQueue(of: id) == queue)
     }
 
+    /// Other devices take the queue played latest (plan D31): a save that played nothing keeps when it last played.
+    @Test func onlyAPlayMovesWhenAQueueWasPlayed() throws {
+        let id = try #require(try database.playlist(for: .folder(sourceID: 1, path: "A")).id)
+        let queue = QueueState(trackIDs: ["x"], order: [0], position: 0, elapsed: 10)
+        func playedAt() throws -> Double? {
+            try database.writer.read { try Double.fetchOne($0, sql: "SELECT playedAt FROM playlistState") }
+        }
+        try database.save(queue, of: id, at: Date(timeIntervalSinceReferenceDate: 10))
+        try database.save(queue, of: id, at: nil)  // a restore, a rescan
+        try database.saveElapsed(10, of: id, at: Date(timeIntervalSinceReferenceDate: 20))  // paused
+        try database.saveElapsed(15, of: id, at: nil)
+        #expect(try playedAt() == 10 && database.savedQueue(of: id)?.elapsed == 15)
+        try database.saveElapsed(20, of: id, at: Date(timeIntervalSinceReferenceDate: 30))
+        #expect(try playedAt() == 30)
+    }
+
     @Test func aPlaylistIsSavedOnlyOnceCreated() throws {
         #expect(try database.savedPlaylist(for: .folder(sourceID: 1, path: "A")) == nil)
         let created = try database.playlist(for: .folder(sourceID: 1, path: "A"), rules: PlaybackRules(shuffle: true))

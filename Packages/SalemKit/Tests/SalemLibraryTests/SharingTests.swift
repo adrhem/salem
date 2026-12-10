@@ -293,4 +293,36 @@ struct SharingTests {
         try await mac.apply(state, now: now)
         #expect(try await mac.sharedState(now: now).playlists.values.first?.value?.tracks == [track])
     }
+
+    /// What the phone played last reaches the Mac in the Mac's IDs, if later than anything the Mac played.
+    @Test func whatPlaysOnOneDeviceIsTakenOnAnother() async throws {
+        let rock = try #require(try phone.playlist(for: .folder(sourceID: server.id!, path: "Rock")).id)
+        let queue = QueueState(trackIDs: ["a1", "a2"], order: [1, 0], position: 1, elapsed: 42)
+        try phone.save(queue, of: rock, at: now.addingTimeInterval(-60))
+        try await mac.apply(try await phone.sharedState(now: now), now: now)
+        let id = try await macListsTheServer()
+
+        let taken = try #require(try await mac.apply(try await phone.sharedState(now: now), now: now).queue)
+        #expect(taken.source == .folder(sourceID: id, path: "Rock"))
+        #expect(taken.state.trackIDs == ["~\(id)/Rock/A/1.flac", "~\(id)/Rock/A/2.flac"])
+        #expect((taken.state.order, taken.state.position, taken.state.elapsed) == ([1, 0], 1, 42))
+        #expect(taken.playedAt == now.addingTimeInterval(-60))
+
+        // Played on the Mac since: the phone's isn't newer.
+        let album = try #require(try mac.playlist(for: .album(id: "x")).id)
+        try mac.save(queue, of: album, at: now)
+        #expect(try await mac.apply(try await phone.sharedState(now: now), now: now).queue == nil)
+    }
+
+    /// A queue of a server this device hasn't got isn't taken; nor one of a file opened only to play (D33).
+    @Test func aQueueOfAServerNotHereIsntTaken() async throws {
+        let rock = try #require(try phone.playlist(for: .folder(sourceID: server.id!, path: "Rock")).id)
+        try phone.save(QueueState(trackIDs: ["a1"], order: [0], position: 0, elapsed: 0), of: rock, at: now)
+        #expect(try await mac.apply(try await phone.sharedState(now: now).keeping([.playback]), now: now).queue == nil)
+
+        let opened = try await phone.openedSource(named: "Opened")
+        let played = try #require(try phone.playlist(for: .folder(sourceID: opened.id!, path: "")).id)
+        try phone.save(QueueState(trackIDs: ["a1"], order: [0], position: 0, elapsed: 0), of: played, at: now)
+        #expect(try await phone.sharedState(now: now).queues.isEmpty)
+    }
 }

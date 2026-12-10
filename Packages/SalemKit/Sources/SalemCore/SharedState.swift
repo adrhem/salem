@@ -66,7 +66,7 @@ public struct ServerIdentity: Codable, Hashable, Comparable, Sendable {
 
 /// What each device picks to sync or not (plan D31), a row of the table each.
 public enum SharedKind: String, CaseIterable, Sendable {
-    case servers, playlists, plays, settings
+    case servers, playlists, plays, playback, settings
 }
 
 /// A playlist as every device shares it: its rules, whether it's on the shelf, and a custom one's name and tracks.
@@ -97,6 +97,25 @@ public struct SharedTrack: Codable, Hashable, Sendable {
         self.id = id
         self.source = source
         self.path = path
+    }
+}
+
+/// What a device has loaded to play, so another one carries on from there (plan D31): its playlist's shared key and
+/// queue, the tracks named as a custom playlist's are.
+public struct SharedQueue: Codable, Equatable, Sendable {
+    public var playlist: String
+    /// Natural order, as `QueueState.trackIDs`.
+    public var tracks: [SharedTrack]
+    public var order: [Int]
+    public var position: Int
+    public var elapsed: TimeInterval
+
+    public init(playlist: String, tracks: [SharedTrack], order: [Int], position: Int, elapsed: TimeInterval) {
+        self.playlist = playlist
+        self.tracks = tracks
+        self.order = order
+        self.position = position
+        self.elapsed = elapsed
     }
 }
 
@@ -164,6 +183,8 @@ public struct SharedState: Codable, Equatable, Sendable {
     public var plays: [String: [TrackID: DevicePlays]] = [:]
     /// Every server's identity by its UUID, which travels even while servers don't.
     public var identities: [String: ServerIdentity] = [:]
+    /// What each device has loaded to play, by device UUID, stamped when it last played.
+    public var queues: [String: Stamped<SharedQueue>] = [:]
 
     public init() {}
 
@@ -174,6 +195,7 @@ public struct SharedState: Codable, Equatable, Sendable {
         if !kinds.contains(.servers) { kept.sources = [:] }
         if !kinds.contains(.playlists) { (kept.playlists, kept.hiddenFromAlbums) = ([:], [:]) }
         if !kinds.contains(.plays) { kept.plays = [:] }
+        if !kinds.contains(.playback) { kept.queues = [:] }
         if !kinds.contains(.settings) { kept.preferences = [:] }
         return kept
     }
@@ -187,6 +209,7 @@ public struct SharedState: Codable, Equatable, Sendable {
         merged.plays = plays.merging(other.plays) { $0.merging($1) { $0.merging($1) } }
         // An identity has no stamp: an address edited on one device and not yet on another picks the same one on all.
         merged.identities = identities.merging(other.identities) { max($0, $1) }
+        merged.queues = Self.latest(queues, other.queues)
         return merged
     }
 

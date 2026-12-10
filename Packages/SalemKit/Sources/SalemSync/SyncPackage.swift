@@ -23,6 +23,7 @@ public struct SyncPackage: Equatable, Sendable {
     /// The parts this version reads; others are skipped unread.
     static let partNames: Set<String> = [
         "sources.json", "playlists.json", "hiddenFromAlbums.json", "preferences.json", "plays.json", "servers.json",
+        "queues.json",
     ]
 
     public init(device: UUID, date: Date, state: SharedState) {
@@ -50,6 +51,7 @@ public struct SyncPackage: Equatable, Sendable {
             ("plays.json", try encoder.encode(state.plays)),
             // Every server's identity, even while servers don't sync: older readers skip it.
             ("servers.json", try encoder.encode(state.identities)),
+            ("queues.json", try encoder.encode(state.queues)),
         ]
         encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
         encoder.dateEncodingStrategy = .iso8601
@@ -78,6 +80,7 @@ public struct SyncPackage: Equatable, Sendable {
         state.preferences = try part("preferences.json", state.preferences)
         state.plays = try part("plays.json", state.plays)
         state.identities = try part("servers.json", state.identities)
+        state.queues = try part("queues.json", state.queues)
         self.init(device: manifest.device, date: manifest.date, state: state)
     }
 }
@@ -123,5 +126,16 @@ extension LibraryDatabase {
         let (package, changes) = try await sync(with: others, preferences: preferences, now: now, kinds: kinds)
         try await place.write(try package.data(), of: device)
         return changes
+    }
+
+    /// Leaves this device's package in `place` without reading the others': what a track change or a pause sends.
+    public func send(
+        through place: some DevicePackages, preferences: [String: PreferenceValue], now: Date,
+        kinds: Set<SharedKind> = Set(SharedKind.allCases)
+    ) async throws {
+        try await notePreferences(preferences, now: now)
+        let package = SyncPackage(
+            device: try await deviceID(), date: now, state: try await sharedState(now: now).keeping(kinds))
+        try await place.write(try package.data(), of: package.device)
     }
 }

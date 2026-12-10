@@ -19,6 +19,10 @@ import Testing
         state.preferences["accentColor"] = Stamped(.string("blue"), stamp)
         state.plays["d"] = ["a1": DevicePlays(count: 2, last: now, recent: [now])]
         state.identities["s"] = ServerIdentity(kind: "webdav", url: URL(string: "https://nas.local"), user: "me")
+        state.queues["d"] = Stamped(
+            SharedQueue(
+                playlist: "album/x", tracks: [SharedTrack(id: "a1", source: "s", path: "A/1.flac")], order: [0],
+                position: 0, elapsed: 12.5), stamp)
         let package = SyncPackage(device: UUID(), date: now, state: state)
         #expect(try SyncPackage(data: package.data()) == package)
     }

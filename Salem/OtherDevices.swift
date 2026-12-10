@@ -79,6 +79,17 @@ extension AppDelegate {
             }
         }
         if changes.changedAnything { await otherDevicesChanged(changes) }
+        if let queue = changes.queue { await take(queue) }
+    }
+
+    /// What another device played later than anything here: the player takes it if nothing plays (plan D31).
+    private func take(_ queue: LibraryDatabase.TakenQueue) async {
+        guard let player, let database = scanner?.database else { return }
+        let rules = (try? database.savedPlaylist(for: queue.source))?.rules ?? .appDefaults
+        guard
+            let trackIDs = try? await database.trackIDs(of: queue.source, includeSubfolders: rules.includeSubfolders)
+        else { return }
+        player.take(queue.state, of: queue.source, playedAt: queue.playedAt, trackIDs: trackIDs)
     }
 
     /// The server other devices sync through, if one was chosen and it's still a WebDAV server here.
@@ -301,13 +312,14 @@ struct DevicesChangesView: View {
 }
 
 extension SharedKind {
-    /// Settings › Sync: whether this device syncs this kind with others (plan D31), on unless turned off. Each
-    /// device's own, never shared.
+    /// Settings › Sync: whether this device syncs this kind with others (plan D31). Each device's own, never shared.
     var defaultsKey: String { "devices.sync.\(rawValue)" }
+    /// Every kind syncs unless turned off, but Now Playing: off unless turned on (D31).
+    var syncsByDefault: Bool { self != .playback }
 
     /// The kinds this device syncs with others.
     static var synced: Set<SharedKind> {
-        Set(allCases.filter { UserDefaults.standard.object(forKey: $0.defaultsKey) as? Bool ?? true })
+        Set(allCases.filter { UserDefaults.standard.object(forKey: $0.defaultsKey) as? Bool ?? $0.syncsByDefault })
     }
 
     var title: LocalizedStringKey {
@@ -315,6 +327,7 @@ extension SharedKind {
         case .servers: "Servers"
         case .playlists: "Playlists"
         case .plays: "Plays"
+        case .playback: "Now Playing"
         case .settings: "Settings"
         }
     }
@@ -344,7 +357,7 @@ private struct KindToggle: View {
 
     init(kind: SharedKind) {
         self.kind = kind
-        _isOn = AppStorage(wrappedValue: true, kind.defaultsKey)
+        _isOn = AppStorage(wrappedValue: kind.syncsByDefault, kind.defaultsKey)
     }
 
     var body: some View {

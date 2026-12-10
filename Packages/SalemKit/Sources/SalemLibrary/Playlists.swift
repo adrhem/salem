@@ -356,17 +356,34 @@ extension LibraryDatabase {
         try writer.read { try PlaylistState.exists($0, key: playlistID) }
     }
 
-    public func save(_ queue: QueueState, of playlistID: Int64, at date: Date) throws {
-        try writer.write { try PlaylistState(playlistID: playlistID, queue: queue, playedAt: date).save($0) }
+    /// Saves a playlist's queue, played at `date`; nil keeps when it was last played (a restore, a rescan): other
+    /// devices take the queue played latest (plan D31).
+    public func save(_ queue: QueueState, of playlistID: Int64, at date: Date?) throws {
+        try writer.write { db in
+            let playedAt =
+                try date
+                ?? Double.fetchOne(
+                    db, sql: "SELECT playedAt FROM playlistState WHERE playlistID = ?", arguments: [playlistID]
+                ).map(Date.init(timeIntervalSinceReferenceDate:)) ?? .now
+            try PlaylistState(playlistID: playlistID, queue: queue, playedAt: playedAt).save(db)
+        }
     }
 
-    /// Updates only the second inside the current track of a saved queue: what the periodic save writes.
-    public func saveElapsed(_ elapsed: TimeInterval, of playlistID: Int64, at date: Date) throws {
+    /// Updates only the second inside the current track of a saved queue: what the periodic save writes. It played at
+    /// `date` only if the second moved: a save while paused leaves when it was last played; so does nil.
+    public func saveElapsed(_ elapsed: TimeInterval, of playlistID: Int64, at date: Date?) throws {
         try writer.write { db in
             try db.execute(
-                sql:
-                    "UPDATE playlistState SET queue = json_set(queue, '$.elapsed', ?), playedAt = ? WHERE playlistID = ?",
-                arguments: [elapsed, date.timeIntervalSinceReferenceDate, playlistID])
+                sql: """
+                    UPDATE playlistState SET queue = json_set(queue, '$.elapsed', ?),
+                        playedAt = CASE WHEN ? IS NULL OR ABS(json_extract(queue, '$.elapsed') - ?) < 0.5
+                            THEN playedAt ELSE ? END
+                    WHERE playlistID = ?
+                    """,
+                arguments: [
+                    elapsed, date?.timeIntervalSinceReferenceDate, elapsed, date?.timeIntervalSinceReferenceDate,
+                    playlistID,
+                ])
         }
     }
 

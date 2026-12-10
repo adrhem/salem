@@ -19,6 +19,13 @@ public struct QueueState: Codable, Equatable, Sendable {
     /// Seconds into the current track.
     public var elapsed: TimeInterval
 
+    /// A queue as another device left it (plan D31).
+    public init(trackIDs: [TrackID], order: [Int], position: Int, elapsed: TimeInterval) {
+        (self.trackIDs, self.order, self.position, self.elapsed) = (trackIDs, order, position, elapsed)
+        lastPlayed = nil
+        lastPlayed = current
+    }
+
     /// A queue at the start of its first cycle: natural order, or a random one when shuffle is on.
     public init(
         trackIDs: [TrackID], rules: PlaybackRules, plays: [TrackID: Int] = [:],
