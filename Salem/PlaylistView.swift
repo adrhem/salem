@@ -71,7 +71,7 @@ struct FolderView: View {
                 RulesButton(source: .folder(folder), title: title)
                 Menu("More", systemImage: "ellipsis") {
                     AddToPlaylistMenu(addition: .playlist(.folder(folder)))
-                    KeepDownloadedToggle(source: .folder(folder))
+                    KeepDownloadedToggle(app: app, source: .folder(folder))
                 }
             }
         }
@@ -200,7 +200,7 @@ struct AlbumView: View {
                 RulesButton(source: .album(id: id), title: album?.title ?? "")
                 Menu("More", systemImage: "ellipsis") {
                     AddToPlaylistMenu(addition: .playlist(.album(id: id)))
-                    KeepDownloadedToggle(source: .album(id: id))
+                    KeepDownloadedToggle(app: app, source: .album(id: id))
                 }
             }
         }
@@ -307,7 +307,7 @@ struct CustomPlaylistView: View {
             ToolbarItemGroup(placement: .trailing) {
                 RulesButton(source: source, title: title)
                 Menu("More", systemImage: "ellipsis") {
-                    KeepDownloadedToggle(source: source)
+                    KeepDownloadedToggle(app: app, source: source)
                     Divider()
                     Button("Rename…", systemImage: "pencil") { renaming = true }
                     Button("Delete Playlist…", systemImage: "trash", role: .destructive) { deleting = true }

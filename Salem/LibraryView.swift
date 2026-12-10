@@ -519,7 +519,7 @@ struct PlaylistTile: View {
                 Button("Play", systemImage: "play.fill") { Task { await app.play(summary.source) } }
                 Button("Shuffle", systemImage: "shuffle") { Task { await app.shuffle(summary.source) } }
                 AddToPlaylistMenu(addition: .playlist(summary.source), excluding: summary.source)
-                KeepDownloadedToggle(source: summary.source)
+                KeepDownloadedToggle(app: app, source: summary.source)
                 if case .custom = summary.source {
                     Divider()
                     Button("Rename…", systemImage: "pencil") { renaming = true }

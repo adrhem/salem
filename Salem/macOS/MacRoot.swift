@@ -119,7 +119,7 @@ private struct SidebarPlaylist: View {
         .contextMenu {
             Button("Play", systemImage: "play.fill") { Task { await app.play(playlist.source) } }
             Button("Shuffle", systemImage: "shuffle") { Task { await app.shuffle(playlist.source) } }
-            KeepDownloadedToggle(source: playlist.source)
+            KeepDownloadedToggle(app: app, source: playlist.source)
             Divider()
             if case .custom = playlist.source {
                 Button("Rename…", systemImage: "pencil") { renaming = true }
