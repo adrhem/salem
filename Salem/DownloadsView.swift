@@ -79,14 +79,14 @@ struct DownloadsView: View {
                 LabeledContent("Downloaded") {
                     HStack {
                         Text(keptBytes.formatted(.byteCount(style: .file)))
-                        removeAllButton.labelStyle(.iconOnly).buttonStyle(.borderless).foregroundStyle(.red)
+                        removeAllButton.labelStyle(.iconOnly).buttonStyle(.borderless)
                             .help("Remove All Downloads")
                     }
                 }
                 LabeledContent("In Cache") {
                     HStack {
                         Text(cacheUsed.formatted(.byteCount(style: .file)))
-                        clearCacheButton.labelStyle(.iconOnly).buttonStyle(.borderless).foregroundStyle(.red)
+                        clearCacheButton.labelStyle(.iconOnly).buttonStyle(.borderless)
                             .help("Clear Cache")
                     }
                 }
@@ -114,7 +114,8 @@ struct DownloadsView: View {
 
     private var clearCacheButton: some View {
         Button("Clear Cache", systemImage: "trash", role: .destructive) { clearing = true }
-            .tint(.red)  // red whatever the accent
+            .tint(.red)  // red whatever the accent: the text with the tint, the icon with the style
+            .foregroundStyle(.red)
             .disabled(cacheUsed == 0)
             .confirmationDialog(
                 "Tracks download again as they play. The one playing and the next two stay.",
@@ -127,6 +128,7 @@ struct DownloadsView: View {
     private var removeAllButton: some View {
         Button("Remove All Downloads", systemImage: "trash", role: .destructive) { removingAll = true }
             .tint(.red)
+            .foregroundStyle(.red)
             .disabled(app.kept.isEmpty && cacheUsed == 0)
             .confirmationDialog(
                 "Everything plays from its server again, downloaded as it plays.",

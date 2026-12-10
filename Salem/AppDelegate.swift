@@ -125,6 +125,27 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
         }
     #else
         /// Before the first window, as on iOS: its views read the player.
+        /// A profile's name on a red tag over the Dock icon while it runs. Drawn, since the Dock's own badge didn't show.
+        func applicationDidFinishLaunching(_ notification: Notification) {
+            guard let profile = Self.profile else { return }
+            nonisolated(unsafe) let icon = NSApp.applicationIconImage ?? NSImage()
+            let side = icon.size.height
+            let tag = NSAttributedString(
+                string: profile.uppercased(),
+                attributes: [.font: NSFont.boldSystemFont(ofSize: side * 0.16), .foregroundColor: NSColor.white])
+            NSApp.applicationIconImage = NSImage(size: icon.size, flipped: false) { rect in
+                icon.draw(in: rect)
+                let text = tag.size()
+                let capsule = NSRect(
+                    x: (rect.width - text.width) / 2 - side * 0.05, y: side * 0.04,
+                    width: text.width + side * 0.1, height: text.height + side * 0.02)
+                NSColor.systemRed.setFill()
+                NSBezierPath(roundedRect: capsule, xRadius: capsule.height / 2, yRadius: capsule.height / 2).fill()
+                tag.draw(at: NSPoint(x: capsule.minX + side * 0.05, y: capsule.minY + side * 0.01))
+                return true
+            }
+        }
+
         func applicationWillFinishLaunching(_ notification: Notification) {
             launch()
             watchMenuBarIcon()
@@ -216,9 +237,6 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
 
     private func launch() {
         Self.shared = self
-        #if os(macOS)
-            NSApp.dockTile.badgeLabel = Self.profile  // which profile is open, on its Dock icon
-        #endif
         do {
             // Application Support/Library: library.sqlite, blobs/ (the audio) and artwork/.
             let library = URL.applicationSupportDirectory.appending(
