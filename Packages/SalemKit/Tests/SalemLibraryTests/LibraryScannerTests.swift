@@ -49,6 +49,50 @@ struct LibraryScannerTests {
         #expect(try await contents().paths == ["Album/Inbox/b.flac"])
     }
 
+    /// A file opened only to play (plan D33) plays from its own playlist but stays out of the library: lists, search,
+    /// plays, the cache, other devices. Opening others replaces it; one also in the library keeps its file.
+    @Test func aFileOpenedToPlayStaysOutOfTheLibrary() async throws {
+        let database = scanner.database
+        try put("tagged.flac", at: "Album/01.flac")
+        _ = try await scanner.scan(documents)
+        let documentsID = try #require(try await database.documentsSource().id)
+        let inLibrary = try #require(try database.trackID(sourceID: documentsID, path: "Album/01.flac"))
+
+        let (sourceID, paths, failures) = try await scanner.open(
+            [try fixture("tagged.flac"), try fixture("tagged.m4a")], sourceName: "Opened")
+        #expect(paths == ["tagged.flac", "tagged.m4a"] && failures.isEmpty)
+        #expect(try database.trackID(sourceID: sourceID, path: "tagged.flac") == inLibrary)
+        let opened = try #require(try database.trackID(sourceID: sourceID, path: "tagged.m4a"))
+
+        #expect(try await database.sources().map(\.kind) == [.documents])
+        #expect(try await database.sourcesWithFiles().map(\.kind) == [.documents])
+        #expect(try await !database.search("Tíme").tracks.contains { $0.blobID == opened })
+        let albumTracks = try await database.writer.read {
+            try String.fetchAll($0, sql: "SELECT blobID FROM track WHERE \(Track.formsAlbum)")
+        }
+        #expect(albumTracks == [inLibrary])
+        #expect(try await database.allFolders().allSatisfy { $0.sourceID != sourceID })
+        #expect(try await database.folder(of: inLibrary)?.sourceID == documentsID)
+
+        try database.recordPlay(of: opened, at: .now)
+        try database.recordPlay(of: inLibrary, at: .now)
+        #expect(try database.allPlays() == [inLibrary: 1])
+
+        let playlist = try #require(try database.playlist(for: .folder(sourceID: sourceID, path: "")).id)
+        var rng = SplitMix64(seed: 1)
+        try database.save(
+            QueueState(trackIDs: [opened], rules: PlaybackRules(), using: &rng), of: playlist, at: .now)
+        #expect(try await database.recentlyPlayed().isEmpty)
+        #expect(try await scanner.cachedTracks().isEmpty)
+        let shared = try await database.sharedState(now: .now)
+        #expect(shared.sources.isEmpty && shared.playlists.isEmpty)
+
+        _ = try await scanner.open([try fixture("tagged.mp3")], sourceName: "Opened")
+        #expect(try await database.syncEntries(of: sourceID).map(\.path) == ["tagged.mp3"])
+        _ = try await scanner.scan(documents)  // its sweep deletes what nothing points to anymore
+        #expect(try database.blob(opened) == nil && database.blob(inLibrary)?.stored == true)
+    }
+
     @Test func aSecondScanWithoutChangesDoesNothing() async throws {
         try put("tagged.flac", at: "a.flac")
         _ = try await scanner.scan(documents)

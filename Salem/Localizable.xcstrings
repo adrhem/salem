@@ -2402,6 +2402,16 @@
         }
       }
     },
+    "Opened Files" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Archivos abiertos"
+          }
+        }
+      }
+    },
     "Opens Now Playing" : {
       "localizations" : {
         "es" : {
@@ -3041,6 +3051,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mostrar portada"
+          }
+        }
+      }
+    },
+    "Show in Finder" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar en Finder"
           }
         }
       }

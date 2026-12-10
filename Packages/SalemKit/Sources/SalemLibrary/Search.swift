@@ -50,7 +50,7 @@ extension LibraryDatabase {
                 db,
                 sql: """
                     SELECT track.* FROM track JOIN trackFTS ON trackFTS.rowid = track.rowid
-                    WHERE trackFTS MATCH ? ORDER BY trackFTS.rank LIMIT ?
+                    WHERE trackFTS MATCH ? AND \(Track.inLibrary) ORDER BY trackFTS.rank LIMIT ?
                     """, arguments: [pattern, limit])
             return results
         }
@@ -98,7 +98,8 @@ extension LibraryDatabase {
     public func allFolders() async throws -> [Folder] {
         try await writer.read { db in
             var folders = Set<Folder>()
-            let rows = try Row.fetchCursor(db, sql: "SELECT sourceID, path FROM syncEntry")
+            let rows = try Row.fetchCursor(
+                db, sql: "SELECT sourceID, path FROM syncEntry WHERE sourceID NOT IN \(Source.openedIDs)")
             while let row = try rows.next() {
                 let (sourceID, path): (SourceID, String) = (row[0], row[1])
                 var end = path.lastIndex(of: "/")

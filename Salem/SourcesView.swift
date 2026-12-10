@@ -157,6 +157,12 @@ private struct SourceMenu: View {
             Task { await app.sync?.sync(source, retryingFailures: true) }
         }
         .disabled(status.isSyncing || status.action == .resume)
+        #if os(macOS)
+            // Where to add or delete what's in it by hand, Received included.
+            if source.kind == .documents {
+                Button("Show in Finder", systemImage: "folder") { NSWorkspace.shared.open(URL.documentsDirectory) }
+            }
+        #endif
         if source.kind != .documents {
             PauseButton(source: source)
             Divider()

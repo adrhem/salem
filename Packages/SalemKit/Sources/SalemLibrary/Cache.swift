@@ -28,7 +28,7 @@ extension LibraryScanner {
                     LEFT JOIN trackPlay ON trackPlay.blobID = blob.id
                     WHERE blob.stored AND EXISTS (SELECT 1 FROM syncEntry WHERE blobID = blob.id) AND NOT EXISTS (
                         SELECT 1 FROM syncEntry JOIN source ON source.id = syncEntry.sourceID
-                        WHERE syncEntry.blobID = blob.id AND (source.kind = 'documents' OR EXISTS (
+                        WHERE syncEntry.blobID = blob.id AND (source.kind IN ('documents', 'opened') OR EXISTS (
                             SELECT 1 FROM json_each(source.keptFolders) AS kept
                             WHERE kept.value = '' OR syncEntry.path = kept.value
                                 OR substr(syncEntry.path, 1, length(kept.value) + 1) = kept.value || '/')))

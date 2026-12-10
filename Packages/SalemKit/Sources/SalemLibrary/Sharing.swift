@@ -245,7 +245,8 @@ extension LibraryDatabase {
 
     static func sharedState(now: Date, _ db: Database) throws -> SharedState {
         var state = SharedState()
-        let sources = try Source.fetchAll(db)
+        // Not the files opened only to play (plan D33): neither the source nor its playlist travels.
+        let sources = try Source.filter(sql: "kind != 'opened'").fetchAll(db)
         let sharedIDs = Dictionary(uniqueKeysWithValues: sources.compactMap { s in s.id.map { ($0, s.sharedID) } })
         let stamps = try Row.fetchAll(db, sql: "SELECT * FROM tombstone")
         for row in stamps {
@@ -263,7 +264,7 @@ extension LibraryDatabase {
             if records[key].map({ record.stamp > $0.stamp }) ?? true { records[key] = record }
         }
 
-        for row in try Row.fetchAll(db, sql: "SELECT * FROM source WHERE kind != 'documents'") {
+        for row in try Row.fetchAll(db, sql: "SELECT * FROM source WHERE kind NOT IN ('documents', 'opened')") {
             let source = try Source(row: row)
             guard let stamp = try Self.stamp(of: row) else { continue }
             let shared = SharedSource(

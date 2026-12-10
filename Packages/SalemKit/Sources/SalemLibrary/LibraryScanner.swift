@@ -164,6 +164,42 @@ public struct LibraryScanner: Sendable {
         return try await importFile(file, sourceID: sourceID, marker: Self.marker(after: previous?.reason))
     }
 
+    /// Files opened in Salem only to play them (plan D33): imported into the hidden `opened` source in place of those
+    /// opened before, whose blobs go at the next sweep unless the library has them too. Each one's path there is its
+    /// name, numbered when two share it. Returns the source, the paths imported in order, and the failures.
+    /// `@concurrent`, as `scan`.
+    @concurrent
+    public func open(
+        _ urls: [URL], sourceName: String
+    ) async throws -> (sourceID: SourceID, paths: [String], failures: [Failure]) {
+        let sourceID = try await database.openedSource(named: sourceName).id!
+        try await database.removeEntries(try await database.syncEntries(of: sourceID).map(\.path), of: sourceID)
+        var (paths, failures, names) = ([String](), [Failure](), Set<String>())
+        for url in urls {
+            var path = url.lastPathComponent
+            var number = 1
+            while !names.insert(path).inserted {
+                number += 1
+                path = "\(url.deletingPathExtension().lastPathComponent) \(number).\(url.pathExtension)"
+            }
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            guard let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]),
+                let size = values.fileSize, let modified = values.contentModificationDate
+            else {
+                failures.append(Failure(path: path, reason: .damaged))
+                continue
+            }
+            let file = File(url: url, path: path, size: Int64(size), modified: modified)
+            if let failure = try await importAlone(file, sourceID: sourceID) {
+                failures.append(failure)
+            } else {
+                paths.append(path)
+            }
+        }
+        return (sourceID, paths, failures)
+    }
+
     /// Enters `file`, still on its server, in the library without its audio (plan D25): a provisional track, its tags
     /// and cover read from ranges of the file through `read`. Its first download promotes it to its SHA-256 (`point`).
     /// Nil when it was added; its failure otherwise, skipped until it changes as `importAlone`'s. A wrong password or

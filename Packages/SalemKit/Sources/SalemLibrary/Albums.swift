@@ -68,17 +68,23 @@ public enum AlbumOrder: String, CaseIterable, Sendable {
 extension Track {
     /// SQL over `track`: whether it's part of its album (plan D19). Not when every copy of it is under a folder hidden
     /// from albums: a playlist kept as a folder doesn't make an album of each song in it, and a song also stored
-    /// under its album's folder stays in that album.
+    /// under its album's folder stays in that album. A file opened only to play (plan D33) is hidden as well.
     static let formsAlbum: String = {
         let hidden = """
-            EXISTS (SELECT 1 FROM hiddenFromAlbums h WHERE h.sourceID = e.sourceID
-              AND (h.path = '' OR substr(e.path, 1, length(h.path) + 1) = h.path || '/'))
+            (e.sourceID IN \(Source.openedIDs) OR EXISTS (SELECT 1 FROM hiddenFromAlbums h WHERE h.sourceID = e.sourceID
+              AND (h.path = '' OR substr(e.path, 1, length(h.path) + 1) = h.path || '/')))
             """
         return """
             (NOT EXISTS (SELECT 1 FROM syncEntry e WHERE e.blobID = track.blobID AND \(hidden))
               OR EXISTS (SELECT 1 FROM syncEntry e WHERE e.blobID = track.blobID AND NOT \(hidden)))
             """
     }()
+
+    /// SQL over `track`: whether it's in the library, not only a file opened to play (plan D33).
+    static let inLibrary = """
+        (NOT EXISTS (SELECT 1 FROM syncEntry e WHERE e.blobID = track.blobID AND e.sourceID IN \(Source.openedIDs))
+          OR EXISTS (SELECT 1 FROM syncEntry e WHERE e.blobID = track.blobID AND e.sourceID NOT IN \(Source.openedIDs)))
+        """
 }
 
 extension LibraryDatabase {

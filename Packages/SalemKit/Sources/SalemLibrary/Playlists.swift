@@ -96,9 +96,12 @@ extension LibraryDatabase {
                     SELECT playlist.* FROM playlist JOIN playlistState ON playlistState.playlistID = playlist.id
                     ORDER BY playlistState.playedAt DESC
                     """)
+            let opened = try Self.openedSourceIDs(db)
             var summaries: [PlaylistSummary] = []
             while summaries.count < limit, let playlist = try playlists.next() {
-                if let summary = try Self.summary(of: playlist.source, db) { summaries.append(summary) }
+                if !Self.isOpened(playlist.source, opened), let summary = try Self.summary(of: playlist.source, db) {
+                    summaries.append(summary)
+                }
             }
             return summaries
         }
@@ -108,14 +111,24 @@ extension LibraryDatabase {
     /// folder or album is gone are left out.
     public func listedPlaylists() async throws -> [PlaylistSummary] {
         try await writer.read { db in
-            try Playlist.fetchAll(
+            let opened = try Self.openedSourceIDs(db)
+            return try Playlist.fetchAll(
                 db,
                 sql: """
                     SELECT playlist.* FROM playlist LEFT JOIN playlistState ON playlistState.playlistID = playlist.id
                     WHERE playlist.listed ORDER BY playlistState.playedAt DESC NULLS LAST, playlist.id DESC
                     """
-            ).compactMap { try Self.summary(of: $0.source, db) }
+            ).compactMap { Self.isOpened($0.source, opened) ? nil : try Self.summary(of: $0.source, db) }
         }
+    }
+
+    static func openedSourceIDs(_ db: Database) throws -> Set<SourceID> {
+        Set(try SourceID.fetchAll(db, sql: "SELECT id FROM source WHERE kind = 'opened'"))
+    }
+
+    /// Whether `source` is the playlist of files opened only to play (plan D33): left out of every list.
+    static func isOpened(_ source: PlaylistSource, _ opened: Set<SourceID>) -> Bool {
+        if case .folder(let sourceID, _) = source { opened.contains(sourceID) } else { false }
     }
 
     /// The sources of the playlists on the Playlists shelf, gone or not: what menus offer to add or remove.
@@ -134,7 +147,11 @@ extension LibraryDatabase {
     public func folder(of track: TrackID) async throws -> Folder? {
         try await writer.read { db in
             try Row.fetchOne(
-                db, sql: "SELECT sourceID, path FROM syncEntry WHERE blobID = ? ORDER BY sourceID, path LIMIT 1",
+                db,
+                sql: """
+                    SELECT sourceID, path FROM syncEntry WHERE blobID = ? AND sourceID NOT IN \(Source.openedIDs)
+                    ORDER BY sourceID, path LIMIT 1
+                    """,
                 arguments: [track]
             ).map { row in
                 let path: String = row["path"]
@@ -151,7 +168,7 @@ extension LibraryDatabase {
                 db,
                 sql: """
                     SELECT source.name, syncEntry.path FROM syncEntry JOIN source ON source.id = syncEntry.sourceID
-                    WHERE blobID = ? ORDER BY sourceID, path LIMIT 1
+                    WHERE blobID = ? AND source.kind != 'opened' ORDER BY sourceID, path LIMIT 1
                     """, arguments: [track]
             ).map { (source: $0["name"], path: $0["path"]) }
         }
@@ -398,7 +415,7 @@ extension LibraryDatabase {
                 $0,
                 sql: """
                     SELECT syncEntry.* FROM syncEntry JOIN source ON source.id = syncEntry.sourceID
-                    WHERE syncEntry.blobID = ? AND source.kind != 'documents' LIMIT 1
+                    WHERE syncEntry.blobID = ? AND source.kind NOT IN ('documents', 'opened') LIMIT 1
                     """,
                 arguments: [track])
         }
