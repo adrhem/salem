@@ -128,7 +128,7 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
         /// A profile's name on a red tag over the Dock icon while it runs. Drawn, since the Dock's own badge didn't show.
         func applicationDidFinishLaunching(_ notification: Notification) {
             guard let profile = Self.profile else { return }
-            nonisolated(unsafe) let icon = NSApp.applicationIconImage ?? NSImage()
+            let icon = NSApp.applicationIconImage ?? NSImage()
             let side = icon.size.height
             let tag = NSAttributedString(
                 string: profile.uppercased(),
@@ -761,6 +761,7 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
     /// Views reload, and the queue playing follows its folder or album.
     private func libraryChanged() async {
         notDownloaded = (try? await scanner?.database.notDownloaded()) ?? notDownloaded
+        await reloadPlaylists()  // a folder no longer synced leaves the sidebar
         await reloadKept()
         libraryRevision += 1
         if let playlist = player?.playlist {
