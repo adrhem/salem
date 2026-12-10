@@ -69,7 +69,10 @@ struct FolderView: View {
             DefaultToolbarItem(kind: .search, placement: .trailing)  // Find first, then Rules, then ···
             ToolbarItemGroup(placement: .trailing) {
                 RulesButton(source: .folder(folder), title: title)
-                Menu("More", systemImage: "ellipsis") { AddToPlaylistMenu(addition: .playlist(.folder(folder))) }
+                Menu("More", systemImage: "ellipsis") {
+                    AddToPlaylistMenu(addition: .playlist(.folder(folder)))
+                    KeepDownloadedToggle(app: app, source: .folder(folder))
+                }
             }
         }
         .refreshable { await app.refresh() }
@@ -195,7 +198,10 @@ struct AlbumView: View {
             DefaultToolbarItem(kind: .search, placement: .trailing)  // Find first, then Rules, then ···
             ToolbarItemGroup(placement: .trailing) {
                 RulesButton(source: .album(id: id), title: album?.title ?? "")
-                Menu("More", systemImage: "ellipsis") { AddToPlaylistMenu(addition: .playlist(.album(id: id))) }
+                Menu("More", systemImage: "ellipsis") {
+                    AddToPlaylistMenu(addition: .playlist(.album(id: id)))
+                    KeepDownloadedToggle(app: app, source: .album(id: id))
+                }
             }
         }
         // Again when it starts or stops playing: its saved queue is what's shown then.
@@ -301,6 +307,8 @@ struct CustomPlaylistView: View {
             ToolbarItemGroup(placement: .trailing) {
                 RulesButton(source: source, title: title)
                 Menu("More", systemImage: "ellipsis") {
+                    KeepDownloadedToggle(app: app, source: source)
+                    Divider()
                     Button("Rename…", systemImage: "pencil") { renaming = true }
                     Button("Delete Playlist…", systemImage: "trash", role: .destructive) { deleting = true }
                 }
@@ -495,6 +503,7 @@ struct PlaylistHeader: View {
             Text(subtitle).font(.title3).foregroundStyle(.tint)
         }
         Text(details).font(.footnote).foregroundStyle(.secondary)
+        DownloadsLabel(source: source).font(.footnote).foregroundStyle(.secondary)
         if canPlay {
             HStack(spacing: 12) {
                 // Pause while this playlist plays, or its track downloads to play (plan D25); Play (or Resume)

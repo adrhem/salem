@@ -164,6 +164,42 @@ public struct LibraryScanner: Sendable {
         return try await importFile(file, sourceID: sourceID, marker: Self.marker(after: previous?.reason))
     }
 
+    /// Files opened in Salem only to play them (plan D33): imported into the hidden `opened` source in place of those
+    /// opened before, whose blobs go at the next sweep unless the library has them too. Each one's path there is its
+    /// name, numbered when two share it. Returns the source, the paths imported in order, and the failures.
+    /// `@concurrent`, as `scan`.
+    @concurrent
+    public func open(
+        _ urls: [URL], sourceName: String
+    ) async throws -> (sourceID: SourceID, paths: [String], failures: [Failure]) {
+        let sourceID = try await database.openedSource(named: sourceName).id!
+        try await database.removeEntries(try await database.syncEntries(of: sourceID).map(\.path), of: sourceID)
+        var (paths, failures, names) = ([String](), [Failure](), Set<String>())
+        for url in urls {
+            var path = url.lastPathComponent
+            var number = 1
+            while !names.insert(path).inserted {
+                number += 1
+                path = "\(url.deletingPathExtension().lastPathComponent) \(number).\(url.pathExtension)"
+            }
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            guard let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]),
+                let size = values.fileSize, let modified = values.contentModificationDate
+            else {
+                failures.append(Failure(path: path, reason: .damaged))
+                continue
+            }
+            let file = File(url: url, path: path, size: Int64(size), modified: modified)
+            if let failure = try await importAlone(file, sourceID: sourceID) {
+                failures.append(failure)
+            } else {
+                paths.append(path)
+            }
+        }
+        return (sourceID, paths, failures)
+    }
+
     /// Enters `file`, still on its server, in the library without its audio (plan D25): a provisional track, its tags
     /// and cover read from ranges of the file through `read`. Its first download promotes it to its SHA-256 (`point`).
     /// Nil when it was added; its failure otherwise, skipped until it changes as `importAlone`'s. A wrong password or
@@ -289,7 +325,11 @@ public struct LibraryScanner: Sendable {
         }
     }
 
-    /// Every audio file (`audioFileExtensions`) under `root`, sorted by path, and whether the whole tree could be listed.
+    /// The folder at the root of Documents where iOS leaves files opened in Salem: never part of the library.
+    public static let inbox = "Inbox"
+
+    /// Every audio file (`audioFileExtensions`) under `root` but `inbox`, sorted by path, and whether the whole tree
+    /// could be listed.
     func listAudioFiles(in root: URL) -> (files: [File], complete: Bool) {
         let keys: [URLResourceKey] = [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey]
         var complete = true
@@ -305,7 +345,13 @@ public struct LibraryScanner: Sendable {
         // Resolve /var → /private/var and the like, so paths relative to the root are stable.
         let rootPath = root.resolvingSymlinksInPath().path + "/"
         var files: [File] = []
-        for case let url as URL in enumerator where audioFileExtensions.contains(url.pathExtension.lowercased()) {
+        for case let url as URL in enumerator {
+            // Where iOS leaves a file opened in Salem from another app, until the app moves it to `Received`.
+            if enumerator.level == 1 && url.lastPathComponent == Self.inbox {
+                enumerator.skipDescendants()
+                continue
+            }
+            guard audioFileExtensions.contains(url.pathExtension.lowercased()) else { continue }
             // Unreadable attributes make the listing incomplete: the file is there, so it must not count as gone.
             guard let values = try? url.resourceValues(forKeys: Set(keys)) else {
                 complete = false

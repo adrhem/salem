@@ -124,6 +124,17 @@ extension View {
     }
 }
 
+extension LetterIndex {
+    /// A strip for a finger: on the Mac, the scroll bar, sorting and Search cover it, and it sat under the scroll bar.
+    static var isAvailable: Bool {
+        #if os(iOS)
+            true
+        #else
+            false
+        #endif
+    }
+}
+
 extension SearchFieldPlacement {
     /// Under the title, always shown, on iOS; in the toolbar on the Mac.
     static var libraryDrawer: Self {

@@ -65,6 +65,24 @@ struct RootView: View {
                     .menuOrder(.fixed)
                     .tint(accent.color)
                 }
+                // What an import took (the Mac shows it in a window of its own, `MacWindow.changes`).
+                .sheet(
+                    isPresented: Binding {
+                        app.shownChanges != nil
+                    } set: {
+                        if !$0 { app.shownChanges = nil }
+                    }
+                ) {
+                    if let changes = app.shownChanges {
+                        NavigationStack {
+                            DevicesChangesView(changes: changes)
+                            .toolbar {
+                                Button("Done", systemImage: "checkmark", role: .confirm) { app.shownChanges = nil }
+                            }
+                        }
+                        .tint(accent.color)
+                    }
+                }
             #endif
             // "New Playlist…" from any "Add to Playlist" menu; Now Playing, a sheet over this, has its own.
             .newPlaylistAlert(isActive: !showsNowPlaying)
@@ -80,10 +98,17 @@ struct RootView: View {
                 #endif
             }
             // A .salem package opened in Salem, from AirDrop or Finder, is imported once confirmed (plan D31): it may come
-            // from anyone, and it adds servers and changes rules.
+            // from anyone, and it adds servers and changes rules. Music plays from `Received`.
             .onOpenURL { url in
-                if url.pathExtension == SyncPackage.fileExtension { pendingImport = url }
+                let type = url.pathExtension.lowercased()
+                if type == SyncPackage.fileExtension {
+                    pendingImport = url
+                } else if audioFileExtensions.contains(type) {
+                    app.open(url)
+                }
             }
+            // A library window already open takes the file: otherwise the system opens a new window for it.
+            .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
             .confirmationDialog(
                 "Import \u{201C}\(pendingImport?.deletingPathExtension().lastPathComponent ?? "")\u{201D}?",
                 isPresented: Binding {
@@ -96,8 +121,10 @@ struct RootView: View {
                 Button("Import") {
                     Task {
                         do { try await app.importPackage(at: url) } catch { importFailure = message(for: error) }
+                        AppDelegate.removeFromInbox(url)
                     }
                 }
+                Button("Cancel", role: .cancel) { AppDelegate.removeFromInbox(url) }
             } message: { _ in
                 Text("Its servers, playlists and plays join this library.")
             }
@@ -111,6 +138,17 @@ struct RootView: View {
             ) {
             } message: {
                 Text(importFailure ?? "")
+            }
+            .alert(
+                "Couldn\u{2019}t Open \u{201C}\(app.openFailure?.name ?? "")\u{201D}",
+                isPresented: Binding {
+                    app.openFailure != nil
+                } set: {
+                    if !$0 { app.openFailure = nil }
+                }
+            ) {
+            } message: {
+                Text(app.openFailure?.message ?? "")
             }
             // Search Library (⌘F) from Now Playing: the search is behind it.
             .onChange(of: navigation.pendingSearch) { _, pending in

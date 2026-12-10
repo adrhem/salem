@@ -3,9 +3,15 @@ import GRDB
 import SalemCore
 
 extension LibraryDatabase {
-    /// Counts one play of `track` and keeps its date. The player calls it once per listen (`PlaybackController`).
+    /// Counts one play of `track` and keeps its date. The player calls it once per listen (`PlaybackController`). A
+    /// file opened only to play isn't in the library, and isn't counted (plan D33).
     public func recordPlay(of track: TrackID, at date: Date) throws {
         try writer.write { db in
+            guard
+                try Bool.fetchOne(
+                    db, sql: "SELECT NOT EXISTS (SELECT 1 FROM track WHERE blobID = ? AND NOT \(Track.inLibrary))",
+                    arguments: [track])!
+            else { return }
             try db.execute(
                 sql: """
                     INSERT INTO trackPlay (blobID, count, lastPlayedAt) VALUES (?, 1, ?)

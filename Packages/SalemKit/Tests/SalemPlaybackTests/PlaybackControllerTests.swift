@@ -554,6 +554,58 @@ extension PlaybackControllerTests {
     }
 }
 
+/// Another device's queue (plan D31): taken when nothing plays here, or what plays is what was restored, briefly.
+extension PlaybackControllerTests {
+    var theMacsQueue: QueueState { QueueState(trackIDs: tracks, order: [0, 1, 2, 3], position: 2, elapsed: 42) }
+
+    @Test func anotherDevicesQueueIsTakenPausedWhenNothingPlays() throws {
+        controller.play(tracks, in: album, startingAt: "a")
+        engine.pause()
+        controller.take(theMacsQueue, of: album, playedAt: .now, trackIDs: tracks)
+        #expect(engine.playing == "c" && engine.elapsed == 42 && !engine.isPlaying)
+        #expect(try database.lastPlayed()?.queue.current == "c")
+    }
+
+    @Test func whatPlaysHereIsntReplaced() {
+        controller.play(tracks, in: album, startingAt: "a")
+        controller.take(theMacsQueue, of: album, playedAt: .now, trackIDs: tracks)
+        #expect(engine.playing == "a")
+    }
+
+    /// A car plays what was restored as it connects, before the sync is back: the other device's queue still takes
+    /// over, playing on; not after 20 seconds of it.
+    @Test(arguments: zip([15.0, 25], [true, false]))
+    func aRestoredTrackPlayingBrieflyGivesWay(played: TimeInterval, taken: Bool) throws {
+        controller.play(tracks, in: album, startingAt: "a")
+        engine.elapsed = 10
+        engine.pause()
+
+        let car = FakeEngine()
+        let restored = Self.controller(car, database)
+        restored.restore()
+        restored.play()
+        car.elapsed = 10 + played
+        restored.take(theMacsQueue, of: album, playedAt: .now, trackIDs: tracks)
+        #expect((car.playing == "c") == taken && car.isPlaying)
+    }
+
+    /// A restored track sought (Previous restarts it) is the user's: another device's queue no longer takes over.
+    @Test func aRestoredTrackSoughtStays() throws {
+        controller.play(tracks, in: album, startingAt: "a")
+        engine.elapsed = 10
+        engine.pause()
+
+        let car = FakeEngine()
+        let restored = Self.controller(car, database)
+        restored.restore()
+        restored.play()
+        restored.seek(to: 0)
+        car.elapsed = 5
+        restored.take(theMacsQueue, of: album, playedAt: .now, trackIDs: tracks)
+        #expect(car.playing == "a")
+    }
+}
+
 /// Downloads that end when the test says: a track "~x" is stored as "X".
 @MainActor
 final class Fetcher {

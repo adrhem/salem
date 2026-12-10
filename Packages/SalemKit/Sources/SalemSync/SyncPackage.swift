@@ -22,7 +22,8 @@ public struct SyncPackage: Equatable, Sendable {
 
     /// The parts this version reads; others are skipped unread.
     static let partNames: Set<String> = [
-        "sources.json", "playlists.json", "hiddenFromAlbums.json", "preferences.json", "plays.json",
+        "sources.json", "playlists.json", "hiddenFromAlbums.json", "preferences.json", "plays.json", "servers.json",
+        "queues.json",
     ]
 
     public init(device: UUID, date: Date, state: SharedState) {
@@ -48,6 +49,9 @@ public struct SyncPackage: Equatable, Sendable {
             ("hiddenFromAlbums.json", try encoder.encode(state.hiddenFromAlbums)),
             ("preferences.json", try encoder.encode(state.preferences)),
             ("plays.json", try encoder.encode(state.plays)),
+            // Every server's identity, even while servers don't sync: older readers skip it.
+            ("servers.json", try encoder.encode(state.identities)),
+            ("queues.json", try encoder.encode(state.queues)),
         ]
         encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
         encoder.dateEncodingStrategy = .iso8601
@@ -75,6 +79,8 @@ public struct SyncPackage: Equatable, Sendable {
         state.hiddenFromAlbums = try part("hiddenFromAlbums.json", state.hiddenFromAlbums)
         state.preferences = try part("preferences.json", state.preferences)
         state.plays = try part("plays.json", state.plays)
+        state.identities = try part("servers.json", state.identities)
+        state.queues = try part("queues.json", state.queues)
         self.init(device: manifest.device, date: manifest.date, state: state)
     }
 }
@@ -82,14 +88,18 @@ public struct SyncPackage: Equatable, Sendable {
 extension LibraryDatabase {
     /// Syncs this library with other devices' packages (plan D31): notes the shared `preferences` as they are here,
     /// merges every package in, and returns this device's package, which holds everything it knows now, with what
-    /// the app has left to do. With no packages, it's an export.
+    /// the app has left to do. With no packages, it's an export. Only the `kinds` this device syncs are taken from the
+    /// packages and put in its own; a file (Export, Import) carries every kind.
     public func sync(
-        with packages: [SyncPackage], preferences: [String: PreferenceValue], now: Date
+        with packages: [SyncPackage], preferences: [String: PreferenceValue], now: Date,
+        kinds: Set<SharedKind> = Set(SharedKind.allCases)
     ) async throws -> (package: SyncPackage, changes: SharedChanges) {
         try await notePreferences(preferences, now: now)
-        let merged = packages.reduce(try await sharedState(now: now)) { $0.merging($1.state) }
-        let changed = try await apply(merged, now: now)
-        return (SyncPackage(device: try await deviceID(), date: now, state: try await sharedState(now: now)), changed)
+        let others = packages.reduce(SharedState()) { $0.merging($1.state.keeping(kinds)) }
+        let changed = try await apply(try await sharedState(now: now).merging(others), from: others, now: now)
+        let package = SyncPackage(
+            device: try await deviceID(), date: now, state: try await sharedState(now: now).keeping(kinds))
+        return (package, changed)
     }
 }
 
@@ -101,19 +111,47 @@ extension LibraryDatabase {
     /// ponytail: every package is read and this one written each time; they're small. Skip those unchanged (their
     /// ETag) if a library's plays make them big.
     public func sync(
-        through place: some DevicePackages, preferences: [String: PreferenceValue], now: Date
+        through place: some DevicePackages, preferences: [String: PreferenceValue], now: Date,
+        kinds: Set<SharedKind> = Set(SharedKind.allCases)
     ) async throws -> SharedChanges {
         let device = try await deviceID()
         var others: [SyncPackage] = []
-        for (id, data) in try await place.read() where id != device {
+        var mine: SharedState?
+        for (id, data) in try await place.read() {
             do {
-                others.append(try SyncPackage(data: data))
+                let package = try SyncPackage(data: data)
+                if id == device { mine = package.state } else { others.append(package) }
             } catch .unreadable {
                 continue
             }
         }
-        let (package, changes) = try await sync(with: others, preferences: preferences, now: now)
-        try await place.write(try package.data(), of: device)
+        let (package, changes) = try await sync(with: others, preferences: preferences, now: now, kinds: kinds)
+        // The same as this device left it: not written again, so the others aren't told to sync for nothing (iCloud's
+        // pushes), nor this one by its own write. Nor for its queue's second, which moves at each save while it plays:
+        // its track changes and pauses go out through `send`, and two devices would push each other for as long as
+        // one plays.
+        if Self.settled(package.state, of: device) != mine.map({ Self.settled($0, of: device) }) {
+            try await place.write(try package.data(), of: device)
+        }
         return changes
+    }
+
+    /// `state` without what moves on its own while `device` plays: its queue's second, and when it was saved.
+    private static func settled(_ state: SharedState, of device: UUID) -> SharedState {
+        var state = state
+        state.queues[device.uuidString]?.value?.elapsed = 0
+        state.queues[device.uuidString]?.stamp.date = .distantPast
+        return state
+    }
+
+    /// Leaves this device's package in `place` without reading the others': what a track change or a pause sends.
+    public func send(
+        through place: some DevicePackages, preferences: [String: PreferenceValue], now: Date,
+        kinds: Set<SharedKind> = Set(SharedKind.allCases)
+    ) async throws {
+        try await notePreferences(preferences, now: now)
+        let package = SyncPackage(
+            device: try await deviceID(), date: now, state: try await sharedState(now: now).keeping(kinds))
+        try await place.write(try package.data(), of: package.device)
     }
 }

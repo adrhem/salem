@@ -9,6 +9,8 @@ enum MacWindow {
     static let main = "main"
     static let miniPlayer = "miniPlayer"
     static let visualizer = "visualizer"
+    /// What a sync with other devices took (`AppDelegate.show`).
+    static let changes = "changes"
     /// Whether the mini player floats above every window, remembered (D15).
     static let floatsKey = "miniPlayer.floats"
     /// Whether the mini player is in the menu bar too (Settings › Appearance), on unless turned off (D15).

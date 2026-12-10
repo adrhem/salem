@@ -214,6 +214,46 @@
         }
       }
     },
+    "%lld playlists with new rules" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld playlist with new rules"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld playlists with new rules"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld playlist con reglas nuevas"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld playlists con reglas nuevas"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld plays" : {
       "localizations" : {
         "en" : {
@@ -254,6 +294,46 @@
         }
       }
     },
+    "%lld settings changed" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld setting changed"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld settings changed"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld ajuste cambiado"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld ajustes cambiados"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld tracks" : {
       "localizations" : {
         "en" : {
@@ -287,6 +367,46 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld canciones"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld tracks with new plays" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld track with new plays"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld tracks with new plays"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld canción con reproducciones nuevas"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld canciones con reproducciones nuevas"
                 }
               }
             }
@@ -460,6 +580,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Agregar servidor WebDAV"
+          }
+        }
+      }
+    },
+    "Added" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agregado"
           }
         }
       }
@@ -710,6 +840,26 @@
         }
       }
     },
+    "Changed" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambiado"
+          }
+        }
+      }
+    },
+    "Changes" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambios"
+          }
+        }
+      }
+    },
     "Changes last until the playlist starts over." : {
       "localizations" : {
         "es" : {
@@ -850,6 +1000,16 @@
         }
       }
     },
+    "Couldn’t Open “%@”" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo abrir “%@”"
+          }
+        }
+      }
+    },
     "Couldn’t Play “%@”" : {
       "localizations" : {
         "es" : {
@@ -920,6 +1080,16 @@
         }
       }
     },
+    "Created" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Creada"
+          }
+        }
+      }
+    },
     "Credentials" : {
       "localizations" : {
         "es" : {
@@ -980,6 +1150,16 @@
         }
       }
     },
+    "Deleted" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Borrada"
+          }
+        }
+      }
+    },
     "Done" : {
       "localizations" : {
         "es" : {
@@ -1010,6 +1190,16 @@
         }
       }
     },
+    "Downloaded" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Descargado"
+          }
+        }
+      }
+    },
     "Downloading %lld of %@ · %@ of %@" : {
       "localizations" : {
         "en" : {
@@ -1022,6 +1212,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Descargando %1$lld de %2$@ · %3$@ de %4$@"
+          }
+        }
+      }
+    },
+    "Downloading %lld of %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Downloading %1$lld of %2$lld"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Descargando %1$lld de %2$lld"
           }
         }
       }
@@ -1066,6 +1272,16 @@
         }
       }
     },
+    "Edited" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Editada"
+          }
+        }
+      }
+    },
     "Enter Full Screen" : {
       "localizations" : {
         "es" : {
@@ -1082,6 +1298,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Salir de pantalla completa"
+          }
+        }
+      }
+    },
+    "Export and Import always carry everything." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exportar e Importar siempre llevan todo."
           }
         }
       }
@@ -1216,6 +1442,16 @@
         }
       }
     },
+    "Hidden" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oculta"
+          }
+        }
+      }
+    },
     "Hide From Albums" : {
       "localizations" : {
         "es" : {
@@ -1272,6 +1508,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Importar biblioteca…"
+          }
+        }
+      }
+    },
+    "Imported" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importado"
           }
         }
       }
@@ -1418,6 +1664,16 @@
         }
       }
     },
+    "Kept Downloaded" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se mantiene descargado"
+          }
+        }
+      }
+    },
     "Last 7 Days" : {
       "localizations" : {
         "es" : {
@@ -1438,12 +1694,32 @@
         }
       }
     },
+    "Last Changes" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Últimos cambios"
+          }
+        }
+      }
+    },
     "Last Sync" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Última sincronización"
+          }
+        }
+      }
+    },
+    "Last Sync: %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Última sincronización: %@"
           }
         }
       }
@@ -1900,6 +2176,16 @@
         }
       }
     },
+    "Nothing New" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nada nuevo"
+          }
+        }
+      }
+    },
     "Nothing played in this period." : {
       "localizations" : {
         "es" : {
@@ -2168,6 +2454,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Abrir en una ventana"
+          }
+        }
+      }
+    },
+    "Opened Files" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Archivos abiertos"
           }
         }
       }
@@ -2542,6 +2838,16 @@
         }
       }
     },
+    "Removed" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quitado"
+          }
+        }
+      }
+    },
     "Remuxed into MP4, sample-exact" : {
       "localizations" : {
         "es" : {
@@ -2725,6 +3031,16 @@
         }
       }
     },
+    "Servers" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Servidores"
+          }
+        }
+      }
+    },
     "Sets the output to each track's rate." : {
       "localizations" : {
         "es" : {
@@ -2775,12 +3091,32 @@
         }
       }
     },
+    "Show Changes…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar cambios…"
+          }
+        }
+      }
+    },
     "Show Cover" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mostrar portada"
+          }
+        }
+      }
+    },
+    "Show in Finder" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar en Finder"
           }
         }
       }
@@ -2821,6 +3157,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mostrar la carpeta de Salem en el Finder"
+          }
+        }
+      }
+    },
+    "Shown" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Visible"
           }
         }
       }
@@ -2871,6 +3217,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Inicia sesión primero"
+          }
+        }
+      }
+    },
+    "Sign in to iCloud on this device." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inicia sesión en iCloud en este dispositivo."
           }
         }
       }
@@ -3045,12 +3401,32 @@
         }
       }
     },
+    "Sync Other Devices" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sincronizar otros dispositivos"
+          }
+        }
+      }
+    },
     "Sync Through" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sincronizar mediante"
+          }
+        }
+      }
+    },
+    "Synced" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sincronizado"
           }
         }
       }
@@ -3221,6 +3597,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Este tipo de archivo no es compatible."
+          }
+        }
+      }
+    },
+    "This library already had everything in it." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta biblioteca ya tenía todo."
           }
         }
       }
@@ -3425,6 +3811,16 @@
         }
       }
     },
+    "What Syncs" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qué se sincroniza"
+          }
+        }
+      }
+    },
     "Won't use cellular or Personal Hotspot." : {
       "localizations" : {
         "en" : {
@@ -3471,6 +3867,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Usuario o contraseña incorrectos."
+          }
+        }
+      }
+    },
+    "Your iCloud storage is full." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu almacenamiento de iCloud está lleno."
           }
         }
       }

@@ -16,9 +16,17 @@ A native, simple and stable music player for iPhone, iPad and Mac, built for lar
 - **In English and Spanish.**
 - **CarPlay:** the car's Now Playing with shuffle and repeat. Salem's own CarPlay screens are built and wait for Apple's entitlement.
 
+## Who it's for
+
+Salem plays a library you already curate on a server you control: a homelab, a NAS, any WebDAV or Subsonic server. It doesn't organize files or edit tags; keep doing that where your music lives.
+
+- **Opening a single file** (a double click in Finder, Open With, a tap in Files) just plays it, without adding it to your library.
+- **Sharing a file to Salem** on iPhone or iPad (the share sheet, AirDrop) adds it to the library, in a folder named Received.
+- **On This iPhone / On This Mac** is for copying music in by hand when there's no server; on the Mac, its card in Sources shows the folder in Finder.
+
 ## Coming soon
 
-- Sync between your devices through iCloud Drive
+- Sync between your devices through iCloud
 - Apple Watch
 
 See [docs/plan.md](docs/plan.md) for the plan and the reasoning behind each decision.
@@ -31,7 +39,7 @@ See [docs/plan.md](docs/plan.md) for the plan and the reasoning behind each deci
 
 ## Requirements
 
-- iOS 27 or later
+- iOS 27 or later, or macOS 27 on Apple silicon
 - Xcode 27 or later and [XcodeGen](https://github.com/yonaskolb/XcodeGen)
 - Xcode's Metal Toolchain, for the visualizer's shader: `make metal` (~800 MB, once)
 
@@ -80,13 +88,15 @@ DEVELOPMENT_TEAM = ABCDE12345
 PRODUCT_BUNDLE_IDENTIFIER = com.example.salem
 ```
 
+Device and Mac builds carry iCloud (CloudKit) and push entitlements, to sync devices through iCloud. With your own bundle ID, turn on *iCloud* (with a container named `iCloud.<your bundle ID>`) and *Push Notifications* for its App ID under *Certificates, Identifiers & Profiles*; that needs a paid team, as a personal team can't use iCloud.
+
 Then, once:
 
 1. Sign in to Xcode under *Settings > Accounts* with an Apple ID on that team. This is the only step that needs the Xcode GUI.
 2. Connect the iPhone by USB, unlock it and tap *Trust This Computer*.
 3. Turn on *Settings > Privacy & Security > Developer Mode* on the iPhone (it restarts), then confirm *Turn On* after unlocking.
 
-`make device` builds, installs and launches the app on the first connected iPhone or iPad (`DEVICE=<UDID>` picks another; `xcrun devicectl list devices` lists them). The first run registers the device on the team and creates the development certificate and profile. After that the device can also be reached over Wi-Fi.
+`make device` builds, installs and launches the app on the first connected iPhone or iPad (`DEVICE=<UDID>` picks another; `xcrun devicectl list devices` lists them). The first run registers the device on the team and creates the development certificate and profile. After that the device can also be reached over Wi-Fi. `make mac` signs the same way, with a profile it makes and registering the Mac on its first run.
 
 ### Editor setup (VS Code)
 

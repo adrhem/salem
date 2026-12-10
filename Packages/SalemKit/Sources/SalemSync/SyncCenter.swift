@@ -324,6 +324,8 @@ public final class SyncCenter {
                     }
                 }
                 report = try await runner.sync(retryingFailures: retryingFailures)
+            case .opened:
+                return  // nothing to sync: it holds the files last opened to play (plan D33), and `sources()` hides it
             }
             if report.stopped == nil && report.unlisted.isEmpty {
                 try await library.database.markSynced(id, at: now())

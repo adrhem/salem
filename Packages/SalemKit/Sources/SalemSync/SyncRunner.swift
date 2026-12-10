@@ -94,9 +94,10 @@ public struct SyncRunner: Sendable {
         let stored = try await library.database.syncEntries(of: sourceID).map {
             RemoteEntry(path: $0.path, size: $0.size, modified: $0.modified, etag: $0.etag)
         }
+        let fromLibrary = try await library.database.kept(in: sourceID)  // Keep Downloaded from the library (D25)
         let plan = SyncPlan(
-            listing: listing, stored: stored, roots: roots, kept: kept,
-            withoutFiles: try await library.database.pathsWithoutFiles(of: sourceID))
+            listing: listing, stored: stored, roots: roots, kept: kept + fromLibrary.folders,
+            keptFiles: fromLibrary.paths, withoutFiles: try await library.database.pathsWithoutFiles(of: sourceID))
         report.unlisted += plan.emptied
         report.unchanged = plan.unchanged
         // Entries first, blobs at the sweep: a renamed file finds its blob still there and isn't stored again.

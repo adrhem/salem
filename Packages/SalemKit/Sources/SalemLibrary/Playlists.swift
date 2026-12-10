@@ -96,9 +96,12 @@ extension LibraryDatabase {
                     SELECT playlist.* FROM playlist JOIN playlistState ON playlistState.playlistID = playlist.id
                     ORDER BY playlistState.playedAt DESC
                     """)
+            let opened = try Self.openedSourceIDs(db)
             var summaries: [PlaylistSummary] = []
             while summaries.count < limit, let playlist = try playlists.next() {
-                if let summary = try Self.summary(of: playlist.source, db) { summaries.append(summary) }
+                if !Self.isOpened(playlist.source, opened), let summary = try Self.summary(of: playlist.source, db) {
+                    summaries.append(summary)
+                }
             }
             return summaries
         }
@@ -108,14 +111,24 @@ extension LibraryDatabase {
     /// folder or album is gone are left out.
     public func listedPlaylists() async throws -> [PlaylistSummary] {
         try await writer.read { db in
-            try Playlist.fetchAll(
+            let opened = try Self.openedSourceIDs(db)
+            return try Playlist.fetchAll(
                 db,
                 sql: """
                     SELECT playlist.* FROM playlist LEFT JOIN playlistState ON playlistState.playlistID = playlist.id
                     WHERE playlist.listed ORDER BY playlistState.playedAt DESC NULLS LAST, playlist.id DESC
                     """
-            ).compactMap { try Self.summary(of: $0.source, db) }
+            ).compactMap { Self.isOpened($0.source, opened) ? nil : try Self.summary(of: $0.source, db) }
         }
+    }
+
+    static func openedSourceIDs(_ db: Database) throws -> Set<SourceID> {
+        Set(try SourceID.fetchAll(db, sql: "SELECT id FROM source WHERE kind = 'opened'"))
+    }
+
+    /// Whether `source` is the playlist of files opened only to play (plan D33): left out of every list.
+    static func isOpened(_ source: PlaylistSource, _ opened: Set<SourceID>) -> Bool {
+        if case .folder(let sourceID, _) = source { opened.contains(sourceID) } else { false }
     }
 
     /// The sources of the playlists on the Playlists shelf, gone or not: what menus offer to add or remove.
@@ -134,7 +147,11 @@ extension LibraryDatabase {
     public func folder(of track: TrackID) async throws -> Folder? {
         try await writer.read { db in
             try Row.fetchOne(
-                db, sql: "SELECT sourceID, path FROM syncEntry WHERE blobID = ? ORDER BY sourceID, path LIMIT 1",
+                db,
+                sql: """
+                    SELECT sourceID, path FROM syncEntry WHERE blobID = ? AND sourceID NOT IN \(Source.openedIDs)
+                    ORDER BY sourceID, path LIMIT 1
+                    """,
                 arguments: [track]
             ).map { row in
                 let path: String = row["path"]
@@ -151,7 +168,7 @@ extension LibraryDatabase {
                 db,
                 sql: """
                     SELECT source.name, syncEntry.path FROM syncEntry JOIN source ON source.id = syncEntry.sourceID
-                    WHERE blobID = ? ORDER BY sourceID, path LIMIT 1
+                    WHERE blobID = ? AND source.kind != 'opened' ORDER BY sourceID, path LIMIT 1
                     """, arguments: [track]
             ).map { (source: $0["name"], path: $0["path"]) }
         }
@@ -339,17 +356,34 @@ extension LibraryDatabase {
         try writer.read { try PlaylistState.exists($0, key: playlistID) }
     }
 
-    public func save(_ queue: QueueState, of playlistID: Int64, at date: Date) throws {
-        try writer.write { try PlaylistState(playlistID: playlistID, queue: queue, playedAt: date).save($0) }
+    /// Saves a playlist's queue, played at `date`; nil keeps when it was last played (a restore, a rescan): other
+    /// devices take the queue played latest (plan D31).
+    public func save(_ queue: QueueState, of playlistID: Int64, at date: Date?) throws {
+        try writer.write { db in
+            let playedAt =
+                try date
+                ?? Double.fetchOne(
+                    db, sql: "SELECT playedAt FROM playlistState WHERE playlistID = ?", arguments: [playlistID]
+                ).map(Date.init(timeIntervalSinceReferenceDate:)) ?? .now
+            try PlaylistState(playlistID: playlistID, queue: queue, playedAt: playedAt).save(db)
+        }
     }
 
-    /// Updates only the second inside the current track of a saved queue: what the periodic save writes.
-    public func saveElapsed(_ elapsed: TimeInterval, of playlistID: Int64, at date: Date) throws {
+    /// Updates only the second inside the current track of a saved queue: what the periodic save writes. It played at
+    /// `date` only if the second moved: a save while paused leaves when it was last played; so does nil.
+    public func saveElapsed(_ elapsed: TimeInterval, of playlistID: Int64, at date: Date?) throws {
         try writer.write { db in
             try db.execute(
-                sql:
-                    "UPDATE playlistState SET queue = json_set(queue, '$.elapsed', ?), playedAt = ? WHERE playlistID = ?",
-                arguments: [elapsed, date.timeIntervalSinceReferenceDate, playlistID])
+                sql: """
+                    UPDATE playlistState SET queue = json_set(queue, '$.elapsed', ?),
+                        playedAt = CASE WHEN ? IS NULL OR ABS(json_extract(queue, '$.elapsed') - ?) < 0.5
+                            THEN playedAt ELSE ? END
+                    WHERE playlistID = ?
+                    """,
+                arguments: [
+                    elapsed, date?.timeIntervalSinceReferenceDate, elapsed, date?.timeIntervalSinceReferenceDate,
+                    playlistID,
+                ])
         }
     }
 
@@ -398,7 +432,7 @@ extension LibraryDatabase {
                 $0,
                 sql: """
                     SELECT syncEntry.* FROM syncEntry JOIN source ON source.id = syncEntry.sourceID
-                    WHERE syncEntry.blobID = ? AND source.kind != 'documents' LIMIT 1
+                    WHERE syncEntry.blobID = ? AND source.kind NOT IN ('documents', 'opened') LIMIT 1
                     """,
                 arguments: [track])
         }

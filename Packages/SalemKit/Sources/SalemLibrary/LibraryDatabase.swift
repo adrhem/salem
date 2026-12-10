@@ -246,6 +246,10 @@ public struct LibraryDatabase: Sendable {
                     UNION ALL SELECT blobID, playedAt FROM devicePlayDate;
                     """)
         }
+        // Keep Downloaded from the library (plan D25): a folder, an album or a custom playlist, this device's own.
+        migrator.registerMigration("v10") { db in
+            try db.alter(table: "playlist") { t in t.add(column: "kept", .boolean).notNull().defaults(to: false) }
+        }
         return migrator
     }
 }
@@ -350,9 +354,11 @@ extension LibraryDatabase {
         }
     }
 
-    /// Every source: Documents first, then the servers by name.
+    /// Every source: Documents first, then the servers by name. Not the files opened to play (plan D33).
     public func sources() async throws -> [Source] {
-        try await writer.read { try Source.order(sql: "kind = 'documents' DESC, name").fetchAll($0) }
+        try await writer.read {
+            try Source.filter(sql: "kind != 'opened'").order(sql: "kind = 'documents' DESC, name").fetchAll($0)
+        }
     }
 
     public func source(_ id: SourceID) async throws -> Source? {
@@ -372,6 +378,19 @@ extension LibraryDatabase {
         }
     }
 
+    /// The source of the files opened in Salem only to play them (plan D33), created on first use; `name` as
+    /// `documentsSource`'s, what Now Playing calls their playlist.
+    public func openedSource(named name: String) async throws -> Source {
+        try await writer.write { db in
+            var source =
+                try Source.filter(Column("kind") == Source.Kind.opened.rawValue).fetchOne(db)
+                ?? Source(kind: .opened, name: name)
+            source.name = name
+            try source.save(db)
+            return source
+        }
+    }
+
     /// Notes that `id` finished a complete sync at `date`.
     public func markSynced(_ id: SourceID, at date: Date) async throws {
         try await writer.write { db in
@@ -386,8 +405,10 @@ extension LibraryDatabase {
         try await writer.read { db in
             try Source.fetchAll(
                 db,
-                sql:
-                    "SELECT * FROM source WHERE EXISTS (SELECT 1 FROM syncEntry WHERE sourceID = source.id) ORDER BY name"
+                sql: """
+                    SELECT * FROM source WHERE kind != 'opened'
+                    AND EXISTS (SELECT 1 FROM syncEntry WHERE sourceID = source.id) ORDER BY name
+                    """
             )
         }
     }
@@ -424,11 +445,14 @@ extension LibraryDatabase {
 }
 
 /// Where files come from: the app's Documents folder (copied in by hand, before sync) or a server: WebDAV (Phase 4) or
-/// Subsonic (plan D29).
+/// Subsonic (plan D29). And the files opened in Salem only to play them (`opened`, plan D33), never shown as a source.
 public struct Source: Codable, Identifiable, Equatable, Sendable, FetchableRecord, MutablePersistableRecord {
     public enum Kind: String, Codable, Sendable {
-        case documents, webdav, subsonic
+        case documents, webdav, subsonic, opened
     }
+
+    /// SQL: the IDs of the `opened` source, for queries that leave it out.
+    static let openedIDs = "(SELECT id FROM source WHERE kind = 'opened')"
 
     /// Nil until inserted; SQLite assigns it.
     public var id: SourceID?

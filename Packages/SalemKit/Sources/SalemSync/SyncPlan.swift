@@ -32,14 +32,16 @@ public struct SyncPlan: Equatable, Sendable {
     ///   - listing: the server's files under `roots` (`RemoteSource.listFiles(under:)`).
     ///   - stored: each stored path as the server described it when it was downloaded (`syncEntry`).
     ///   - roots: the folders selected on this server (plan D8.1).
-    ///   - kept: those of `roots` kept downloaded, the rest on demand (plan D25); nil, every one.
+    ///   - kept: the folders kept downloaded, the rest on demand (plan D25); nil, every one.
+    ///   - keptFiles: paths kept downloaded outside `kept`: the tracks of albums and custom playlists kept.
     ///   - withoutFiles: the paths of `stored` whose track has no file here: on demand, or evicted.
     public init(
         listing: RemoteListing, stored: [RemoteEntry], roots: [RemotePath], kept: [RemotePath]? = nil,
-        withoutFiles: Set<RemotePath> = []
+        keptFiles: Set<RemotePath> = [], withoutFiles: Set<RemotePath> = []
     ) {
         let selected = FolderChoice(roots).covers
-        let keep = kept.map { FolderChoice($0).covers } ?? selected
+        let keptFolders = kept.map { FolderChoice($0).covers } ?? selected
+        let keep = { keptFolders($0) || keptFiles.contains($0) }
         var remote: [RemotePath: RemoteEntry] = [:]  // overlapping roots may list a file twice
         for file in listing.files
         where !file.isDirectory && selected(file.path)

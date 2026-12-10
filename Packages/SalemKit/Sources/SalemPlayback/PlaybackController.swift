@@ -85,6 +85,9 @@ public final class PlaybackController {
     @ObservationIgnored private var holdsCurrent = false
     /// Tracks downloading ahead of the current one.
     @ObservationIgnored private var fetchingAhead: Set<TrackID> = []
+    /// The track `restore()` loaded and its second then: until it plays 20 seconds, another device's queue may still
+    /// take its place (`take`), and it doesn't count as played here.
+    @ObservationIgnored private var restored: (track: TrackID, elapsed: TimeInterval)?
     @ObservationIgnored private let engine: any PlaybackEngine
     @ObservationIgnored private let database: LibraryDatabase
     @ObservationIgnored private let trackURL: (TrackID) -> URL?
@@ -158,14 +161,37 @@ public final class PlaybackController {
     /// The last playlist played, paused where it was left. Call once, at launch.
     public func restore() {
         guard let (playlist, queue) = attempt({ try database.lastPlayed() }) ?? nil else { return }
-        load(queue, in: playlist, playing: false)
+        load(queue, in: playlist, playing: false, played: false)
+        restored = self.queue?.current.map { ($0, self.queue?.elapsed ?? 0) }
+    }
+
+    /// Another device's queue (plan D31), played there at `playedAt`, later than anything here; `trackIDs` are its
+    /// playlist's tracks here, in natural order. Taken if nothing plays, or if what plays is what `restore()` loaded,
+    /// for its first 20 seconds: a car plays it as it connects, before the sync that brings the other device's is back.
+    /// It then plays on, from the other device's track and second.
+    public func take(_ state: QueueState, of source: PlaylistSource, playedAt: Date, trackIDs: [TrackID]) {
+        guard !wantsToPlay || isFreshRestore,
+            let playlist = attempt({ try database.playlist(for: source, rules: defaultRules()) }),
+            let id = playlist.id
+        else { return }
+        let state = state.reconcile(with: trackIDs, rules: playlist.rules, using: &rng)
+        guard state.current != nil else { return }
+        restored = nil
+        attempt { try database.save(state, of: id, at: playedAt) }
+        load(state, in: playlist, playing: wantsToPlay, played: false)
+    }
+
+    /// Whether what plays is what `restore()` loaded, within 20 seconds of where it was and never sought.
+    private var isFreshRestore: Bool {
+        guard let restored, queue?.current == restored.track else { return false }
+        return abs(elapsed - restored.elapsed) < 20
     }
 
     /// Saves the second inside the current track. The rest of the queue is saved whenever it changes, so this is a
     /// one-number update, cheap enough for every 5 seconds even with a 10,000-track queue.
     public func save() {
         guard positionIsLive, let id = playlist?.id else { return }
-        attempt { try database.saveElapsed(engine.elapsed, of: id, at: .now) }
+        attempt { try database.saveElapsed(engine.elapsed, of: id, at: isFreshRestore ? nil : .now) }
     }
 
     /// Plays `track` from the current queue now (D10 `jump`: with shuffle, nothing unplayed is skipped).
@@ -186,10 +212,11 @@ public final class PlaybackController {
         guard let queue = liveQueue(), let id = playlist?.id else { return }
         let state = queue.reconcile(with: trackIDs, rules: rules, using: &rng)
         guard state.current != nil else { return pause() }  // nothing left to play
+        // A rescan isn't a play: other devices go on taking the queue played latest (plan D31).
         if state.current != queue.current {
-            return load(state, playing: wantsToPlay)
+            return load(state, playing: wantsToPlay, played: false)
         }
-        requeue(state, of: id)
+        requeue(state, of: id, played: false)
     }
 
     // MARK: Up Next (plan D21): edits to what's left of this cycle; the track playing goes on.
@@ -272,6 +299,7 @@ public final class PlaybackController {
 
     /// Before a track not on this device arrives (plan D25), where it will start.
     public func seek(to time: TimeInterval) {
+        restored = nil  // the user's choice: no other device's queue takes its place
         guard holdsCurrent else {
             queue?.elapsed = time
             return
@@ -339,8 +367,8 @@ public final class PlaybackController {
 
     /// Plays `state`, of `playlist` when it's another one. Changes nothing if its track can't be loaded, so the
     /// queue of one playlist is never saved under another. A track not on this device is downloaded first, to play
-    /// (plan D25), or once Play is pressed.
-    private func load(_ state: QueueState, in playlist: Playlist? = nil, playing: Bool) {
+    /// (plan D25), or once Play is pressed. `played` false keeps when the queue was last played (`persist`).
+    private func load(_ state: QueueState, in playlist: Playlist? = nil, playing: Bool, played: Bool = true) {
         // The rules of the playlist it plays in: `self.playlist` is still the one being left (or none, on a restore).
         var state = state
         if let track = state.current, case let id = latest(track), id != track { state = state.renaming(track, to: id) }
@@ -372,7 +400,8 @@ public final class PlaybackController {
             if playing { fetchCurrent() }
         }
         // The property, not the parameter: that one is nil for a skip, a jump or a rescan within the playlist.
-        if let id = self.playlist?.id { persist(state, of: id) }
+        if let id = self.playlist?.id { persist(state, of: id, played: played) }
+        if played { restored = nil }
         if playing { fetchAhead() }  // not for a restore at launch, which may never play
         onChange?()
     }
@@ -497,9 +526,9 @@ public final class PlaybackController {
     }
 
     /// A new order after the current track: saved, and the engine queues its next track. The current one goes on.
-    private func requeue(_ state: QueueState, of playlistID: Int64) {
+    private func requeue(_ state: QueueState, of playlistID: Int64, played: Bool = true) {
         queue = state
-        persist(state, of: playlistID)
+        persist(state, of: playlistID, played: played)
         upcoming = after(state, rules: rules)
         engine.refreshUpcoming()
     }
@@ -508,8 +537,9 @@ public final class PlaybackController {
     private func update(_ playlist: Playlist) {
         self.playlist = playlist
         attempt { try database.update(playlist) }
-        if let queue = liveQueue(), let id = playlist.id {  // shuffle may have changed the order
-            persist(queue, of: id)
+        // Shuffle may have changed the order. Rules, maybe another device's, aren't a play (plan D31).
+        if let queue = liveQueue(), let id = playlist.id {
+            persist(queue, of: id, played: false)
         }
         upcoming = queue.flatMap { after($0, rules: rules) }
         engine.refreshUpcoming()
@@ -520,8 +550,10 @@ public final class PlaybackController {
     // 6 ms on a Mac (`make bench`) and 7.8 ms median, 15 ms worst, on an iPhone 16 Pro Max (release build), so at
     // most a frame or two, at a moment the UI is usually idle. Writing it off the main thread (GRDB `asyncWrite`) would
     // let a read right after it, on another `DatabasePool` connection, see the previous queue.
-    private func persist(_ queue: QueueState, of playlistID: Int64) {
-        attempt { try database.save(queue, of: playlistID, at: .now) }
+    /// Saves the queue, played now; `played` false keeps when it was last played: other devices take the queue played
+    /// latest (plan D31), and a restore, a rescan or new rules aren't plays.
+    private func persist(_ queue: QueueState, of playlistID: Int64, played: Bool = true) {
+        attempt { try database.save(queue, of: playlistID, at: played ? .now : nil) }
     }
 
     /// Runs a database call; a failure is logged, and playback goes on without that save or read.

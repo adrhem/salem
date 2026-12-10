@@ -133,6 +133,7 @@ struct SyncSettings: View {
                 Text("Folders kept downloaded don't count.")
             }
             OtherDevicesSection()
+            SyncedKindsSection()
         }
         .navigationTitle("Sync")
     }

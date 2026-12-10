@@ -22,6 +22,12 @@ import Testing
             state.playlists[key] = Stamped(deleted ? nil : SharedPlaylist(rules: PlaybackRules(), listed: true), stamp)
             state.hiddenFromAlbums[key] = Stamped(deleted ? nil : true, stamp)
             state.preferences[key] = Stamped(.string(name), stamp)
+            state.identities[key] = ServerIdentity(
+                kind: "webdav", url: URL(string: "https://\(stamp.device.uuidString.prefix(1)).local"), user: nil)
+            state.queues[stamp.device.uuidString] = Stamped(
+                SharedQueue(
+                    playlist: key, tracks: [], order: [], position: 0, elapsed: stamp.date.timeIntervalSince1970),
+                stamp)
         }
         for device in devices where Bool.random(using: &random) {
             for track in ["x", "y"] where Bool.random(using: &random) {
@@ -47,6 +53,18 @@ import Testing
             for (track, mine) in plays { #expect(merged.plays[device]![track]!.count >= mine.count) }
         }
         #expect(Set(merged.sources.keys) == Set(a.sources.keys).union(b.sources.keys))
+    }
+
+    /// A device that doesn't sync a kind keeps none of it; servers' identities stay.
+    @Test func keepingLeavesOutTheKindsOff() {
+        var random = SplitMix64(seed: 7)
+        var state = Self.randomState(&random)
+        while state.sources.isEmpty || state.plays.isEmpty { state = Self.randomState(&random) }
+        let kept = state.keeping([.plays])
+        #expect(kept.plays == state.plays && kept.identities == state.identities)
+        #expect(kept.sources.isEmpty && kept.playlists.isEmpty && kept.hiddenFromAlbums.isEmpty)
+        #expect(kept.preferences.isEmpty && kept.queues.isEmpty)
+        #expect(state.keeping(Set(SharedKind.allCases)) == state)
     }
 
     @Test func theLatestChangeWinsADeletionIncluded() {

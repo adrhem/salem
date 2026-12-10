@@ -9,9 +9,13 @@ extension LibraryDatabase {
     /// How long a play's date is shared: Most Played's longest period (D23). Older plays travel as counts.
     static let recentPlays: TimeInterval = 30 * 86_400
 
-    /// What this library shares, as of `now`.
+    /// What this library shares, as of `now`, with what it has loaded to play.
     public func sharedState(now: Date) async throws -> SharedState {
-        try await writer.read { try Self.sharedState(now: now, $0) }
+        try await writer.read { db in
+            var state = try Self.sharedState(now: now, db)
+            if let queue = try Self.sharedQueue(db) { state.queues[try Self.device(db).uuidString] = queue }
+            return state
+        }
     }
 
     /// This device's ID among those that share a library.
@@ -40,14 +44,48 @@ extension LibraryDatabase {
         public var removedSources: [SourceID] = []
         /// Whether anything was taken: views reload only then.
         public var changedAnything = false
+        /// What changed, to tell the user.
+        public var summary = Summary()
+        /// What another device played later than anything here, for the player to take if nothing plays.
+        public var queue: TakenQueue?
+    }
+
+    /// Another device's queue in this library's track IDs: the player reconciles it with the playlist's tracks here.
+    public struct TakenQueue: Equatable, Sendable {
+        public var source: PlaylistSource
+        public var state: QueueState
+        public var playedAt: Date
+    }
+
+    /// What another device's state changed here, to show after an import (plan D31): names where there are few,
+    /// counts where there are many. The app words it (D28).
+    public struct Summary: Equatable, Sendable {
+        public var serversAdded: [String] = []
+        public var serversChanged: [String] = []
+        public var serversRemoved: [String] = []
+        /// Custom playlists, by name.
+        public var playlistsCreated: [String] = []
+        public var playlistsChanged: [String] = []
+        public var playlistsDeleted: [String] = []
+        /// Folder and album playlists whose rules or place on the shelf changed.
+        public var playlistRulesChanged = 0
+        /// Folders hidden from albums or shown again, by path.
+        public var foldersHidden: [String] = []
+        public var foldersShown: [String] = []
+        public var settingsChanged = 0
+        public var tracksWithNewPlays = 0
+
+        public var isEmpty: Bool { self == Summary() }
     }
 
     /// Takes every record of `state` changed later than here (plan D31): sources, playlists, hidden folders and
     /// preferences, deletions included; other devices' plays are kept as their largest counts. A playlist or hidden
-    /// folder of a source this library hasn't got is left out.
+    /// folder of a source this library hasn't got is left out. `others` is what other devices sent, when `state` is
+    /// it merged with this library's own: joining the same server added on both needs to know what they hold.
     @discardableResult
-    public func apply(_ state: SharedState, now: Date) async throws -> SharedChanges {
+    public func apply(_ state: SharedState, from others: SharedState? = nil, now: Date) async throws -> SharedChanges {
         try await writer.write { db in
+            var state = state
             var local = try Self.sharedState(now: now, db)
             let device = try Self.device(db)
             var changes = SharedChanges()
@@ -59,22 +97,33 @@ extension LibraryDatabase {
                 return newer
             }
 
-            // The same server added on two devices before they synced is one source: both take the smaller ID. Taken
-            // here, this device's records are compared under it; kept, the other device takes it on its next sync, and
-            // what it shares under its own ID meanwhile waits.
+            // The same server added on several devices before they synced is one source: all take the smallest ID.
+            // Taken here, this device's records are compared under it; the others are aliases, which a device takes on
+            // its next sync, and what it shares under its own ID meanwhile waits. Told by identities, which travel even
+            // while servers don't; a package from before them names each server in its record.
+            let incoming = others ?? state
+            var identities = incoming.identities
+            for (key, record) in incoming.sources where identities[key] == nil {
+                if let shared = record.value {
+                    identities[key] = ServerIdentity(kind: shared.kind, url: shared.url, user: shared.user)
+                }
+            }
             var aliases: Set<String> = []
-            for (key, record) in state.sources where local.sources[key] == nil {
-                guard let shared = record.value,
-                    let mine = try Source.fetchAll(db).first(where: {
-                        $0.kind.rawValue == shared.kind && $0.url?.absoluteString == shared.url?.absoluteString
-                            && $0.user == shared.user && $0.kind != .documents && state.sources[$0.sharedID] == nil
-                    })
-                else { continue }
-                if key < mine.sharedID {
-                    try db.execute(sql: "UPDATE source SET sharedID = ? WHERE id = ?", arguments: [key, mine.id])
+            for mine in try Source.filter(sql: "kind NOT IN ('documents', 'opened')").fetchAll(db) {
+                let same = Set(
+                    identities.filter { key, identity in
+                        local.sources[key] == nil && identity.kind == mine.kind.rawValue
+                            && identity.url?.absoluteString == mine.url?.absoluteString && identity.user == mine.user
+                    }.keys)
+                guard let smallest = same.min() else { continue }
+                if smallest < mine.sharedID {
+                    try db.execute(sql: "UPDATE source SET sharedID = ? WHERE id = ?", arguments: [smallest, mine.id])
                     local = try Self.sharedState(now: now, db)
+                    // This library's own record under its old ID, in `state` when merged with it, isn't another server.
+                    state.sources[mine.sharedID] = nil
+                    aliases.formUnion(same.subtracting([smallest]))
                 } else {
-                    aliases.insert(key)
+                    aliases.formUnion(same)
                 }
             }
 
@@ -82,7 +131,12 @@ extension LibraryDatabase {
                 guard isNewer(record, than: local.sources[key]) else { continue }
                 var source = try Source.filter(Column("sharedID") == key).fetchOne(db)
                 if let shared = record.value, let kind = Source.Kind(rawValue: shared.kind) {
-                    if source == nil { source = Source(kind: kind, name: shared.name) }
+                    if source == nil {
+                        source = Source(kind: kind, name: shared.name)
+                        changes.summary.serversAdded.append(shared.name)
+                    } else if local.sources[key]?.value != shared {
+                        changes.summary.serversChanged.append(shared.name)
+                    }
                     source!.sharedID = key
                     source!.name = shared.name
                     source!.url = shared.url
@@ -92,7 +146,10 @@ extension LibraryDatabase {
                     changes.changedSources.append(source!.id!)
                     try Self.restamp("source", key, record.stamp, where: "sharedID = ?", [key], db)
                 } else {
-                    if let id = source?.id { changes.removedSources.append(id) }
+                    if let source, let id = source.id {
+                        changes.removedSources.append(id)
+                        changes.summary.serversRemoved.append(source.name)
+                    }
                     try Self.bury("source", key, record.stamp, db)
                 }
             }
@@ -111,14 +168,32 @@ extension LibraryDatabase {
                     isNewer(record, than: local.playlists[key])
                 else { continue }
                 let column = try Self.key(of: source)
+                let isCustom = if case .custom = source { true } else { false }
+                let before = try Row.fetchOne(
+                    db, sql: "SELECT listed, name FROM playlist WHERE source = ?", arguments: [column])
                 guard let shared = record.value else {
                     try db.execute(sql: "DELETE FROM playlist WHERE source = ?", arguments: [column])
+                    if db.changesCount > 0 {
+                        if isCustom {
+                            changes.summary.playlistsDeleted.append(before?["name"] ?? "")
+                        } else {
+                            changes.summary.playlistRulesChanged += 1
+                        }
+                    }
                     try Self.bury("playlist", key, record.stamp, db)
                     continue
                 }
-                var playlist =
-                    try Playlist.filter(Column("source") == column).fetchOne(db)
-                    ?? Playlist(source: source, rules: shared.rules)
+                let existing = try Playlist.filter(Column("source") == column).fetchOne(db)
+                if isCustom {
+                    if existing == nil {
+                        changes.summary.playlistsCreated.append(shared.name ?? "")
+                    } else if local.playlists[key]?.value != shared {
+                        changes.summary.playlistsChanged.append(shared.name ?? "")
+                    }
+                } else if existing?.rules != shared.rules || before?["listed"] != shared.listed {
+                    changes.summary.playlistRulesChanged += 1
+                }
+                var playlist = existing ?? Playlist(source: source, rules: shared.rules)
                 playlist.rules = shared.rules
                 try playlist.save(db)
                 try db.execute(
@@ -145,6 +220,7 @@ extension LibraryDatabase {
                     try db.execute(
                         sql: "INSERT OR IGNORE INTO hiddenFromAlbums (sourceID, path) VALUES (?, ?)",
                         arguments: [folder.sourceID, folder.path])
+                    if db.changesCount > 0 { changes.summary.foldersHidden.append(folder.path) }
                     try Self.restamp(
                         "hidden", key, record.stamp, where: "sourceID = ? AND path = ?",
                         [folder.sourceID, folder.path],
@@ -153,6 +229,7 @@ extension LibraryDatabase {
                     try db.execute(
                         sql: "DELETE FROM hiddenFromAlbums WHERE sourceID = ? AND path = ?",
                         arguments: [folder.sourceID, folder.path])
+                    if db.changesCount > 0 { changes.summary.foldersShown.append(folder.path) }
                     try Self.bury("hidden", key, record.stamp, db)
                 }
             }
@@ -163,7 +240,10 @@ extension LibraryDatabase {
                 changes.preferences[key] = value
             }
 
+            changes.summary.settingsChanged = changes.preferences.count
+
             let since = now.addingTimeInterval(-Self.recentPlays).timeIntervalSince1970
+            var played = Set<TrackID>()
             for (other, plays) in state.plays where other != device.uuidString {
                 for (track, play) in plays where !Blob.isProvisional(track) && local.plays[other]?[track] != play {
                     try db.execute(
@@ -173,23 +253,48 @@ extension LibraryDatabase {
                                 lastPlayedAt = MAX(lastPlayedAt, excluded.lastPlayedAt)
                             WHERE excluded.count > count OR excluded.lastPlayedAt > lastPlayedAt
                             """, arguments: [other, track, play.count, play.last.timeIntervalSince1970])
-                    if db.changesCount > 0 { changes.changedAnything = true }
+                    if db.changesCount > 0 { played.insert(track) }
                     for date in play.recent.map(\.timeIntervalSince1970) where date >= since {
                         try db.execute(
                             sql: "INSERT OR IGNORE INTO devicePlayDate (device, blobID, playedAt) VALUES (?, ?, ?)",
                             arguments: [other, track, date])
-                        if db.changesCount > 0 { changes.changedAnything = true }
+                        if db.changesCount > 0 { played.insert(track) }
                     }
                 }
             }
+            changes.summary.tracksWithNewPlays = played.count
+            if !played.isEmpty { changes.changedAnything = true }
             try db.execute(sql: "DELETE FROM devicePlayDate WHERE playedAt < ?", arguments: [since])
+
+            // What another device played last, if later than anything played here. Taken, this device sends it on
+            // stamped as there, so it never comes back as newer.
+            let playedHere = try Double.fetchOne(db, sql: "SELECT MAX(playedAt) FROM playlistState") ?? -.infinity
+            if let newest = state.queues.filter({ $0.key != device.uuidString }).values.max(by: { $0.stamp < $1.stamp }
+            ),
+                let shared = newest.value, newest.stamp.date <= latest,
+                newest.stamp.date.timeIntervalSinceReferenceDate > playedHere,
+                shared.order.allSatisfy(shared.tracks.indices.contains),  // a package may come from anyone
+                let source = Self.playlistSource(sharedKey: shared.playlist, sources: sources)
+            {
+                // A track this library can't name keeps a name of its own, which the player's reconcile leaves out.
+                // ponytail: two lookups a track, in the write, even when the player then refuses it (something plays):
+                // a 20,000-track queue holds the write for a moment at each sync. Map them in one `json_each` join if
+                // that shows.
+                let trackIDs = try shared.tracks.enumerated().map { index, track in
+                    try Self.trackID(of: track, sources: sources, db) ?? "~?/\(index)"
+                }
+                let state = QueueState(
+                    trackIDs: trackIDs, order: shared.order, position: shared.position, elapsed: shared.elapsed)
+                changes.queue = TakenQueue(source: source, state: state, playedAt: newest.stamp.date)
+            }
             return changes
         }
     }
 
     static func sharedState(now: Date, _ db: Database) throws -> SharedState {
         var state = SharedState()
-        let sources = try Source.fetchAll(db)
+        // Not the files opened only to play (plan D33): neither the source nor its playlist travels.
+        let sources = try Source.filter(sql: "kind != 'opened'").fetchAll(db)
         let sharedIDs = Dictionary(uniqueKeysWithValues: sources.compactMap { s in s.id.map { ($0, s.sharedID) } })
         let stamps = try Row.fetchAll(db, sql: "SELECT * FROM tombstone")
         for row in stamps {
@@ -207,8 +312,10 @@ extension LibraryDatabase {
             if records[key].map({ record.stamp > $0.stamp }) ?? true { records[key] = record }
         }
 
-        for row in try Row.fetchAll(db, sql: "SELECT * FROM source WHERE kind != 'documents'") {
+        for row in try Row.fetchAll(db, sql: "SELECT * FROM source WHERE kind NOT IN ('documents', 'opened')") {
             let source = try Source(row: row)
+            state.identities[source.sharedID] = ServerIdentity(
+                kind: source.kind.rawValue, url: source.url, user: source.user)
             guard let stamp = try Self.stamp(of: row) else { continue }
             let shared = SharedSource(
                 kind: source.kind.rawValue, name: source.name, url: source.url, user: source.user,
@@ -237,14 +344,8 @@ extension LibraryDatabase {
             else { continue }
             var shared = SharedPlaylist(rules: playlist.rules, listed: row["listed"], name: row["name"])
             if case .custom = playlist.source {
-                shared.tracks = (tracks[id] ?? []).map { track in
-                    if let (source, path) = Self.elsewhere(track) {
-                        return SharedTrack(id: nil, source: source, path: path)
-                    }
-                    let location = Blob.location(ofProvisional: track) ?? locations[track]
-                    return SharedTrack(
-                        id: Blob.isProvisional(track) ? nil : track,
-                        source: location.flatMap { sharedIDs[$0.sourceID] }, path: location?.path)
+                shared.tracks = (tracks[id] ?? []).map {
+                    Self.sharedTrack($0, at: locations[$0], sharedIDs: sharedIDs)
                 }
             }
             put(Stamped(shared, stamp), key, in: &state.playlists)
@@ -286,6 +387,35 @@ extension LibraryDatabase {
             }
         }
         return state
+    }
+
+    /// What this library has loaded to play: the playlist played last and its queue, stamped when it last played.
+    ///
+    /// ponytail: the queue goes whole, ~150 bytes a track before the zip's deflate, at each sync. Send only the rest of
+    /// the cycle if a 20,000-track shuffle makes syncs slow.
+    static func sharedQueue(_ db: Database) throws -> Stamped<SharedQueue>? {
+        guard let state = try PlaylistState.order(Column("playedAt").desc).fetchOne(db),
+            let playlist = try Playlist.fetchOne(db, id: state.playlistID),
+            !isOpened(playlist.source, try openedSourceIDs(db)),  // a file opened only to play stays here (D33)
+            let key = try sharedKey(of: playlist.source, db)
+        else { return nil }
+        var locations: [TrackID: (sourceID: SourceID, path: String)] = [:]
+        for row in try Row.fetchAll(
+            db,
+            sql: """
+                SELECT blobID, sourceID, MIN(path) FROM syncEntry
+                WHERE blobID IN (SELECT value FROM playlistState, json_each(queue, '$.trackIDs') WHERE playlistID = ?)
+                GROUP BY blobID
+                """, arguments: [state.playlistID])
+        {
+            locations[row[0]] = (row[1], row[2])
+        }
+        let sharedIDs = Dictionary(uniqueKeysWithValues: try sourceIDs(db).map { ($1, $0) })
+        let queue = SharedQueue(
+            playlist: key,
+            tracks: state.queue.trackIDs.map { sharedTrack($0, at: locations[$0], sharedIDs: sharedIDs) },
+            order: state.queue.order, position: state.queue.position, elapsed: state.queue.elapsed)
+        return Stamped(queue, Stamp(date: state.playedAt, device: try device(db)))
     }
 
     static func device(_ db: Database) throws -> UUID {
@@ -390,6 +520,17 @@ extension LibraryDatabase {
         }
         return shared == Source.documentsSharedID && track.id != nil
             ? track.id : Blob.provisionalID(sourceID: sourceID, path: path)
+    }
+
+    /// How every device names `track`, stored at `location` here if it was downloaded (plan D31).
+    static func sharedTrack(
+        _ track: TrackID, at location: (sourceID: SourceID, path: String)?, sharedIDs: [SourceID: String]
+    ) -> SharedTrack {
+        if let (source, path) = elsewhere(track) { return SharedTrack(id: nil, source: source, path: path) }
+        let location = Blob.location(ofProvisional: track) ?? location
+        return SharedTrack(
+            id: Blob.isProvisional(track) ? nil : track, source: location.flatMap { sharedIDs[$0.sourceID] },
+            path: location?.path)
     }
 
     /// The server and path of a custom playlist's track on a server this library hasn't got (`trackID(of:)`): a

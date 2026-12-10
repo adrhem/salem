@@ -113,11 +113,13 @@ private struct SidebarPlaylist: View {
     var body: some View {
         HStack {
             Label(playlist.title, systemImage: playlist.source.sidebarSymbol)
+            KeptMark(source: playlist.source)
             PlayingMark { $0 == playlist.source }
         }
         .contextMenu {
             Button("Play", systemImage: "play.fill") { Task { await app.play(playlist.source) } }
             Button("Shuffle", systemImage: "shuffle") { Task { await app.shuffle(playlist.source) } }
+            KeepDownloadedToggle(app: app, source: playlist.source)
             Divider()
             if case .custom = playlist.source {
                 Button("Rename…", systemImage: "pencil") { renaming = true }

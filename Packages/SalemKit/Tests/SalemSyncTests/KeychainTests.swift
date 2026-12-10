@@ -8,7 +8,7 @@ import Testing
 /// when a server is added (Phase 4, step 6).
 #if os(macOS)
     struct KeychainTests {
-        let keychain = Keychain()
+        let keychain = Keychain(dataProtection: false)  // without the app's entitlements
         let server = URL(string: "https://salem-test-\(UUID().uuidString).invalid:8443/music/")!
 
         @Test func storesReplacesAndDeletesAPassword() throws {

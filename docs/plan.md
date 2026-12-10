@@ -2,7 +2,7 @@
 
 Why each decision was made, and the phases still to do. The short version of each decision is the Decision log in [AGENTS.md](../AGENTS.md); what was built lives in the code and in each phase's pull request.
 
-**Status:** Phases 0–14 done; Salem's CarPlay screens wait for Apple's entitlement (D11). Phase 15 (sync between devices) works by file and through WebDAV; iCloud Drive is left. Next: 16 (Apple Watch), 17 (release, waiting for the app icon).
+**Status:** Phases 0–15 done; Salem's CarPlay screens wait for Apple's entitlement (D11). Next: 16 (Apple Watch), 17 (release, waiting for the app icon).
 
 Reference toolchain: Xcode 27.2, Swift 6.4, iOS 27.2.
 
@@ -121,28 +121,14 @@ Playing a folder or an album makes it a playlist (rules, queue) but doesn't put 
 ### D25. Listen without downloading: an on-play cache
 - Each selected folder is kept downloaded (D8) or on demand ("Keep Downloaded", off for new folders). A track on demand is in the library from its tags and cover, read through HTTP ranges; playing it downloads it whole and remuxes it (D2), and the next two download ahead. Seeks stay exact and albums gapless.
 - **No real streaming:** it would need a server that serves chunks, or a muxer writing fragmented MP4 as bytes arrive. Dropped.
-- The cache size is the user's (1 to 50 GB, Settings › Sync), and it always leaves 2 GB free. Evicted per track: never-listened first (oldest download first), then the least recently listened; never the track playing or the next two, nor folders kept downloaded. No pinning: Keep Downloaded covers it.
+- The cache size is the user's (1 to 50 GB, Settings › Sync), and it always leaves 2 GB free. Evicted per track: never-listened first (oldest download first), then the least recently listened; never the track playing or the next two, nor what's kept downloaded. Keep Downloaded also from the library: a folder of a server at any depth, an album or a custom playlist, a flag on its playlist (each device's own, D31); a sync downloads their tracks with the folders its server keeps, and they leave the cache. Stopped, the files stay, as the cache's: nothing is deleted at once. A track new to a kept album downloads at the sync after the one that reads its tags (`ponytail:`).
 - Download on Wi-Fi Only covers playing too. Offline or out of reach, tracks not cached are dimmed and skipped, and come back when they're in reach.
 - **Identity:** D8 knows a file by its SHA-256, unknown until it's downloaded. A track not downloaded gets a provisional ID (`~<sourceID>/<path>`), renamed to its SHA-256 everywhere in one transaction at its first download (and in the playing queue through a pure rename). Plays need nothing: a track plays only once downloaded. Evicting deletes the file, never the row or its plays. A file renamed on the server in a folder on demand loses its plays (`ponytail:`). Rejected: a local track ID apart from the content (it splits D8's shared files) and an alias table (a join forever for a one-time event).
 
 ### D26. Audio formats: one type per format (Phase 11)
 
-- Today three places decide by the file's extension: `audioFileExtensions` (SalemCore; the scanner and the planner filter by it), `BlobStore.store` (how a file is stored) and `TrackMetadata.reading` (tags from ranges, D25). Everything after them already ignores the format: `TrackMetadata` names tags as Vorbis comments, so `Track`'s columns, ReplayGain (D12), albums (D14) and lyrics (D27) never see it.
-- Each format becomes one type in SalemLibrary, and a list of them replaces the three switches:
-
-```swift
-protocol AudioFileFormat {
-    static var extensions: Set<String> { get }
-    /// The extension of the file the player plays: known before it's written, as AVFoundation reads a file's type from it.
-    static var storedExtension: String { get }
-    /// Tags, cover and format from ranges of the file, without its audio (D25); `prefix` bytes are read first.
-    static func metadata(size: Int64, prefix: Int64, read: (Range<Int64>) async throws -> Data) async throws -> TrackMetadata
-    /// Writes the file the player plays (a clone, a remux or a lossless encode) at `destination`, verified.
-    static func store(_ original: URL, at destination: URL) async throws -> TrackMetadata
-}
-```
-
-  Adding a format is one file, one line in the list, its fixtures (`make fixtures`) and its tests. `audioFileExtensions` moves to SalemLibrary, derived from the list: SalemCore can't see the formats, and SalemSync already depends on SalemLibrary.
+- Each format is one `AudioFileFormat` type in SalemLibrary: its extensions, how it's stored and how its tags are read through ranges (D25). Adding a format is one file, one line in the list, its fixtures (`make fixtures`) and its tests. The list of extensions is derived from it, in SalemLibrary: SalemCore can't see the formats, and SalemSync already depends on SalemLibrary.
+- Past that type nothing sees the format: tags are named as Vorbis comments, so the track's columns, ReplayGain (D12), albums (D14) and lyrics (D27) don't depend on it.
 - **Tag systems apart from file formats:** MP3, WAV and AIFF all carry ID3v2, so one ID3 reader of our own serves the three (v2.3 and v2.4, text encodings, `TXXX` for ReplayGain, `APIC` covers, `USLT` lyrics), mapped to Vorbis names as the iTunes atoms are. Our own for D3's reason: every frame, not what AVFoundation chooses to expose.
 - **Native only, no ffmpeg:** AVFoundation plays and decodes; our parsers read the tags.
 
@@ -150,12 +136,12 @@ protocol AudioFileFormat {
 |---|---|---|
 | FLAC | remuxed into MP4 (D2), as today | Vorbis comments, our parser (D3) |
 | M4A (AAC, ALAC) | cloned, as today | iTunes atoms through AVFoundation |
-| WAV, AIFF | as they are (`blob.fileExtension` already holds the extension: no migration) | the `id3 ` chunk, else WAV's RIFF `INFO` |
+| WAV, AIFF | as they are | the `id3 ` chunk, else WAV's RIFF `INFO` |
 | MP3 | as it is, opened with precise timing (the spike below) | ID3v2 |
 
 - **WAV and AIFF** are PCM: exact seeks and gapless natively. Read by ranges, their chunks are walked by their headers, as an M4A's boxes are; an `id3 ` chunk after the audio is a second range. They take about twice FLAC's space: encoding them losslessly to ALAC at sync is left for when space bites (a `ponytail:` where they're stored). A float WAV couldn't go to ALAC anyway.
-- **MP3:** a VBR file may seek approximately, and gapless needs the encoder's delay and padding (the LAME header). The spike, with D2's tools (seek tap, split tones), first tries playing it as it is with precise timing (`AVURLAssetPreferPreciseDurationAndTimingKey`), then remuxing it into MP4 with an edit list from the LAME header, as D2 did for FLAC. Read by ranges: ID3v2 states its size in its header, and the first frame's Xing or VBRI header gives the length.
-- **MP3 spike (Phase 11).** On the Mac, whose Core Audio parses and decodes MP3 as the iPhone's does; LAME 3.99 (a store's album) and 4.0, V0 and 320, with and without the Xing/Info header. Played as it is, it passed, so there's no remux:
+- **MP3:** a VBR file may seek approximately, and gapless needs the encoder's delay and padding (the LAME header). Read by ranges: ID3v2 states its size in its header, and the first frame's Xing or VBRI header gives the length.
+- **MP3 spike (Phase 11),** with D2's tools (seek tap, split tones): playing it as it is with precise timing (`AVURLAssetPreferPreciseDurationAndTimingKey`), with a remux into MP4 and an edit list from the LAME header as the fallback. On the Mac, whose Core Audio parses and decodes MP3 as the iPhone's does; LAME 3.99 (a store's album) and 4.0, V0 and 320, with and without the Xing/Info header. Played as it is, it passed, so there's no remux:
   - **Seeks:** with precise timing, every measurable one of 20 into a 47-minute file landed on its sample, VBR or CBR, header or not (the tap's audio cross-correlated with a sequential decode; three targets fell in silence). Without it, VBR landed up to 7 s off; CBR stayed exact. The first far seek builds the frame table: about 1 s at minute 33 of a 93 MB file on a Mac, then 40 ms.
   - **Gapless:** Core Audio reads the LAME header's delay and padding, decodes exactly the original's samples and starts on its first one. Through `AVQueuePlayer`, a transition between two tracks measured the same as between the same tracks as WAV. Without the header nothing says what to trim: up to 2,000 samples more, a gap at each transition, as in any player.
   - So every item opens with precise timing; for MP4 and WAV, whose tables are exact already, it costs nothing.
@@ -163,7 +149,7 @@ protocol AudioFileFormat {
 
 ### D27. Lyrics: embedded only (Phase 11)
 
-- From the file's own tags, already stored whole in `track.tags`: FLAC's `LYRICS` (or `UNSYNCEDLYRICS`), M4A's `©lyr` (already mapped to `LYRICS`), ID3's `USLT` (D26). No migration.
+- From the file's own tags: FLAC's `LYRICS` (or `UNSYNCEDLYRICS`), M4A's `©lyr`, ID3's `USLT` (D26).
 - Lines with LRC timestamps (`[01:23.45]`) show synced: the current line follows the track's time. Anything else shows as plain text.
 - Opened from Now Playing's bottom bar (a way out, AGENTS.md): a sheet on the iPhone, a side panel where there's width (Phase 13).
 - **No online lookup** (LRCLIB and the like): lyrics belong to their publishers whatever the service's license, so it's a gray area for the App Store; and the service would learn what's played.
@@ -171,7 +157,7 @@ protocol AudioFileFormat {
 ### D28. Localization (Phase 11)
 
 - String Catalogs in the app target: `Localizable.xcstrings`, and `InfoPlist.xcstrings` for the permission texts. English is the source, Spanish the first translation.
-- SalemKit holds no UI text: it returns values (an enum for why a download is blocked, say) and the app words them, so there's one catalog. The text SalemKit makes today (errors' `LocalizedError`, import failure reasons saved in `importAttempt.reason`) is checked one by one.
+- SalemKit holds no UI text: it returns values (an enum for why a download is blocked, say) and the app words them, so there's one catalog. A failure saved in the database (why a file didn't import) is saved as a value too.
 - Translators don't need Xcode: `make strings-export LANG=<code>` writes an XLIFF (`xcodebuild -exportLocalizations`) and `make strings-import` reads it back, which also suits Weblate or Crowdin later. The README explains adding a language.
 
 ### D29. Subsonic and OpenSubsonic as the second backend; no server of our own (Phase 12)
@@ -216,25 +202,46 @@ protocol AudioFileFormat {
 
 | Data | Shared | Kept per device |
 |---|---|---|
-| Sources | kind, name, URL, user, selected folders | passwords (a device asks on its first `401`, D7), Keep Downloaded, paused |
-| Playlists | custom playlists (name, tracks), every playlist's rules, the shelf (D20), Hide From Albums (D19) | queues and positions (D10) |
+| Servers | kind, name, URL, user, selected folders | passwords (a device asks on its first `401`, D7), Keep Downloaded, paused |
+| Playlists | custom playlists (name, tracks), every playlist's rules, the shelf (D20), Hide From Albums (D19) | — |
 | Plays | every device's (D17) | — |
-| Preferences | default rules, ReplayGain, the accent, the visualizer, Most Played's period | layouts, sort orders, Now Playing's presentation, the cache size, Wi-Fi only |
+| Playback state | the playlist playing, its queue and second (D10) | every other playlist's queue |
+| Settings | default rules, ReplayGain, the accent, the visualizer, Most Played's period | layouts, sort orders, Now Playing's presentation, the cache size, Wi-Fi only |
+
+- **Each device picks what it syncs**, one switch per row of the table, in Settings › Sync; Playback State is off by default. A kind turned off is neither sent nor taken by that device, and what it already took stays. Turning it on again merges as usual, since stamps decide; and a part missing from a package deletes nothing, since deletions travel as tombstones. With Servers off a server's identity (kind, address, user) still travels, so a folder's rules and plays match the same server on both. Export and Import always carry everything: a file is a backup.
+- **A server that arrives from another device is on demand** (D25): Keep Downloaded is each device's own, so a small iPhone never starts downloading a library the Mac keeps.
+- **Playback state, to continue on another device:** each device sends what it has loaded, stamped when it last played; a device that isn't playing takes a newer one, paused at its second. One that plays never takes it, so the music is never cut; its next save is the newer one. The exception is a track just restored, in its first 20 seconds: a car plays it as it connects, before the sync is back. Sent at each track change and pause, besides launch and the foreground. Only what plays travels, not every playlist's queue: a package grows with one queue (a 20,000-track folder's is ~1.4 MB of JSON before the zip; `ponytail:`), not with every playlist played.
 
 - **Identity:** tracks already match across devices, as a track is its file's SHA-256 (D8), and custom playlists list them by it. Sources and playlists get a UUID (their integer IDs are each database's own). Provisional IDs (D25) and folder playlists name a source by its local ID: they're translated to its UUID at the package's edge, not renamed in the database.
-- **Merging:** a pure function, tested for being idempotent, commutative and associative. Sources, playlists, hidden folders and shared preferences: the latest change wins, per record, with deletions kept as tombstones; editing the same playlist on two devices at once keeps one of the edits (`ponytail:`, per field if it bites). Plays never conflict: each device counts its own, a total is the sum over devices, and another device's count only grows, so merging keeps the largest. Plays of a file a device hasn't got yet wait in a table of their own, without a foreign key to `blob`; Most Played and Least Played First read both.
+- **Merging:** a pure function, tested for being idempotent, commutative and associative. Sources, playlists, hidden folders and shared preferences: the latest change wins, per record, with deletions kept as tombstones; editing the same custom playlist on two devices before they sync keeps the latest as a whole: a track added on the other is lost (`ponytail:`; merge its tracks as additions and removals if it bites). Plays never conflict: each device counts its own, a total is the sum over devices, and another device's count only grows, so merging keeps the largest. Plays of a file a device hasn't got yet wait in a table of their own, without a foreign key to `blob`; Most Played and Least Played First read both.
   - **A change is stamped where it's written** (when, and on which device), not found by comparing with the last package: that comparison would take a track renamed from its provisional ID to its SHA-256 for an edit. A playlist only played isn't an edit, so it never overrides rules set on another device; what a library held before sync is stamped as the oldest change there can be, so any real edit wins over it. A stamp more than a day ahead of the clock is ignored. Preferences live in `UserDefaults`, which has no stamps: a value different from the last one synced is the change.
   - **A custom playlist's track travels by SHA-256 and by path:** a device that plays a server on demand knows its tracks only by path (D25). One not there yet waits under the provisional ID its path will get, which the scanner hands to the stored track however it arrives.
-  - **A server removed on one device is removed on all**, with its music, as if removed by hand. The same server added on two devices before they first sync (same kind, address and user) becomes one, under the smaller of their IDs. Each device's Documents is the same source to the others (`documents`), so a folder's rules follow the same folder there.
+  - **A server removed on one device is removed on all**, with its music, as if removed by hand. The same server added on several devices before they first sync (same kind, address and user) becomes one, under the smallest of their IDs. Each device's Documents is the same source to the others (`documents`), so a folder's rules follow the same folder there.
   - **Plays travel as counts, and their dates for 30 days**, Most Played's longest period: a package doesn't grow with every play ever.
 - **One format, a `.salem` package:** a zip of JSON parts, as Office's `.docx` is: a `manifest.json` (format version, device, date, the parts) and one part per kind of data. A package carries everything its device knows, other devices' plays included, so a backup and a sync are the same file, and merging one twice changes nothing. A reader refuses a newer major version and skips parts it doesn't know. Its type is declared as conforming to `public.zip-archive`.
   - **Zip of our own** (as D3's FLAC parser): writing and reading our own entries takes the central directory, CRC-32 and the Compression framework's raw deflate; no dependency. ZIPFoundation (MIT) if it outgrows that.
 - **Three ways to carry it**, chosen in Settings › Sync (one at a time):
   - **A file:** Export and Import, through the system's file picker and share sheet (AirDrop, any cloud the Files app reaches). Importing merges, so restoring a backup on a new device is importing into an empty library. A package opened in Salem from elsewhere asks first: it may come from anyone, and it adds servers.
   - **A WebDAV folder** on one of the Sources (its credentials), `Salem` at its root by default. Each device writes only its own package (`devices/<device UUID>.salem`, uploaded beside it and moved into place, as a `MOVE` is atomic) and reads the others': nobody writes another's file, so there's no locking. It needs a server that lets that user write; the music folders can stay read-only. Subsonic offers no files of its own: a Subsonic-only user syncs through iCloud or a file.
-  - **iCloud:** the same per-device packages in the app's iCloud Drive container, watched with `NSMetadataQuery`. The standard for most users, at no cost (the iCloud capability comes with the developer account). Rejected for now: CloudKit records through `CKSyncEngine`, which would push changes sooner but needs a schema of its own beside the package (`ponytail:` if iCloud Drive's delay shows).
-- **When:** at launch, coming to the foreground and leaving it, so a change waits on the server for the next device opened. No background pushes. A package from a newer Salem stops the sync rather than lose what it shares. `ponytail:` not a few seconds after each change; debounce the library's changes if two devices open at once show stale.
-- Rejected: syncing over the local network between the two apps (Bonjour), which needs both open at once on the same network, while iOS suspends Salem when it isn't playing.
+  - **iCloud, through CloudKit:** the same per-device packages, one record per device in a zone of the user's private database, its package an asset. No schema beyond that record, no files in iCloud Drive (which some users turn off, and which syncs when it sees fit), the standard for most users, at no cost (the iCloud capability comes with the developer account; what it stores counts against the user's iCloud). Its schema is deployed to production in the CloudKit Console once, before the App Store.
+    - **Read as the zone's changes from the start**, so no query index is set up by hand. Not `CKSyncEngine`: it syncs records one by one, with change tokens and state to keep, where devices read every package and write their own.
+    - **A database subscription's silent push** makes the other devices sync within seconds. A sync that leaves this device's package as it was writes nothing (WebDAV too), so it never tells the others to sync for nothing; nor does the second of a queue playing, which moves at each save: its track changes and pauses send it, or two devices would push each other for as long as one plays.
+    - **The Mac signs with a provisioning profile**, which iCloud needs; with it, the Mac keeps server passwords in the data protection keychain, Salem's own. The login keychain's internet passwords are shared with Finder and Safari, and macOS asks before Salem reads one another app (or another signature) saved. Not migrated: a server asks once on its first `401`.
+- **What an import took** is shown after it, or "Nothing new": the merge returns a summary as values (D28), in a sheet (a window on the Mac). Last Sync opens the latest automatic sync that took something, not the latest one: syncing on every return to the foreground, that one is nearly always empty.
+- **When:** at launch, coming to the foreground and leaving it, and when playback state changes (above), or at once with Sync Now; through iCloud, also when another device's change is pushed. A track change or a pause only sends this device's package, without reading the others'. CarPlay connecting syncs and disconnecting sends, since a launch from CarPlay alone never brings the app to the foreground. The Mac syncs on each return to Salem, as its scenes stay active while their windows show. A package from a newer Salem stops the sync rather than lose what it shares. `ponytail:` not a few seconds after each library change; debounce them if two devices open at once show stale.
+- Rejected: iCloud Drive as a fourth way (CloudKit covers it, sooner); syncing over the local network between the two apps (Bonjour), which needs both open at once on the same network, while iOS suspends Salem when it isn't playing.
+
+### D32. Distribution: Mac alphas on GitHub, then the App Store
+- Until the App Store approves the app (and Apple the CarPlay entitlement), every release is a GitHub pre-release with the Mac app only: a `.dmg` signed with Developer ID and notarized, so Gatekeeper opens it, and its SHA-256 beside it. Unsigned would need *Open Anyway* in System Settings on each install.
+- Built by CI when a release is published, after `make check`: the version comes from the tag (`v0.2.0-alpha.1` is 0.2.0), the build number from the run. `make dmg` does the same locally. The certificate and the notary's API key are repository secrets.
+- No `.ipa`: outside the App Store it installs only on registered devices; iOS alphas go through TestFlight.
+
+### D33. A file opened in Salem plays without joining the library
+- Salem is for a library curated on a server the user controls (D7, D29), not a folder of stray files. A file opened in place (a double click in Finder, Open With, the Dock, a tap in Files) only plays: copied into the library, a Mac would hold a second copy of a library it already syncs, in a folder that's awkward to tidy.
+- A copy iOS hands over (the share sheet, AirDrop) is a deliberate "give this to Salem", and joins the library in `Received`, a folder of Documents like any other. One of the same name already there is kept when it's the same file, numbered when not. One at a time on iOS: its share sheet hands over one, and a Share Extension (a target of its own) is left out (`ponytail:`).
+- Music files are declared as types Salem opens as an alternate, so Music stays the default player.
+- Played through the library's own machinery, so gapless, ReplayGain, Now Playing, the lock screen and CarPlay all work: the files are imported into a hidden `opened` source and played as its folder. That source is left out of every list (Sources, Albums, Search, folders, Recent, the shelf), of plays, of the cache and of sync between devices; a track also in the library keeps its place there. Only what was opened last is kept: opening others replaces it, and the next sweep deletes what nothing else uses.
+- Rejected: a player beside the library's for stray files (a second Now Playing, lock screen and queue to keep in step); leaving it to Quick Look (the Mac would never open music in Salem).
 
 ## 2. Phases
 
@@ -258,23 +265,11 @@ Ordered by dependency. Every step leaves something verifiable and a proposed com
 | 11 | WAV, AIFF and MP3; embedded lyrics; Spanish; credentials only when the server asks | D7, D26–D28 |
 | 12 | Subsonic servers (Navidrome, Gonic) as a second backend; the shared HTTP module; several clouds through rclone's `union` | D29 |
 | 13 | iPad: a sidebar of shelves and playlists where there's width, navigation per window, Now Playing full screen in two columns, a Controls menu with keyboard shortcuts | D30 |
-| 14 | Mac: a native app from the same target; the toolbar as the player, Now Playing in the inspector, tables, Settings and About, the mini player and visualizer windows, the output following each track's sample rate | D30 |
+| 14 | Mac: a native app from the same target; the toolbar as the player, Now Playing in the inspector, tables, Settings and About, the mini player and visualizer windows, the output following each track's sample rate; then ReplayGain in the audio tap and the output device picked in Salem | D12, D30 |
+| 15 | Sync between devices: the `.salem` package, by file, a WebDAV folder or iCloud; what an import took, Sync Now, what syncs, continuing on another device; files opened in Salem; Keep Downloaded from the library | D25, D31, D33 |
 
-### Mac follow-ups (D12, D30)
-- [x] ReplayGain in the audio tap: the tap scales each block by the item's gain (an atomic, set at load and by the setting), the mix keeps only the tap; the mix's volume stays as the fallback when Media Toolbox refuses a tap. **Verify:** while a track plays at a gain below 0 dB, switch the output device and back: the level holds (it played at full volume for ~20 s while the gain was the mix's volume); turning ReplayGain on or off is heard at once.
-- [x] The output device in Salem: a menu beside AirPlay with System Default and each output device (Core Audio's list, updated as devices come and go), remembered (D15); the engine sets `audioOutputDeviceUniqueID` and Match Sample Rate follows the device chosen. **Verify:** with the system output on the speakers and a DAC chosen in Salem, music plays on the DAC at each track's rate while the system's sounds stay on the speakers; unplugging the DAC falls back to the system output.
-
-**Left open from Phase 14:** with a USB DAC, check that Match Sample Rate sets it to each track's rate from the sandbox (Audio MIDI Setup shows it), that an album at one rate stays gapless, and how long the gap is when the rate changes.
-
-**Left open from Phase 6:** once Apple approves the CarPlay entitlement, see Salem's screens (tabs, covers, playing marks, Up Next; one tap on shuffle or repeat changes it once), launch the app only from CarPlay and check the queue and position, then drop the `[sdk=iphonesimulator*]` condition. In a car, check that previous on the steering wheel goes back a track (the log shows which command arrives).
-
-### Phase 15: Sync between devices (D31)
-- [x] Migration `v9`: a shared ID for each source, the device's own ID, stamps and tombstones, other devices' plays in tables of their own; Most Played and Least Played First read them.
-- [x] The `.salem` package: our zip writer and reader, the parts, the pure merge with property tests (idempotent, commutative, associative; a count never goes down; a tombstone wins over an older edit).
-- [x] Export and Import in Settings › Sync; opening a package in Salem imports it. **Verify:** export on the iPhone, import on the Mac: sources (asking for the password), custom playlists, rules, the shelf, hidden folders, plays and Most Played arrive; importing again changes nothing.
-- [x] Sync through a WebDAV folder. **Verify:** a change on either device shows on the other after it comes to the foreground; a read-only server says so.
-- [ ] Sync through iCloud Drive. Needs the iCloud capability and a container on the App ID (free, but a step in the developer account first); then a `DevicePackages` over the container's folder, watched with `NSMetadataQuery`. **Verify:** the same, signed in to one Apple account on both.
-- [x] `docs/privacy.md`: what a package holds (plays among it) and where each way sends it.
+### Waiting for Apple: CarPlay (D11)
+Once the entitlement is approved: see Salem's screens (tabs, covers, playing marks, Up Next; one tap on shuffle or repeat changes it once), launch the app only from CarPlay and check the queue and position, then drop the `[sdk=iphonesimulator*]` condition. In a car, check that previous on the steering wheel goes back a track (the log shows which command arrives).
 
 ### Phase 16: Apple Watch (D30)
 - [ ] First, check that watchOS's Now Playing already controls Salem (play/pause, skip, volume).
@@ -282,10 +277,12 @@ Ordered by dependency. Every step leaves something verifiable and a proposed com
 - [ ] Now Playing with shuffle and repeat (active in the accent color, as on the iPhone), and the shelf to start a playlist.
 - **Verify:** with a paired Apple Watch, or the watch simulator paired to the iPhone's: start a playlist from the wrist with the iPhone locked, skip, toggle shuffle and repeat, and see the iPhone, the lock screen and CarPlay follow.
 
-### Phase 17: Release (last; waiting for the app icon)
+### Phase 17: Release (D32; last, waiting for the app icon)
+- **Mac pre-releases first:** the hardened runtime; `make dmg` (archive, Developer ID export, `hdiutil`, `notarytool`, staple, `.sha256`); a CI job on `release: published` that needs `check` and uploads both with `gh release upload` (the only job with `contents: write`); the README says how to install an alpha and check its SHA-256. Needs a Developer ID Application certificate (only the account holder creates one) and an App Store Connect API key as secrets; with iCloud (Phase 15), a Developer ID provisioning profile too.
 - The app icon, from an artist: an Icon Composer `.icon` file, built from separate layers (a background and one to three foreground layers, SVG or 1024 px PNG) so the Liquid Glass, dark, clear and tinted variants work.
 - One App Store record for iPhone, iPad, Mac and Apple Watch: the same bundle ID on every platform (universal purchase).
-- Privacy manifest (`PrivacyInfo.xcprivacy`) listing the required-reason APIs in use when the phase starts (so far: `UserDefaults`, file dates in the scanner and the downloads, free disk space before a sync; GRDB ships its own), `THIRD_PARTY_NOTICES.md` (the in-app acknowledgements are Phase 10's About), optional CI on GitHub Actions.
+- CloudKit's schema deployed to production in the CloudKit Console (Phase 15 made it in development, where it's created on first use), and `aps-environment` production, which the export sets.
+- Privacy manifest (`PrivacyInfo.xcprivacy`) listing the required-reason APIs in use when the phase starts (so far: `UserDefaults`, file dates in the scanner and the downloads, free disk space before a sync; GRDB ships its own), `THIRD_PARTY_NOTICES.md` checked against the dependencies.
 - `make archive` and `make upload`, with `Config/ExportOptions.plist` (`app-store-connect`, automatic signing, build number managed by App Store Connect). The export runs with a system-only `PATH`: Homebrew's rsync breaks it with "Copy failed".
 - `MARKETING_VERSION` 1.0.0, the same string as the App Store Connect version (a new record starts at "1.0").
 - `docs/app-store.md` with the listing and the App Review notes; `docs/privacy.md` (Phase 10) checked again against the code, and its URL given to App Store Connect.
@@ -302,7 +299,7 @@ Not commitments: each starts with a proposal before any code. Salem must stay li
 - **Duplicate as Playlist:** copy a folder's tracks, in order, into an editable custom playlist.
 - **Clear listening history** (last hour, today, all time), for privacy: a play takes ~170 bytes.
 - **The sync's progress in the Mac's menu bar extra.**
-- **Continue on another device:** the playing playlist's queue and second through D31's package.
+- **Apple TV:** tvOS gives apps no persistent local storage, only caches the system may purge, so the library and its music (D8) would be a cache rebuilt from the server; the remote's focus needs screens of its own. Needs a device to test. Today Salem plays to an Apple TV through AirPlay.
 - **Sort names:** sort and index by `ALBUMARTISTSORT`, `ARTISTSORT`, `ALBUMSORT` (M4A `soaa`, `soar`, `soal`) so "The Beatles" goes under B.
 - **More sync sources,** after the release. All MIT-compatible: no SDKs, `URLSession` and system frameworks.
   - **A Files folder first:** a folder picked in the system picker, kept as a security-scoped bookmark, reaches whatever Files reaches: iCloud Drive, the Dropbox, Google Drive and OneDrive providers, USB drives, and SMB through Files › Connect to Server. No dependency, no OAuth. Limits: copies only while Salem runs, and each provider's quality varies.

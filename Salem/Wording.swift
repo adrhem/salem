@@ -1,3 +1,4 @@
+import CloudKit
 import SalemCore
 import SalemLibrary
 import SalemPlayback
@@ -35,6 +36,9 @@ func message(for error: any Error) -> String {
     case HTTPError.noRanges: String(localized: "The server can't send part of a file.")
     case SyncPackage.Failure.unreadable: String(localized: "It isn't a Salem library, or it's damaged.")
     case DevicesError.serverGone: String(localized: "The server to sync through was removed.")
+    case let error as CKError where error.code == .notAuthenticated:
+        String(localized: "Sign in to iCloud on this device.")
+    case let error as CKError where error.code == .quotaExceeded: String(localized: "Your iCloud storage is full.")
     case SyncPackage.Failure.newerFormat: String(localized: "A newer Salem made it. Update Salem to import it.")
     default: error.localizedDescription
     }
