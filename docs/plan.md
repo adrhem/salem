@@ -2,7 +2,7 @@
 
 Why each decision was made, and the phases still to do. The short version of each decision is the Decision log in [AGENTS.md](../AGENTS.md); what was built lives in the code and in each phase's pull request.
 
-**Status:** Phases 0–15 done; Salem's CarPlay screens wait for Apple's entitlement (D11). Next: 16 (Apple Watch), 17 (release, waiting for the app icon).
+**Status:** Phases 0–15 done; Salem's CarPlay screens wait for Apple's entitlement (D11). Next: 16 (release, waiting for the app icon).
 
 Reference toolchain: Xcode 27.2, Swift 6.4, iOS 27.2.
 
@@ -172,7 +172,7 @@ Playing a folder or an album makes it a playlist (rules, queue) but doesn't put 
 - The background download session and the HTTP helpers aren't WebDAV's: they live in `SalemSourceHTTP`, which both backends depend on. The app keeps one session.
 - Several clouds behind one source (Google Drive, Dropbox, OneDrive, a disk): rclone's `union` remote served as WebDAV, documented in `docs/servers.md`. Each user's own credentials stay on their own server, so Salem needs no OAuth app review and no Google security assessment.
 
-### D30. iPad, Mac and Apple Watch (Phases 13, 14 and 16)
+### D30. iPad and Mac (Phases 13 and 14)
 
 - **iPad:** the same app (`TARGETED_DEVICE_FAMILY` 1,2). Layouts follow size classes, not the device: a sidebar where there's width, tabs where there isn't, so a foldable iPhone and iPad windows need nothing more. The iPad takes every orientation and window size (iPadOS 26 deprecated `UIRequiresFullScreen`); the iPhone stays portrait.
 - **The sidebar:** the shelves (Playlists, Albums, Folders), every playlist on the Playlists shelf (custom ones and the folders added to it), Sources and Settings. On the Mac the playlists reorder by dragging, an order kept on each device (D15); the rest, and the iPad's, by name. Where there's no width, the tabs and the iPhone's shelf picker stay as they are; search stays in the content, not a search tab, which would add a button to the iPhone's tab bar.
@@ -193,8 +193,8 @@ Playing a folder or an album makes it a playlist (rules, queue) but doesn't put 
   - **One playback menu:** Play or Pause, Next and Previous, in that order, in the Dock icon's menu and on a right click on the menu bar icon (under the track, and only while something is loaded), and in the visualizer's and the mini player's context menus.
   - **A menu bar extra** with the mini player, on unless Show in Menu Bar is turned off in Settings › Appearance.
   - **The output device, picked in Salem:** a menu beside AirPlay lists System Default and each output device, remembered; AVFoundation routes the player to it (`audioOutputDeviceUniqueID`), and Match Sample Rate sets that device's rate, not the system output's. Music then goes to a DAC while the system's sounds stay on the speakers, with no per-app audio router in between (which also changes the output under Salem at every launch, see D12). A device that's unplugged falls back to the system output until it returns; mid-track, the track pauses at its second instead of being skipped (Core Audio fails both the playing and the queued item), as iOS pauses when headphones are unplugged, so music doesn't burst from the speakers.
-- **Apple Watch:** a remote for the iPhone through WatchConnectivity: Now Playing (play/pause, previous, next, shuffle, repeat) and the Playlists shelf to start one. No playback or music on the watch. watchOS's own Now Playing already controls Salem with no code; the app adds shuffle, repeat and choosing what plays.
-- Minimum versions with D1: macOS 27, watchOS 27.
+- **No Apple Watch app, for now:** watchOS's own Now Playing already controls Salem with no code (play/pause, skip, volume). An app would add shuffle, repeat and choosing what plays, and needs a watch to test it on (Ideas).
+- Minimum versions with D1: macOS 27.
 
 ### D31. Sync between devices: one package, three ways to carry it (Phase 15)
 
@@ -271,23 +271,17 @@ Ordered by dependency. Every step leaves something verifiable and a proposed com
 ### Waiting for Apple: CarPlay (D11)
 Once the entitlement is approved: see Salem's screens (tabs, covers, playing marks, Up Next; one tap on shuffle or repeat changes it once), launch the app only from CarPlay and check the queue and position, then drop the `[sdk=iphonesimulator*]` condition. In a car, check that previous on the steering wheel goes back a track (the log shows which command arrives).
 
-### Phase 16: Apple Watch (D30)
-- [ ] First, check that watchOS's Now Playing already controls Salem (play/pause, skip, volume).
-- [ ] A watchOS target; WatchConnectivity: the iPhone sends what plays and the Playlists shelf (names, small covers), the watch sends commands. Check that a message from the watch wakes the iPhone app in the background.
-- [ ] Now Playing with shuffle and repeat (active in the accent color, as on the iPhone), and the shelf to start a playlist.
-- **Verify:** with a paired Apple Watch, or the watch simulator paired to the iPhone's: start a playlist from the wrist with the iPhone locked, skip, toggle shuffle and repeat, and see the iPhone, the lock screen and CarPlay follow.
-
-### Phase 17: Release (D32; last, waiting for the app icon)
+### Phase 16: Release (D32; last, waiting for the app icon)
 - **Mac pre-releases first:** the hardened runtime; `make dmg` (archive, Developer ID export, `hdiutil`, `notarytool`, staple, `.sha256`); a CI job on `release: published` that needs `check` and uploads both with `gh release upload` (the only job with `contents: write`); the README says how to install an alpha and check its SHA-256. Needs a Developer ID Application certificate (only the account holder creates one) and an App Store Connect API key as secrets; with iCloud (Phase 15), a Developer ID provisioning profile too.
 - The app icon, from an artist: an Icon Composer `.icon` file, built from separate layers (a background and one to three foreground layers, SVG or 1024 px PNG) so the Liquid Glass, dark, clear and tinted variants work.
-- One App Store record for iPhone, iPad, Mac and Apple Watch: the same bundle ID on every platform (universal purchase).
+- One App Store record for iPhone, iPad and Mac: the same bundle ID on every platform (universal purchase).
 - CloudKit's schema deployed to production in the CloudKit Console (Phase 15 made it in development, where it's created on first use), and `aps-environment` production, which the export sets.
 - Privacy manifest (`PrivacyInfo.xcprivacy`) listing the required-reason APIs in use when the phase starts (so far: `UserDefaults`, file dates in the scanner and the downloads, free disk space before a sync; GRDB ships its own), `THIRD_PARTY_NOTICES.md` checked against the dependencies.
 - `make archive` and `make upload`, with `Config/ExportOptions.plist` (`app-store-connect`, automatic signing, build number managed by App Store Connect). The export runs with a system-only `PATH`: Homebrew's rsync breaks it with "Copy failed".
 - `MARKETING_VERSION` 1.0.0, the same string as the App Store Connect version (a new record starts at "1.0").
 - `docs/app-store.md` with the listing and the App Review notes; `docs/privacy.md` (Phase 10) checked again against the code, and its URL given to App Store Connect.
 - App Review needs music to test with: a demo WebDAV server with public-domain recordings, or notes on copying files in through Files or Finder. Proposal first; it also shapes the Content Rights answer and guideline 5.2.3 (apps that download media).
-- Screenshots from a Release build, with public-domain recordings and generated covers, the status bar at 9:41, one set per language: the `iPhone 18 Pro` simulator (1206 × 2622, the size App Store Connect asks for), a 13-inch iPad, the Mac, the Apple Watch.
+- Screenshots from a Release build, with public-domain recordings and generated covers, the status bar at 9:41, one set per language: the `iPhone 18 Pro` simulator (1206 × 2622, the size App Store Connect asks for), a 13-inch iPad and the Mac.
 - TestFlight, then submission.
 
 ### Ideas (unscheduled)
@@ -299,6 +293,7 @@ Not commitments: each starts with a proposal before any code. Salem must stay li
 - **Duplicate as Playlist:** copy a folder's tracks, in order, into an editable custom playlist.
 - **Clear listening history** (last hour, today, all time), for privacy: a play takes ~170 bytes.
 - **The sync's progress in the Mac's menu bar extra.**
+- **Apple Watch:** a remote for the iPhone through WatchConnectivity (Now Playing with shuffle and repeat, the Playlists shelf to start one), no music on the watch. Needs a watch to test it on.
 - **Apple TV:** tvOS gives apps no persistent local storage, only caches the system may purge, so the library and its music (D8) would be a cache rebuilt from the server; the remote's focus needs screens of its own. Needs a device to test. Today Salem plays to an Apple TV through AirPlay.
 - **Sort names:** sort and index by `ALBUMARTISTSORT`, `ARTISTSORT`, `ALBUMSORT` (M4A `soaa`, `soar`, `soal`) so "The Beatles" goes under B.
 - **More sync sources,** after the release. All MIT-compatible: no SDKs, `URLSession` and system frameworks.

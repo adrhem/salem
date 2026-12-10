@@ -27,7 +27,6 @@ Salem plays a library you already curate on a server you control: a homelab, a N
 ## Coming soon
 
 - Sync between your devices through iCloud
-- Apple Watch
 
 See [docs/plan.md](docs/plan.md) for the plan and the reasoning behind each decision.
 
