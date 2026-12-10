@@ -1,0 +1,84 @@
+# A Mac alpha for every pushed `v*` tag (plan D32): `make check`, then a notarized .dmg and its SHA-256 on the tag's
+# GitHub release, created as a pre-release if the tag doesn't have one yet (`gh release create` makes both at once).
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  check:
+    uses: ./.github/workflows/ci.yml
+
+  dmg:
+    needs: check
+    runs-on: xcode-27
+    timeout-minutes: 45
+    # The only job that writes: it uploads to the release.
+    permissions:
+      contents: write
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      XCODEGEN_VERSION: 2.49.0
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install XcodeGen
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+
+      - name: Install the Metal Toolchain
+        run: make metal
+
+      # The Developer ID certificate in a keychain of its own, and the profile that carries iCloud where Xcode looks
+      # for it. The runner is thrown away after the job, so nothing is cleaned up.
+      - name: Install the signing certificate and profile
+        env:
+          CERTIFICATE_P12: ${{ secrets.DEVELOPER_ID_CERTIFICATE_P12 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.DEVELOPER_ID_CERTIFICATE_PASSWORD }}
+          PROFILE: ${{ secrets.DEVELOPER_ID_PROFILE }}
+          TEAM_ID: ${{ secrets.TEAM_ID }}
+        run: |
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password=$(uuidgen)
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          echo "$CERTIFICATE_P12" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -P "$CERTIFICATE_PASSWORD" -f pkcs12 -k "$keychain" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          profiles="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
+          mkdir -p "$profiles"
+          echo "$PROFILE" | base64 --decode > "$profiles/salem-developer-id.provisionprofile"
+          echo "DEVELOPMENT_TEAM = $TEAM_ID" > Config/Local.xcconfig
+
+      # The version from the tag (v0.2.0-alpha.1 is 0.2.0), the build number from the run.
+      - name: Build, notarize and staple
+        env:
+          API_KEY_P8: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8 }}
+          API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          API_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_API_ISSUER_ID }}
+        run: |
+          echo "$API_KEY_P8" > "$RUNNER_TEMP/AuthKey.p8"
+          version=${TAG#v}
+          make dmg VERSION="${version%%-*}" BUILD="$GITHUB_RUN_NUMBER" \
+            NOTARY_AUTH="--key $RUNNER_TEMP/AuthKey.p8 --key-id $API_KEY_ID --issuer $API_ISSUER_ID"
+
+      - name: Upload to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view "$TAG" > /dev/null 2>&1; then
+            gh release create "$TAG" --verify-tag --generate-notes --prerelease
+          fi
+          gh release upload "$TAG" build/Salem.dmg build/Salem.dmg.sha256 --clobber

@@ -235,7 +235,7 @@ Playing a folder or an album makes it a playlist (rules, queue) but doesn't put 
 
 ### D32. Distribution: Mac alphas on GitHub, then the App Store
 - Until the App Store approves the app (and Apple the CarPlay entitlement), every release is a GitHub pre-release with the Mac app only: a `.dmg` signed with Developer ID and notarized, so Gatekeeper opens it, and its SHA-256 beside it. Unsigned would need *Open Anyway* in System Settings on each install.
-- Built by CI when a release is published, after `make check`: the version comes from the tag (`v0.2.0-alpha.1` is 0.2.0), the build number from the run. `make dmg` does the same locally. The certificate and the notary's API key are repository secrets.
+- Built by CI when a `v*` tag is pushed (`gh release create` pushes one), after `make check`, and uploaded to the tag's release, created as a pre-release if it's missing: the version comes from the tag (`v0.2.0-alpha.1` is 0.2.0), the build number from the run. `make dmg` does the same locally. The certificate and the notary's API key are repository secrets.
 - No `.ipa`: outside the App Store it installs only on registered devices; iOS alphas go through TestFlight.
 
 ### D33. A file opened in Salem plays without joining the library
@@ -274,7 +274,7 @@ Ordered by dependency. Every step leaves something verifiable and a proposed com
 Once the entitlement is approved: see Salem's screens (tabs, covers, playing marks, Up Next; one tap on shuffle or repeat changes it once), launch the app only from CarPlay and check the queue and position, then drop the `[sdk=iphonesimulator*]` condition. In a car, check that previous on the steering wheel goes back a track (the log shows which command arrives).
 
 ### Phase 16: Release (D32; last, waiting for the app icon)
-- **Mac pre-releases first:** the hardened runtime; `make dmg` (archive, Developer ID export, `hdiutil`, `notarytool`, staple, `.sha256`); a CI job on `release: published` that needs `check` and uploads both with `gh release upload` (the only job with `contents: write`); the README says how to install an alpha and check its SHA-256. Needs a Developer ID Application certificate (only the account holder creates one) and an App Store Connect API key as secrets; with iCloud (Phase 15), a Developer ID provisioning profile too.
+- **Mac pre-releases first:** the hardened runtime; `make dmg` (archive, Developer ID export, `hdiutil`, `notarytool`, staple, `.sha256`); a CI job on a pushed `v*` tag that needs `check` and uploads both with `gh release upload` (the only job with `contents: write`); the README says how to install an alpha and check its SHA-256. Needs a Developer ID Application certificate (only the account holder creates one) and an App Store Connect API key as secrets; with iCloud (Phase 15), a Developer ID provisioning profile too.
 - The app icon, from an artist: an Icon Composer `.icon` file, built from separate layers (a background and one to three foreground layers, SVG or 1024 px PNG) so the Liquid Glass, dark, clear and tinted variants work.
 - One App Store record for iPhone, iPad and Mac: the same bundle ID on every platform (universal purchase).
 - CloudKit's schema deployed to production in the CloudKit Console (Phase 15 made it in development, where it's created on first use), and `aps-environment` production, which the export sets.
@@ -282,7 +282,7 @@ Once the entitlement is approved: see Salem's screens (tabs, covers, playing mar
 - `make archive` and `make upload`, with `Config/ExportOptions.plist` (`app-store-connect`, automatic signing, build number managed by App Store Connect). The export runs with a system-only `PATH`: Homebrew's rsync breaks it with "Copy failed".
 - `MARKETING_VERSION` 1.0.0, the same string as the App Store Connect version (a new record starts at "1.0").
 - `docs/app-store.md` with the listing and the App Review notes; `docs/privacy.md` (Phase 10) checked again against the code, and its URL given to App Store Connect.
-- App Review needs music to test with: a demo WebDAV server with public-domain recordings, or notes on copying files in through Files or Finder. Proposal first; it also shapes the Content Rights answer and guideline 5.2.3 (apps that download media).
+- App Review needs music to test with: Navidrome's public demo server through Add Server › Subsonic, and copying files in through Finder without a network. No server of our own to keep up; Salem ships no music, so Content Rights is "no third-party content" (guideline 5.2.3: it downloads only from servers the user adds).
 - Screenshots from a Release build, with public-domain recordings and generated covers, the status bar at 9:41, one set per language: the `iPhone 18 Pro` simulator (1206 × 2622, the size App Store Connect asks for), a 13-inch iPad and the Mac.
 - TestFlight, then submission.
 

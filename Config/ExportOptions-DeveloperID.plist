@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- `make dmg` (plan D32): the Mac app signed for Developer ID with the profile that carries iCloud, outside the
+     App Store. Its names match Config/Shared.xcconfig's. -->
+<plist version="1.0">
+<dict>
+	<key>method</key>
+	<string>developer-id</string>
+	<key>signingStyle</key>
+	<string>manual</string>
+	<key>signingCertificate</key>
+	<string>Developer ID Application</string>
+	<key>provisioningProfiles</key>
+	<dict>
+		<key>me.bincat.salem</key>
+		<string>Salem Developer ID</string>
+	</dict>
+</dict>
+</plist>

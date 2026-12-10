@@ -56,7 +56,7 @@ make run-mac   # build and open the Mac app
 
 Each target's raw command is in the [Makefile](Makefile).
 
-CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs `make check` on every pull request to `main` and on every release; pull requests merge only when it passes.
+CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs `make check` on every pull request to `main`; pull requests merge only when it passes. A pushed `v*` tag also builds the Mac app's notarized `.dmg` ([.github/workflows/release.yml](.github/workflows/release.yml), [docs/app-store.md](docs/app-store.md)).
 
 ### Getting music in
 

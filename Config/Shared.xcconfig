@@ -2,8 +2,23 @@
 // Precedence: project.yml `settings` > this file > Xcode defaults. Local.xcconfig is included last, so it overrides this file.
 
 PRODUCT_BUNDLE_IDENTIFIER = me.bincat.salem
-MARKETING_VERSION = 0.1.0
+MARKETING_VERSION = 1.0.0
 CURRENT_PROJECT_VERSION = 1
+
+// The Mac: the hardened runtime, which notarization requires (plan D32).
+ENABLE_HARDENED_RUNTIME[sdk=macosx*] = YES
+
+// `make dmg` passes SALEM_DEVELOPER_ID=YES: the Mac app signed for Developer ID, by hand, with the profile named below,
+// which carries iCloud. Here and not on the command line, where it would reach the packages' targets too, which take
+// no profile. Otherwise automatic signing, as every other build.
+SALEM_DEVELOPER_ID = NO
+SALEM_SIGN_STYLE_NO = Automatic
+SALEM_SIGN_STYLE_YES = Manual
+SALEM_SIGN_IDENTITY_YES = Developer ID Application
+SALEM_PROFILE_YES = Salem Developer ID
+CODE_SIGN_STYLE[sdk=macosx*] = $(SALEM_SIGN_STYLE_$(SALEM_DEVELOPER_ID))
+// CODE_SIGN_IDENTITY is in project.yml: XcodeGen sets it on the target, over this file.
+PROVISIONING_PROFILE_SPECIFIER[sdk=macosx*] = $(SALEM_PROFILE_$(SALEM_DEVELOPER_ID))
 
 // Optional and gitignored: your signing team, needed only for device builds.
 // Create Config/Local.xcconfig with:

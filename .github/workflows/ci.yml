@@ -1,12 +1,11 @@
-# Lint + SalemKit tests (macOS and iOS Simulator) on every pull request to main and on every release.
-# The `check` job is a required status check for merging into main.
+# Lint + SalemKit tests (macOS and iOS Simulator) on every pull request to main, and before every release
+# (release.yml calls it). The `check` job is a required status check for merging into main.
 name: CI
 
 on:
   pull_request:
     branches: [main]
-  release:
-    types: [published]
+  workflow_call:
 
 permissions:
   contents: read
