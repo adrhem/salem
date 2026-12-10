@@ -22,6 +22,7 @@ struct MacRoot: View {
                 ForEach(Shelf.allCases, id: \.self) { shelf in
                     Label(shelf.title, systemImage: shelf.systemImage).tag(AppTab.shelf(shelf))
                 }
+                Label("Downloads", systemImage: "arrow.down.circle").tag(AppTab.downloads)
                 Label("Sources", systemImage: "externaldrive").tag(AppTab.sources)
                 Section {
                     // Always listed, unlike on the shelf, where it waits for a first play (plan D23).
@@ -95,6 +96,7 @@ struct MacRoot: View {
         case .shelf(let shelf): LibraryHome(fixed: shelf)
         case .mostPlayed: MostPlayedView()
         case .playlist(let source): PlaylistScreen(source: source)
+        case .downloads: DownloadsView()
         case .sources: SourcesView()
         // Not in the Mac's sidebar: `Navigation.adapt` turns the Library into its shelf; Settings is a window.
         case .library, .settings: LibraryHome()

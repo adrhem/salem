@@ -50,24 +50,31 @@ extension AppDelegate {
     }
 }
 
-/// "Keep Downloaded" in a playlist's menus; checked and dimmed inside a folder kept downloaded.
-struct KeepDownloadedToggle: View {
+/// "Keep Downloaded" in a playlist's menus, or a folder's row in Downloads; checked and dimmed inside a folder kept
+/// downloaded.
+struct KeepDownloadedToggle<Title: View>: View {
     let source: PlaylistSource
+    @ViewBuilder var title: Title
     private var app: AppDelegate { .shared }
 
     var body: some View {
         if app.canKeep(source) {
             let byFolder = app.isKeptByFolder(source)
             Toggle(
-                "Keep Downloaded", systemImage: "arrow.down.circle",
                 isOn: Binding {
                     byFolder || app.kept.contains(source)
                 } set: { on in
                     Task { await app.setKept(source, on) }
                 }
-            )
+            ) { title }
             .disabled(byFolder)  // kept with its folder: stopped from there
         }
+    }
+}
+
+extension KeepDownloadedToggle where Title == Label<Text, Image> {
+    init(source: PlaylistSource) {
+        self.init(source: source) { Label("Keep Downloaded", systemImage: "arrow.down.circle") }
     }
 }
 

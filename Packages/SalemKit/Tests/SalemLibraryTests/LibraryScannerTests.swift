@@ -317,6 +317,32 @@ struct LibraryScannerTests {
         #expect(Set(try await scanner.cachedTracks().map(\.id)) == ["new", "heard", "Kept2"])
     }
 
+    /// The folders a server kept downloaded move to Keep Downloaded from the library, once, unshared (plan D31).
+    @Test func aServersKeptFoldersMoveToTheLibrary() async throws {
+        let database = scanner.database
+        let server = try await database.writer.write { db in
+            var server = Source(kind: .webdav, name: "S", url: URL(string: "https://s"), folders: ["Live", "Kept"])
+            server.keptFolders = ["Kept"]
+            try server.insert(db)
+            return server.id!
+        }
+        try await database.writer.write { db in
+            for (id, path, stored) in [
+                ("k", "Kept/1.flac", true), ("c", "Live/1.flac", true), ("p", "Kept/2.flac", false),
+            ] {
+                try Blob(id: id, size: 100, fileExtension: "m4a", stored: stored).insert(db)
+                try SyncEntry(sourceID: server, path: path, size: 100, modified: .now, blobID: id).insert(db)
+            }
+        }
+        #expect(try await database.keptBytes() == 100)  // "c" is the cache's, "p" not downloaded
+        try database.moveServersKeptFolders(rules: PlaybackRules())
+        try database.moveServersKeptFolders(rules: PlaybackRules())
+        #expect(try await database.keptBytes() == 100)
+        #expect(try await database.keptSources() == [.folder(sourceID: server, path: "Kept")])
+        #expect(try await database.source(server)?.keptFolders == [])
+        #expect(try await database.kept(in: server).folders == ["Kept"])
+    }
+
     /// Keep Downloaded from the library (plan D25): an album, a custom playlist and a folder inside a server's folder
     /// leave the cache, a sync downloads their tracks, and none of it is shared (D31).
     @Test func whatsKeptFromTheLibraryLeavesTheCache() async throws {

@@ -205,6 +205,9 @@ struct RootView: View {
                     }
                 }
                 // In the sidebar, above the sections (iPadOS puts loose tabs first).
+                Tab("Downloads", systemImage: "arrow.down.circle", value: .downloads) {
+                    LibraryView(tab: .downloads) { DownloadsView() }
+                }
                 Tab("Sources", systemImage: "externaldrive", value: .sources) {
                     NavigationStack(path: navigation.path(of: .sources)) { SourcesView() }
                 }
@@ -280,13 +283,13 @@ enum AppTab: Hashable {
     case shelf(Shelf)
     case mostPlayed
     case playlist(PlaylistSource)
-    case sources, settings
+    case downloads, sources, settings
 
     /// Whether it shows the library, where an album or artist opens.
     var isLibrary: Bool {
         switch self {
         case .library, .shelf, .mostPlayed, .playlist: true
-        case .sources, .settings: false
+        case .downloads, .sources, .settings: false
         }
     }
 }
@@ -346,7 +349,7 @@ final class Navigation {
     func search() {
         switch tab {
         case .library, .shelf: break
-        case .mostPlayed, .playlist, .sources, .settings: tab = libraryTop
+        case .mostPlayed, .playlist, .downloads, .sources, .settings: tab = libraryTop
         }
         paths[tab] = nil
         pendingSearch = tab
@@ -360,7 +363,7 @@ final class Navigation {
         let from = libraryTop
         self.wide = wide
         switch tab {
-        case .library, .shelf, .sources, .settings:
+        case .library, .shelf, .downloads, .sources, .settings:
             paths[libraryTop] = paths.removeValue(forKey: from)
             if tab == from { tab = libraryTop }
         case .mostPlayed, .playlist:

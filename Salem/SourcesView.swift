@@ -21,70 +21,102 @@ struct SourcesView: View {
     @State private var choosing: Source?
 
     var body: some View {
-        List {
-            if loaded && sources.allSatisfy({ $0.source.kind == .documents && $0.files == 0 }) {
-                EmptySources(adding: $adding)
+        cards
+            .navigationTitle("Sources")
+            .navigationDestination(for: SourceID.self) { SourceDetail(id: $0).backButtonHiddenOnMac() }
+            .toolbar {
+                // Placed by hand: in the Mac's automatic place it never showed.
+                ToolbarItem(placement: .trailing) {
+                    Menu("Add Server", systemImage: "plus") {
+                        Button("WebDAV") { adding = .webdav }
+                        Button {
+                            adding = .subsonic
+                        } label: {
+                            Text("Subsonic")
+                            Text("Navidrome, Gonic and others")
+                        }
+                    }
+                }
+            }
+            .sheet(
+                isPresented: Binding {
+                    adding != nil
+                } set: {
+                    if !$0 { adding = nil }
+                }
+            ) {
+                if let adding { ServerForm(kind: adding, editing: nil) { self.adding = nil } }
+            }
+            .sheet(isPresented: presence(of: $editing)) {
+                if let editing { ServerForm(kind: editing.kind, editing: editing) { self.editing = nil } }
+            }
+            .sheet(isPresented: presence(of: $choosing)) {
+                if let choosing { FolderChooser(source: choosing) { self.choosing = nil } }
+            }
+            .confirmRemoving($removing) { await load() }
+            .refreshable { await app.refresh() }
+            .task(id: app.libraryRevision) { await load() }
+            .onChange(of: app.sync?.outcomes) { Task { await load() } }
+            .onChange(of: adding) { Task { await load() } }
+            .onChange(of: editing == nil && choosing == nil) { Task { await load() } }
+    }
+
+    private var isEmpty: Bool { loaded && sources.allSatisfy { $0.source.kind == .documents && $0.files == 0 } }
+
+    /// A list on iOS. On the Mac, cards in a scroll view: its `List` kept a row's first height after its card grew, and
+    /// showed only the name until the window was resized.
+    @ViewBuilder private var cards: some View {
+        #if os(macOS)
+            if isEmpty {
+                List { EmptySources(adding: $adding) }
             } else {
-                ForEach(sources) { summary in
-                    Section {
-                        // By value, so the Mac's Back (`Navigation.back`) closes it.
-                        NavigationLink(value: summary.id) {
-                            // On the card, not the link: there, the Mac's click stopped opening it.
-                            SourceCard(summary: summary)
-                                .contextMenu {
-                                    SourceMenu(
-                                        source: summary.source, editing: $editing, choosing: $choosing,
-                                        removing: $removing)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        ForEach(sources) { summary in
+                            NavigationLink(value: summary.id) { card(summary).padding(12) }
+                                .buttonStyle(.plain)
+                                .background(.fill.quaternary, in: .rect(cornerRadius: 10))
+                        }
+                        if !sources.contains(where: { $0.source.kind != .documents }) {
+                            AddServerSection(adding: $adding).buttonStyle(.link)
+                        }
+                    }
+                    .padding()
+                }
+            }
+        #else
+            List {
+                if isEmpty {
+                    EmptySources(adding: $adding)
+                } else {
+                    ForEach(sources) { summary in
+                        Section {
+                            // By value, so the Mac's Back (`Navigation.back`) closes it.
+                            NavigationLink(value: summary.id) { card(summary) }
+                                .swipeActions {
+                                    if summary.source.kind != .documents {
+                                        Button("Remove", systemImage: "trash") { removing = summary.source }.tint(.red)
+                                        PauseButton(source: summary.source)
+                                    }
                                 }
                         }
-                        .swipeActions {
-                            if summary.source.kind != .documents {
-                                Button("Remove", systemImage: "trash") { removing = summary.source }.tint(.red)
-                                PauseButton(source: summary.source)
-                            }
-                        }
                     }
-                }
-                if !sources.contains(where: { $0.source.kind != .documents }) { AddServerSection(adding: $adding) }
-            }
-        }
-        .navigationTitle("Sources")
-        .navigationDestination(for: SourceID.self) { SourceDetail(id: $0).backButtonHiddenOnMac() }
-        .toolbar {
-            // Placed by hand: in the Mac's automatic place it never showed.
-            ToolbarItem(placement: .trailing) {
-                Menu("Add Server", systemImage: "plus") {
-                    Button("WebDAV") { adding = .webdav }
-                    Button {
-                        adding = .subsonic
-                    } label: {
-                        Text("Subsonic")
-                        Text("Navidrome, Gonic and others")
+                    if !sources.contains(where: { $0.source.kind != .documents }) {
+                        AddServerSection(adding: $adding)
                     }
                 }
             }
-        }
-        .sheet(
-            isPresented: Binding {
-                adding != nil
-            } set: {
-                if !$0 { adding = nil }
+        #endif
+    }
+
+    /// On the card, not the link: there, the Mac's click stopped opening it.
+    private func card(_ summary: SourceSummary) -> some View {
+        SourceCard(summary: summary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(.rect)
+            .contextMenu {
+                SourceMenu(source: summary.source, editing: $editing, choosing: $choosing, removing: $removing)
             }
-        ) {
-            if let adding { ServerForm(kind: adding, editing: nil) { self.adding = nil } }
-        }
-        .sheet(isPresented: presence(of: $editing)) {
-            if let editing { ServerForm(kind: editing.kind, editing: editing) { self.editing = nil } }
-        }
-        .sheet(isPresented: presence(of: $choosing)) {
-            if let choosing { FolderChooser(source: choosing) { self.choosing = nil } }
-        }
-        .confirmRemoving($removing) { await load() }
-        .refreshable { await app.refresh() }
-        .task(id: app.libraryRevision) { await load() }
-        .onChange(of: app.sync?.outcomes) { Task { await load() } }
-        .onChange(of: adding) { Task { await load() } }
-        .onChange(of: editing == nil && choosing == nil) { Task { await load() } }
     }
 
     /// Whether a sheet for `value` shows; closing it clears `value`.
@@ -388,8 +420,7 @@ private struct SourceDetail: View {
                         using: KeyPathComparator(\.self, comparator: .localizedStandard))
                     Section {
                         ForEach(folders, id: \.self) { folder in
-                            Toggle(folder, isOn: keeping(folder, of: source))
-                                .accessibilityLabel("Keep \(folder) Downloaded")
+                            Text(folder)
                                 // The Mac's way to remove one, where there's no swipe; a long press on iOS.
                                 .contextMenu {
                                     Button("Remove Folder", systemImage: "minus.circle", role: .destructive) {
@@ -400,14 +431,9 @@ private struct SourceDetail: View {
                         .onDelete { offsets in remove(offsets.map { folders[$0] }, from: source) }
                         Button("Choose Folders…") { choosing = true }
                     } header: {
-                        // The toggles' column, named where they are; each toggle says it to VoiceOver already.
-                        HStack {
-                            Text("Folders")
-                            Spacer()
-                            if !folders.isEmpty { Text("Keep Downloaded").accessibilityHidden(true) }
-                        }
+                        Text("Folders")
                     } footer: {
-                        Text("Off: downloaded when played.")
+                        Text("Downloaded as they play, or kept in Downloads.")
                     }
                 }
                 if !skipped.isEmpty {
@@ -525,23 +551,6 @@ private struct SourceDetail: View {
         Task {
             try? await app.save(changed, password: nil)
             await load()
-        }
-    }
-
-    /// Whether `folder` is kept downloaded (plan D25). Switching it on syncs the server, which downloads it; off,
-    /// what's downloaded stays, as the cache's.
-    private func keeping(_ folder: RemotePath, of source: Source) -> Binding<Bool> {
-        Binding {
-            source.keptFolders.contains(folder)
-        } set: { keep in
-            var changed = source
-            changed.keptFolders.removeAll { $0 == folder }
-            if keep { changed.keptFolders.append(folder) }
-            summary?.source = changed  // at once, not after the save
-            Task {
-                try? await app.save(changed, password: nil)
-                await load()
-            }
         }
     }
 

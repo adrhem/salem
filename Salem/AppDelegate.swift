@@ -250,6 +250,7 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
                 hiddenFromAlbums = (try? await database.foldersHiddenFromAlbums()) ?? []
                 notDownloaded = (try? await database.notDownloaded()) ?? []
                 await reloadPlaylists()
+                try? database.moveServersKeptFolders(rules: .appDefaults)  // Sources' toggles, before Downloads
                 await reloadKept()
             }
             if !isSynthetic { startSync(scanner, in: library) }
