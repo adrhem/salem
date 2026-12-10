@@ -51,10 +51,14 @@ struct TrackTable: View {
                 )
                 .foregroundStyle(style(row))
             }
+            // Readable by default; a narrow window scrolls sideways rather than cutting every name short.
+            .width(min: 150, ideal: 280)
             .customizationID("title")
             TableColumn("Artist") { row in Text(row.track?.artist ?? "").foregroundStyle(.secondary) }
+                .width(min: 110, ideal: 200)
                 .customizationID("artist")
             TableColumn("Album") { row in Text(row.track?.album ?? "").foregroundStyle(.secondary) }
+                .width(min: 110, ideal: 200)
                 .customizationID("album")
             if let detailTitle {
                 TableColumn(detailTitle) { row in Text(row.detail ?? "").foregroundStyle(.secondary) }
