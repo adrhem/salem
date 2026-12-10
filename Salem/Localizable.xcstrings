@@ -1668,6 +1668,16 @@
         }
       }
     },
+    "Last Sync: %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Última sincronización: %@"
+          }
+        }
+      }
+    },
     "Layout" : {
       "localizations" : {
         "es" : {
@@ -3331,6 +3341,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sincronizar ahora"
+          }
+        }
+      }
+    },
+    "Sync Other Devices" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sincronizar otros dispositivos"
           }
         }
       }

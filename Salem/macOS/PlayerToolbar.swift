@@ -8,6 +8,7 @@ import SwiftUI
 struct PlayerToolbar: ToolbarContent {
     let player: PlaybackController
     @AppStorage(Accent.key) private var accent = Accent.red
+    @AppStorage(AppDelegate.devicesThroughKey) private var devicesThrough = ""
 
     var body: some ToolbarContent {
         let idle = player.queue?.current == nil
@@ -30,6 +31,31 @@ struct PlayerToolbar: ToolbarContent {
         ToolbarItem(placement: .navigation) {
             AirPlayButton(activeTint: accent.color).frame(width: 28, height: 28)
         }
+        if !devicesThrough.isEmpty {
+            ToolbarItemGroup(placement: .navigation) { SyncDevicesButton() }
+        }
+    }
+}
+
+/// Sync Other Devices (plan D31), at once: spinning while it syncs, its help saying when it last did or why it failed.
+/// Syncing the library from Sources stays ⌘R.
+private struct SyncDevicesButton: View {
+    @Environment(AppDelegate.self) private var app
+
+    var body: some View {
+        Button {
+            app.syncOtherDevices()
+        } label: {
+            Label("Sync Other Devices", systemImage: "arrow.triangle.2.circlepath")
+                .symbolEffect(.rotate, options: .repeat(.continuous), isActive: app.isSyncingDevices)
+        }
+        .help(help)
+    }
+
+    private var help: String {
+        if let failure = app.devicesFailure { return failure }
+        guard let date = app.devicesSyncedAt else { return String(localized: "Sync Other Devices") }
+        return String(localized: "Last Sync: \(date.formatted(.relative(presentation: .named)))")
     }
 }
 

@@ -155,6 +155,13 @@ struct OtherDevicesSection: View {
             }
             .onChange(of: through) { app.syncOtherDevices() }
             if !through.isEmpty {
+                HStack {
+                    Button("Sync Now") { app.syncOtherDevices() }.disabled(app.isSyncingDevices)
+                    if app.isSyncingDevices {
+                        Spacer()
+                        ProgressView().controlSize(.small)
+                    }
+                }
                 if let failure = app.devicesFailure {
                     LabeledContent("Last Sync") { Text(failure).foregroundStyle(.red) }
                 } else if let date = app.devicesSyncedAt {

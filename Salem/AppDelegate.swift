@@ -607,7 +607,9 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
     var devicesChanges: DevicesChanges?
     /// What an import took, or Last Sync's, showing: in a sheet on iOS, a window on the Mac.
     var shownChanges: DevicesChanges?
-    @ObservationIgnored private var devicesSync: Task<Void, Never>?
+    private var devicesSync: Task<Void, Never>?
+    /// Whether a sync with other devices is running: Sync Now shows it.
+    var isSyncingDevices: Bool { devicesSync != nil }
     var downloadSession: DownloadSession? { downloads }
 
     /// Syncs with other devices through the server chosen, if any: on launch, on each return to the foreground and on
