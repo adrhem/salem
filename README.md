@@ -18,7 +18,7 @@ A native, simple and stable music player for iPhone, iPad and Mac, built for lar
 
 ## Coming soon
 
-- Sync between your devices through iCloud Drive
+- Sync between your devices through iCloud
 - Apple Watch
 
 See [docs/plan.md](docs/plan.md) for the plan and the reasoning behind each decision.
