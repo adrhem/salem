@@ -31,7 +31,7 @@ See [docs/plan.md](docs/plan.md) for the plan and the reasoning behind each deci
 
 ## Requirements
 
-- iOS 27 or later
+- iOS 27 or later, or macOS 27 on Apple silicon
 - Xcode 27 or later and [XcodeGen](https://github.com/yonaskolb/XcodeGen)
 - Xcode's Metal Toolchain, for the visualizer's shader: `make metal` (~800 MB, once)
 

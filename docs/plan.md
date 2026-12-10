@@ -127,22 +127,8 @@ Playing a folder or an album makes it a playlist (rules, queue) but doesn't put 
 
 ### D26. Audio formats: one type per format (Phase 11)
 
-- Today three places decide by the file's extension: `audioFileExtensions` (SalemCore; the scanner and the planner filter by it), `BlobStore.store` (how a file is stored) and `TrackMetadata.reading` (tags from ranges, D25). Everything after them already ignores the format: `TrackMetadata` names tags as Vorbis comments, so `Track`'s columns, ReplayGain (D12), albums (D14) and lyrics (D27) never see it.
-- Each format becomes one type in SalemLibrary, and a list of them replaces the three switches:
-
-```swift
-protocol AudioFileFormat {
-    static var extensions: Set<String> { get }
-    /// The extension of the file the player plays: known before it's written, as AVFoundation reads a file's type from it.
-    static var storedExtension: String { get }
-    /// Tags, cover and format from ranges of the file, without its audio (D25); `prefix` bytes are read first.
-    static func metadata(size: Int64, prefix: Int64, read: (Range<Int64>) async throws -> Data) async throws -> TrackMetadata
-    /// Writes the file the player plays (a clone, a remux or a lossless encode) at `destination`, verified.
-    static func store(_ original: URL, at destination: URL) async throws -> TrackMetadata
-}
-```
-
-  Adding a format is one file, one line in the list, its fixtures (`make fixtures`) and its tests. `audioFileExtensions` moves to SalemLibrary, derived from the list: SalemCore can't see the formats, and SalemSync already depends on SalemLibrary.
+- Each format is one `AudioFileFormat` type in SalemLibrary: its extensions, how it's stored and how its tags are read through ranges (D25). Adding a format is one file, one line in the list, its fixtures (`make fixtures`) and its tests. The list of extensions is derived from it, in SalemLibrary: SalemCore can't see the formats, and SalemSync already depends on SalemLibrary.
+- Past that type nothing sees the format: tags are named as Vorbis comments, so the track's columns, ReplayGain (D12), albums (D14) and lyrics (D27) don't depend on it.
 - **Tag systems apart from file formats:** MP3, WAV and AIFF all carry ID3v2, so one ID3 reader of our own serves the three (v2.3 and v2.4, text encodings, `TXXX` for ReplayGain, `APIC` covers, `USLT` lyrics), mapped to Vorbis names as the iTunes atoms are. Our own for D3's reason: every frame, not what AVFoundation chooses to expose.
 - **Native only, no ffmpeg:** AVFoundation plays and decodes; our parsers read the tags.
 
@@ -150,12 +136,12 @@ protocol AudioFileFormat {
 |---|---|---|
 | FLAC | remuxed into MP4 (D2), as today | Vorbis comments, our parser (D3) |
 | M4A (AAC, ALAC) | cloned, as today | iTunes atoms through AVFoundation |
-| WAV, AIFF | as they are (`blob.fileExtension` already holds the extension: no migration) | the `id3 ` chunk, else WAV's RIFF `INFO` |
+| WAV, AIFF | as they are | the `id3 ` chunk, else WAV's RIFF `INFO` |
 | MP3 | as it is, opened with precise timing (the spike below) | ID3v2 |
 
 - **WAV and AIFF** are PCM: exact seeks and gapless natively. Read by ranges, their chunks are walked by their headers, as an M4A's boxes are; an `id3 ` chunk after the audio is a second range. They take about twice FLAC's space: encoding them losslessly to ALAC at sync is left for when space bites (a `ponytail:` where they're stored). A float WAV couldn't go to ALAC anyway.
-- **MP3:** a VBR file may seek approximately, and gapless needs the encoder's delay and padding (the LAME header). The spike, with D2's tools (seek tap, split tones), first tries playing it as it is with precise timing (`AVURLAssetPreferPreciseDurationAndTimingKey`), then remuxing it into MP4 with an edit list from the LAME header, as D2 did for FLAC. Read by ranges: ID3v2 states its size in its header, and the first frame's Xing or VBRI header gives the length.
-- **MP3 spike (Phase 11).** On the Mac, whose Core Audio parses and decodes MP3 as the iPhone's does; LAME 3.99 (a store's album) and 4.0, V0 and 320, with and without the Xing/Info header. Played as it is, it passed, so there's no remux:
+- **MP3:** a VBR file may seek approximately, and gapless needs the encoder's delay and padding (the LAME header). Read by ranges: ID3v2 states its size in its header, and the first frame's Xing or VBRI header gives the length.
+- **MP3 spike (Phase 11),** with D2's tools (seek tap, split tones): playing it as it is with precise timing (`AVURLAssetPreferPreciseDurationAndTimingKey`), with a remux into MP4 and an edit list from the LAME header as the fallback. On the Mac, whose Core Audio parses and decodes MP3 as the iPhone's does; LAME 3.99 (a store's album) and 4.0, V0 and 320, with and without the Xing/Info header. Played as it is, it passed, so there's no remux:
   - **Seeks:** with precise timing, every measurable one of 20 into a 47-minute file landed on its sample, VBR or CBR, header or not (the tap's audio cross-correlated with a sequential decode; three targets fell in silence). Without it, VBR landed up to 7 s off; CBR stayed exact. The first far seek builds the frame table: about 1 s at minute 33 of a 93 MB file on a Mac, then 40 ms.
   - **Gapless:** Core Audio reads the LAME header's delay and padding, decodes exactly the original's samples and starts on its first one. Through `AVQueuePlayer`, a transition between two tracks measured the same as between the same tracks as WAV. Without the header nothing says what to trim: up to 2,000 samples more, a gap at each transition, as in any player.
   - So every item opens with precise timing; for MP4 and WAV, whose tables are exact already, it costs nothing.
@@ -163,7 +149,7 @@ protocol AudioFileFormat {
 
 ### D27. Lyrics: embedded only (Phase 11)
 
-- From the file's own tags, already stored whole in `track.tags`: FLAC's `LYRICS` (or `UNSYNCEDLYRICS`), M4A's `©lyr` (already mapped to `LYRICS`), ID3's `USLT` (D26). No migration.
+- From the file's own tags: FLAC's `LYRICS` (or `UNSYNCEDLYRICS`), M4A's `©lyr`, ID3's `USLT` (D26).
 - Lines with LRC timestamps (`[01:23.45]`) show synced: the current line follows the track's time. Anything else shows as plain text.
 - Opened from Now Playing's bottom bar (a way out, AGENTS.md): a sheet on the iPhone, a side panel where there's width (Phase 13).
 - **No online lookup** (LRCLIB and the like): lyrics belong to their publishers whatever the service's license, so it's a gray area for the App Store; and the service would learn what's played.
@@ -171,7 +157,7 @@ protocol AudioFileFormat {
 ### D28. Localization (Phase 11)
 
 - String Catalogs in the app target: `Localizable.xcstrings`, and `InfoPlist.xcstrings` for the permission texts. English is the source, Spanish the first translation.
-- SalemKit holds no UI text: it returns values (an enum for why a download is blocked, say) and the app words them, so there's one catalog. The text SalemKit makes today (errors' `LocalizedError`, import failure reasons saved in `importAttempt.reason`) is checked one by one.
+- SalemKit holds no UI text: it returns values (an enum for why a download is blocked, say) and the app words them, so there's one catalog. A failure saved in the database (why a file didn't import) is saved as a value too.
 - Translators don't need Xcode: `make strings-export LANG=<code>` writes an XLIFF (`xcodebuild -exportLocalizations`) and `make strings-import` reads it back, which also suits Weblate or Crowdin later. The README explains adding a language.
 
 ### D29. Subsonic and OpenSubsonic as the second backend; no server of our own (Phase 12)
@@ -258,23 +244,14 @@ Ordered by dependency. Every step leaves something verifiable and a proposed com
 | 11 | WAV, AIFF and MP3; embedded lyrics; Spanish; credentials only when the server asks | D7, D26–D28 |
 | 12 | Subsonic servers (Navidrome, Gonic) as a second backend; the shared HTTP module; several clouds through rclone's `union` | D29 |
 | 13 | iPad: a sidebar of shelves and playlists where there's width, navigation per window, Now Playing full screen in two columns, a Controls menu with keyboard shortcuts | D30 |
-| 14 | Mac: a native app from the same target; the toolbar as the player, Now Playing in the inspector, tables, Settings and About, the mini player and visualizer windows, the output following each track's sample rate | D30 |
+| 14 | Mac: a native app from the same target; the toolbar as the player, Now Playing in the inspector, tables, Settings and About, the mini player and visualizer windows, the output following each track's sample rate; then ReplayGain in the audio tap and the output device picked in Salem | D12, D30 |
+| 15 | Sync between devices: the `.salem` package, by file and through a WebDAV folder (iCloud Drive left) | D31 |
 
-### Mac follow-ups (D12, D30)
-- [x] ReplayGain in the audio tap: the tap scales each block by the item's gain (an atomic, set at load and by the setting), the mix keeps only the tap; the mix's volume stays as the fallback when Media Toolbox refuses a tap. **Verify:** while a track plays at a gain below 0 dB, switch the output device and back: the level holds (it played at full volume for ~20 s while the gain was the mix's volume); turning ReplayGain on or off is heard at once.
-- [x] The output device in Salem: a menu beside AirPlay with System Default and each output device (Core Audio's list, updated as devices come and go), remembered (D15); the engine sets `audioOutputDeviceUniqueID` and Match Sample Rate follows the device chosen. **Verify:** with the system output on the speakers and a DAC chosen in Salem, music plays on the DAC at each track's rate while the system's sounds stay on the speakers; unplugging the DAC falls back to the system output.
+### Waiting for Apple: CarPlay (D11)
+Once the entitlement is approved: see Salem's screens (tabs, covers, playing marks, Up Next; one tap on shuffle or repeat changes it once), launch the app only from CarPlay and check the queue and position, then drop the `[sdk=iphonesimulator*]` condition. In a car, check that previous on the steering wheel goes back a track (the log shows which command arrives).
 
-**Left open from Phase 14:** with a USB DAC, check that Match Sample Rate sets it to each track's rate from the sandbox (Audio MIDI Setup shows it), that an album at one rate stays gapless, and how long the gap is when the rate changes.
-
-**Left open from Phase 6:** once Apple approves the CarPlay entitlement, see Salem's screens (tabs, covers, playing marks, Up Next; one tap on shuffle or repeat changes it once), launch the app only from CarPlay and check the queue and position, then drop the `[sdk=iphonesimulator*]` condition. In a car, check that previous on the steering wheel goes back a track (the log shows which command arrives).
-
-### Phase 15: Sync between devices (D31)
-- [x] Migration `v9`: a shared ID for each source, the device's own ID, stamps and tombstones, other devices' plays in tables of their own; Most Played and Least Played First read them.
-- [x] The `.salem` package: our zip writer and reader, the parts, the pure merge with property tests (idempotent, commutative, associative; a count never goes down; a tombstone wins over an older edit).
-- [x] Export and Import in Settings › Sync; opening a package in Salem imports it. **Verify:** export on the iPhone, import on the Mac: sources (asking for the password), custom playlists, rules, the shelf, hidden folders, plays and Most Played arrive; importing again changes nothing.
-- [x] Sync through a WebDAV folder. **Verify:** a change on either device shows on the other after it comes to the foreground; a read-only server says so.
-- [ ] Sync through iCloud Drive. Needs the iCloud capability and a container on the App ID (free, but a step in the developer account first); then a `DevicePackages` over the container's folder, watched with `NSMetadataQuery`. **Verify:** the same, signed in to one Apple account on both.
-- [x] `docs/privacy.md`: what a package holds (plays among it) and where each way sends it.
+### Phase 15: what's left (D31)
+- [ ] Sync through iCloud Drive. Needs the iCloud capability and a container on the App ID (free, but a step in the developer account first); then a `DevicePackages` over the container's folder, watched with `NSMetadataQuery`. **Verify:** a change on either device shows on the other after it comes to the foreground, signed in to one Apple account on both; `docs/privacy.md` says where this way sends the package.
 
 ### Phase 16: Apple Watch (D30)
 - [ ] First, check that watchOS's Now Playing already controls Salem (play/pause, skip, volume).
@@ -285,7 +262,7 @@ Ordered by dependency. Every step leaves something verifiable and a proposed com
 ### Phase 17: Release (last; waiting for the app icon)
 - The app icon, from an artist: an Icon Composer `.icon` file, built from separate layers (a background and one to three foreground layers, SVG or 1024 px PNG) so the Liquid Glass, dark, clear and tinted variants work.
 - One App Store record for iPhone, iPad, Mac and Apple Watch: the same bundle ID on every platform (universal purchase).
-- Privacy manifest (`PrivacyInfo.xcprivacy`) listing the required-reason APIs in use when the phase starts (so far: `UserDefaults`, file dates in the scanner and the downloads, free disk space before a sync; GRDB ships its own), `THIRD_PARTY_NOTICES.md` (the in-app acknowledgements are Phase 10's About), optional CI on GitHub Actions.
+- Privacy manifest (`PrivacyInfo.xcprivacy`) listing the required-reason APIs in use when the phase starts (so far: `UserDefaults`, file dates in the scanner and the downloads, free disk space before a sync; GRDB ships its own), `THIRD_PARTY_NOTICES.md` checked against the dependencies.
 - `make archive` and `make upload`, with `Config/ExportOptions.plist` (`app-store-connect`, automatic signing, build number managed by App Store Connect). The export runs with a system-only `PATH`: Homebrew's rsync breaks it with "Copy failed".
 - `MARKETING_VERSION` 1.0.0, the same string as the App Store Connect version (a new record starts at "1.0").
 - `docs/app-store.md` with the listing and the App Review notes; `docs/privacy.md` (Phase 10) checked again against the code, and its URL given to App Store Connect.
