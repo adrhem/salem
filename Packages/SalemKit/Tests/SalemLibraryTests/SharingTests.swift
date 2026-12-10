@@ -235,6 +235,15 @@ struct SharingTests {
     }
 
     /// The same server added on both devices before they synced: one source on each, under one ID.
+    /// Keep Downloaded is each device's own: a server taken from another device plays on demand there.
+    @Test func aServerFromAnotherDeviceKeepsNothingDownloaded() async throws {
+        var kept = try #require(try await phone.source(server.id!))
+        kept.keptFolders = ["Rock"]
+        try await phone.update(kept)
+        try await mac.apply(try await phone.sharedState(now: now), now: now)
+        #expect(try await mac.sources().first { $0.sharedID == server.sharedID }?.keptFolders == [])
+    }
+
     @Test func theSameServerAddedOnBothIsOne() async throws {
         var mine = Source(kind: .webdav, name: "NAS", url: server.url, user: "me", folders: ["Jazz"])
         mine.id = try await mac.add(mine)

@@ -46,6 +46,29 @@ public struct SharedSource: Codable, Equatable, Sendable {
     }
 }
 
+/// A server as every device knows it, whether or not servers sync (plan D31): what tells that two devices added the
+/// same one, so a folder's rules and what's hidden from albums match on both.
+public struct ServerIdentity: Codable, Hashable, Comparable, Sendable {
+    public var kind: String
+    public var url: URL?
+    public var user: String?
+
+    public init(kind: String, url: URL?, user: String?) {
+        self.kind = kind
+        self.url = url
+        self.user = user
+    }
+
+    public static func < (a: Self, b: Self) -> Bool {
+        (a.kind, a.url?.absoluteString ?? "", a.user ?? "") < (b.kind, b.url?.absoluteString ?? "", b.user ?? "")
+    }
+}
+
+/// What each device picks to sync or not (plan D31), a row of the table each.
+public enum SharedKind: String, CaseIterable, Sendable {
+    case servers, playlists, plays, settings
+}
+
 /// A playlist as every device shares it: its rules, whether it's on the shelf, and a custom one's name and tracks.
 /// Its queue is each device's own.
 public struct SharedPlaylist: Codable, Equatable, Sendable {
@@ -139,8 +162,21 @@ public struct SharedState: Codable, Equatable, Sendable {
     public var preferences: [String: Stamped<PreferenceValue>] = [:]
     /// Each device's own plays, by device UUID, then track.
     public var plays: [String: [TrackID: DevicePlays]] = [:]
+    /// Every server's identity by its UUID, which travels even while servers don't.
+    public var identities: [String: ServerIdentity] = [:]
 
     public init() {}
+
+    /// Only the kinds a device syncs (plan D31): the others neither sent nor taken. Hide From Albums goes with
+    /// playlists; servers' identities always go.
+    public func keeping(_ kinds: Set<SharedKind>) -> SharedState {
+        var kept = self
+        if !kinds.contains(.servers) { kept.sources = [:] }
+        if !kinds.contains(.playlists) { (kept.playlists, kept.hiddenFromAlbums) = ([:], [:]) }
+        if !kinds.contains(.plays) { kept.plays = [:] }
+        if !kinds.contains(.settings) { kept.preferences = [:] }
+        return kept
+    }
 
     public func merging(_ other: SharedState) -> SharedState {
         var merged = self
@@ -149,6 +185,8 @@ public struct SharedState: Codable, Equatable, Sendable {
         merged.hiddenFromAlbums = Self.latest(hiddenFromAlbums, other.hiddenFromAlbums)
         merged.preferences = Self.latest(preferences, other.preferences)
         merged.plays = plays.merging(other.plays) { $0.merging($1) { $0.merging($1) } }
+        // An identity has no stamp: an address edited on one device and not yet on another picks the same one on all.
+        merged.identities = identities.merging(other.identities) { max($0, $1) }
         return merged
     }
 

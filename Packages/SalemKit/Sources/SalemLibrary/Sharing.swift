@@ -67,10 +67,12 @@ extension LibraryDatabase {
 
     /// Takes every record of `state` changed later than here (plan D31): sources, playlists, hidden folders and
     /// preferences, deletions included; other devices' plays are kept as their largest counts. A playlist or hidden
-    /// folder of a source this library hasn't got is left out.
+    /// folder of a source this library hasn't got is left out. `others` is what other devices sent, when `state` is
+    /// it merged with this library's own: joining the same server added on both needs to know what they hold.
     @discardableResult
-    public func apply(_ state: SharedState, now: Date) async throws -> SharedChanges {
+    public func apply(_ state: SharedState, from others: SharedState? = nil, now: Date) async throws -> SharedChanges {
         try await writer.write { db in
+            var state = state
             var local = try Self.sharedState(now: now, db)
             let device = try Self.device(db)
             var changes = SharedChanges()
@@ -84,18 +86,29 @@ extension LibraryDatabase {
 
             // The same server added on two devices before they synced is one source: both take the smaller ID. Taken
             // here, this device's records are compared under it; kept, the other device takes it on its next sync, and
-            // what it shares under its own ID meanwhile waits.
+            // what it shares under its own ID meanwhile waits. Told by identities, which travel even while servers
+            // don't; a package from before them names each server in its record.
+            let incoming = others ?? state
+            var identities = incoming.identities
+            for (key, record) in incoming.sources where identities[key] == nil {
+                if let shared = record.value {
+                    identities[key] = ServerIdentity(kind: shared.kind, url: shared.url, user: shared.user)
+                }
+            }
             var aliases: Set<String> = []
-            for (key, record) in state.sources where local.sources[key] == nil {
-                guard let shared = record.value,
+            for (key, identity) in identities where local.sources[key] == nil {
+                guard
                     let mine = try Source.fetchAll(db).first(where: {
-                        $0.kind.rawValue == shared.kind && $0.url?.absoluteString == shared.url?.absoluteString
-                            && $0.user == shared.user && $0.kind != .documents && state.sources[$0.sharedID] == nil
+                        $0.kind.rawValue == identity.kind && $0.url?.absoluteString == identity.url?.absoluteString
+                            && $0.user == identity.user && $0.kind != .documents && $0.kind != .opened
+                            && identities[$0.sharedID] == nil && incoming.sources[$0.sharedID] == nil
                     })
                 else { continue }
                 if key < mine.sharedID {
                     try db.execute(sql: "UPDATE source SET sharedID = ? WHERE id = ?", arguments: [key, mine.id])
                     local = try Self.sharedState(now: now, db)
+                    // This library's own record under its old ID, in `state` when merged with it, isn't another server.
+                    state.sources[mine.sharedID] = nil
                 } else {
                     aliases.insert(key)
                 }
@@ -266,6 +279,8 @@ extension LibraryDatabase {
 
         for row in try Row.fetchAll(db, sql: "SELECT * FROM source WHERE kind NOT IN ('documents', 'opened')") {
             let source = try Source(row: row)
+            state.identities[source.sharedID] = ServerIdentity(
+                kind: source.kind.rawValue, url: source.url, user: source.user)
             guard let stamp = try Self.stamp(of: row) else { continue }
             let shared = SharedSource(
                 kind: source.kind.rawValue, name: source.name, url: source.url, user: source.user,

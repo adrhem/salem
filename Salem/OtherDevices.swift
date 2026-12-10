@@ -299,3 +299,56 @@ struct DevicesChangesView: View {
         }
     }
 }
+
+extension SharedKind {
+    /// Settings › Sync: whether this device syncs this kind with others (plan D31), on unless turned off. Each
+    /// device's own, never shared.
+    var defaultsKey: String { "devices.sync.\(rawValue)" }
+
+    /// The kinds this device syncs with others.
+    static var synced: Set<SharedKind> {
+        Set(allCases.filter { UserDefaults.standard.object(forKey: $0.defaultsKey) as? Bool ?? true })
+    }
+
+    var title: LocalizedStringKey {
+        switch self {
+        case .servers: "Servers"
+        case .playlists: "Playlists"
+        case .plays: "Plays"
+        case .settings: "Settings"
+        }
+    }
+}
+
+/// What this device syncs with others, in Settings › Sync while it syncs through a server (plan D31).
+struct SyncedKindsSection: View {
+    @AppStorage(AppDelegate.devicesThroughKey) private var through = ""
+
+    var body: some View {
+        if !through.isEmpty {
+            Section {
+                ForEach(SharedKind.allCases, id: \.self) { KindToggle(kind: $0) }
+            } header: {
+                Text("What Syncs")
+            } footer: {
+                Text("Export and Import always carry everything.")
+            }
+        }
+    }
+}
+
+private struct KindToggle: View {
+    let kind: SharedKind
+    @AppStorage private var isOn: Bool
+    @Environment(AppDelegate.self) private var app
+
+    init(kind: SharedKind) {
+        self.kind = kind
+        _isOn = AppStorage(wrappedValue: true, kind.defaultsKey)
+    }
+
+    var body: some View {
+        // Turned on, it merges at once.
+        Toggle(kind.title, isOn: $isOn).onChange(of: isOn) { app.syncOtherDevices() }
+    }
+}

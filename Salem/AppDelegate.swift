@@ -627,7 +627,8 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
             }
             do {
                 guard let place = try await devicesServer(), let database = scanner?.database else { return }
-                let changes = try await database.sync(through: place, preferences: sharedPreferences, now: .now)
+                let changes = try await database.sync(
+                    through: place, preferences: sharedPreferences, now: .now, kinds: SharedKind.synced)
                 await take(changes)
                 (devicesSyncedAt, devicesFailure) = (.now, nil)
                 if !changes.summary.isEmpty { devicesChanges = DevicesChanges(summary: changes.summary, date: .now) }

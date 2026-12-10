@@ -1276,6 +1276,16 @@
         }
       }
     },
+    "Export and Import always carry everything." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exportar e Importar siempre llevan todo."
+          }
+        }
+      }
+    },
     "Export Library…" : {
       "localizations" : {
         "es" : {
@@ -3751,6 +3761,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "WebDAV"
+          }
+        }
+      }
+    },
+    "What Syncs" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qué se sincroniza"
           }
         }
       }
