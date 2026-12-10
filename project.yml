@@ -98,6 +98,16 @@ targets:
             CFBundleTypeRole: Viewer
             LSHandlerRank: Owner
             LSItemContentTypes: [me.bincat.salem.package]
+          # Music opened in Salem is copied into Documents/Received and played; Alternate keeps Music the default.
+          - CFBundleTypeName: Audio
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - org.xiph.flac
+              - com.apple.m4a-audio
+              - public.mp3
+              - com.microsoft.waveform-audio
+              - public.aiff-audio
     dependencies:
       - package: SalemKit
         product: SalemCore

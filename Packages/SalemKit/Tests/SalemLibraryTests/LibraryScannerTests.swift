@@ -41,6 +41,14 @@ struct LibraryScannerTests {
         #expect(try files(in: scanner.artwork.directory).count == 2)  // its two sizes
     }
 
+    /// iOS's Inbox holds a file opened in Salem until the app moves it; only at the root, any other Inbox is music.
+    @Test func theInboxIsLeftOut() async throws {
+        try put("tagged.flac", at: "Inbox/a.flac")
+        try put("tagged.flac", at: "Album/Inbox/b.flac")
+        _ = try await scanner.scan(documents)
+        #expect(try await contents().paths == ["Album/Inbox/b.flac"])
+    }
+
     @Test func aSecondScanWithoutChangesDoesNothing() async throws {
         try put("tagged.flac", at: "a.flac")
         _ = try await scanner.scan(documents)

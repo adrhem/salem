@@ -289,7 +289,11 @@ public struct LibraryScanner: Sendable {
         }
     }
 
-    /// Every audio file (`audioFileExtensions`) under `root`, sorted by path, and whether the whole tree could be listed.
+    /// The folder at the root of Documents where iOS leaves files opened in Salem: never part of the library.
+    public static let inbox = "Inbox"
+
+    /// Every audio file (`audioFileExtensions`) under `root` but `inbox`, sorted by path, and whether the whole tree
+    /// could be listed.
     func listAudioFiles(in root: URL) -> (files: [File], complete: Bool) {
         let keys: [URLResourceKey] = [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey]
         var complete = true
@@ -305,7 +309,13 @@ public struct LibraryScanner: Sendable {
         // Resolve /var → /private/var and the like, so paths relative to the root are stable.
         let rootPath = root.resolvingSymlinksInPath().path + "/"
         var files: [File] = []
-        for case let url as URL in enumerator where audioFileExtensions.contains(url.pathExtension.lowercased()) {
+        for case let url as URL in enumerator {
+            // Where iOS leaves a file opened in Salem from another app, until the app moves it to `Received`.
+            if enumerator.level == 1 && url.lastPathComponent == Self.inbox {
+                enumerator.skipDescendants()
+                continue
+            }
+            guard audioFileExtensions.contains(url.pathExtension.lowercased()) else { continue }
             // Unreadable attributes make the listing incomplete: the file is there, so it must not count as gone.
             guard let values = try? url.resourceValues(forKeys: Set(keys)) else {
                 complete = false

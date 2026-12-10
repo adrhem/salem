@@ -254,6 +254,99 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
         }
     }
 
+    /// The folder of Documents where music opened in Salem from elsewhere is copied: a folder playlist like any other.
+    nonisolated static let receivedFolder = "Received"
+    /// Files opened in Salem together, waiting to be copied as one (`open`).
+    @ObservationIgnored private var opening: [URL] = []
+    /// A file opened in Salem that couldn't be played, and why: `RootView` shows it.
+    var openFailure: (name: String, message: String)?
+
+    /// Music opened in Salem (Files, the share sheet, AirDrop, Finder's Open With, the Dock): copied into
+    /// `Received`, scanned and played there.
+    ///
+    /// ponytail: the Mac hands over several files one call each; those that arrive within a moment are copied
+    /// together and the first plays. One opened later starts again.
+    func open(_ url: URL) {
+        opening.append(url)
+        guard opening.count == 1 else { return }
+        Task {
+            try? await Task.sleep(for: .milliseconds(300))
+            let urls = opening
+            opening = []
+            await receive(urls)
+        }
+    }
+
+    private func receive(_ urls: [URL]) async {
+        guard let sync, let database = scanner?.database, let documents = try? await database.documentsSource(),
+            let sourceID = documents.id
+        else { return }
+        let folder = URL.documentsDirectory.appending(path: Self.receivedFolder)
+        var paths: [String] = []
+        for url in urls {
+            do {
+                paths.append(try await Task.detached { try Self.copy(url, into: folder) }.value)
+            } catch {
+                openFailure = (url.lastPathComponent, message(for: error))
+            }
+        }
+        guard !paths.isEmpty else { return }
+        // Opening a file brings Salem to the foreground, which scans Documents: joined, that scan may have listed
+        // `Received` before the copy, so it runs once more if the file isn't there.
+        var track: TrackID?
+        for _ in 0..<2 where track == nil {
+            await sync.sync(documents)
+            track = paths.lazy.compactMap { try? database.trackID(sourceID: sourceID, path: $0) }.first
+        }
+        if let track {
+            await play(.folder(Folder(sourceID: sourceID, path: Self.receivedFolder)), startingAt: track)
+        } else {
+            let failure = try? await scanner?.skippedFiles(of: sourceID).first { $0.path == paths[0] }
+            openFailure = (
+                (paths[0] as NSString).lastPathComponent,
+                failure.map { message(for: $0.reason) } ?? message(for: ImportError.notSupported)
+            )
+        }
+    }
+
+    /// Copies `url` into `folder`, or moves it out of iOS's Inbox, and returns its path in Documents. A file of the
+    /// same name is kept if it's the same, so opening one twice doesn't add it twice; a different one gets a number.
+    nonisolated private static func copy(_ url: URL, into folder: URL) throws -> String {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let files = FileManager.default
+        try files.createDirectory(at: folder, withIntermediateDirectories: true)
+        var destination = folder.appending(path: url.lastPathComponent)
+        var number = 1
+        while files.fileExists(atPath: destination.path)
+            && !files.contentsEqual(atPath: destination.path, andPath: url.path)
+        {
+            number += 1
+            destination = folder.appending(
+                path: "\(url.deletingPathExtension().lastPathComponent) \(number).\(url.pathExtension)")
+        }
+        if files.fileExists(atPath: destination.path) {
+            removeFromInbox(url)
+        } else if isInInbox(url) {
+            try files.moveItem(at: url, to: destination)
+        } else {
+            try files.copyItem(at: url, to: destination)
+        }
+        return "\(receivedFolder)/\(destination.lastPathComponent)"
+    }
+
+    /// Whether `url` is a copy iOS left in Documents' Inbox for Salem (AirDrop, the share sheet): Salem's to delete,
+    /// unlike a file opened in place from Files.
+    nonisolated static func isInInbox(_ url: URL) -> Bool {
+        url.resolvingSymlinksInPath().deletingLastPathComponent().path
+            == URL.documentsDirectory.appending(path: LibraryScanner.inbox).resolvingSymlinksInPath().path
+    }
+
+    /// Deletes `url` if it's a copy in the Inbox.
+    nonisolated static func removeFromInbox(_ url: URL) {
+        if isInInbox(url) { try? FileManager.default.removeItem(at: url) }
+    }
+
     /// A server to browse while adding or editing it. Listings only, so on any network, Wi-Fi only or not.
     func browser(_ kind: Source.Kind, url: URL, user: String?, password: String?) throws -> (any RemoteSource)? {
         try downloads.map { try Self.remote(kind, url: url, user: user, password: password, wifiOnly: false, $0) }

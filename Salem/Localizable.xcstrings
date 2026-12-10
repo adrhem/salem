@@ -1000,6 +1000,16 @@
         }
       }
     },
+    "Couldn’t Open “%@”" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo abrir “%@”"
+          }
+        }
+      }
+    },
     "Couldn’t Play “%@”" : {
       "localizations" : {
         "es" : {
