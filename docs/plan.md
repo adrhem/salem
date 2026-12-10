@@ -237,6 +237,7 @@ Playing a folder or an album makes it a playlist (rules, queue) but doesn't put 
 - Until the App Store approves the app (and Apple the CarPlay entitlement), every release is a GitHub pre-release with the Mac app only: a `.dmg` signed with Developer ID and notarized, so Gatekeeper opens it, and its SHA-256 beside it. Unsigned would need *Open Anyway* in System Settings on each install.
 - Built by CI when a `v*` tag is pushed (`gh release create` pushes one), after `make check`, and uploaded to the tag's release, created as a pre-release if it's missing: the version comes from the tag (`v0.2.0-alpha.1` is 0.2.0), the build number from the run. `make dmg` does the same locally. The certificate and the notary's API key are repository secrets.
 - No `.ipa`: outside the App Store it installs only on registered devices; iOS alphas go through TestFlight.
+- No update check in the app and no Homebrew cask: the Mac App Store updates the Mac app, and alphas are few. Both are worth it if many people use the alphas (a cask in a tap of our own; homebrew/cask takes only notable projects, and no pre-releases).
 
 ### D33. A file opened in Salem plays without joining the library
 - Salem is for a library curated on a server the user controls (D7, D29), not a folder of stray files. A file opened in place (a double click in Finder, Open With, the Dock, a tap in Files) only plays: copied into the library, a Mac would hold a second copy of a library it already syncs, in a folder that's awkward to tidy.

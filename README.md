@@ -1,6 +1,12 @@
 # Salem
 
-A native, simple and stable music player for iPhone, iPad and Mac, built for large local libraries and organized around playlists.
+A music player for iPhone, iPad and Mac, for people who keep their own music: a big, well-tagged library on a server at home, played as playlists that each behave their own way.
+
+## Is it for you?
+
+You have a NAS or a homelab with years of carefully tagged FLACs. You run rsgain. You have opinions about gapless playback. And you own an iPhone, an iPad *and* a Mac, you little capitalist pig. Salem is for you.
+
+It plays the library you already curate on a server you control: any WebDAV or Subsonic server, Navidrome included. It doesn't organize files or edit tags; keep doing that where your music lives. No account, no analytics, no server of ours.
 
 ## Features
 
@@ -16,9 +22,13 @@ A native, simple and stable music player for iPhone, iPad and Mac, built for lar
 - **In English and Spanish.**
 - **CarPlay:** the car's Now Playing with shuffle and repeat. Salem's own CarPlay screens are built and wait for Apple's entitlement.
 
-## Who it's for
+## Install
 
-Salem plays a library you already curate on a server you control: a homelab, a NAS, any WebDAV or Subsonic server. It doesn't organize files or edit tags; keep doing that where your music lives.
+- **App Store:** coming, for iPhone, iPad and Mac.
+- **Mac alphas:** download `Salem.dmg` and `Salem.dmg.sha256` from [Releases](https://github.com/adrhem/salem/releases). Check the download in the folder that holds both: `shasum -a 256 -c Salem.dmg.sha256` prints `Salem.dmg: OK`. Then open the disk image and drag Salem onto Applications. It's signed with Developer ID and notarized by Apple, so it opens like any other app. It doesn't update itself: new alphas show up in Releases.
+- **From source:** [Building](#building).
+
+### Good to know
 
 - **Opening a single file** (a double click in Finder, Open With, a tap in Files) just plays it, without adding it to your library.
 - **Sharing a file to Salem** on iPhone or iPad (the share sheet, AirDrop) adds it to the library, in a folder named Received.
