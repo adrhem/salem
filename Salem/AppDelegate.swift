@@ -39,6 +39,10 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
     private(set) var notDownloaded: Set<TrackID> = []
     /// The playlists on the Playlists shelf (plan D20), loaded at launch.
     private(set) var listed: Set<PlaylistSource> = []
+    /// The folders, albums and custom playlists kept downloaded from the library (plan D25), and the folders each
+    /// server keeps (Sources): what menus and lists show as kept.
+    var kept: Set<PlaylistSource> = []
+    var serversKeptFolders: [SourceID: [RemotePath]] = [:]
     /// The Playlists shelf: custom playlists and the folders added to it, the latest played first.
     private(set) var shelfPlaylists: [PlaylistSummary] = []
     /// The custom playlists, the latest played first: what "Add to Playlist" offers.
@@ -228,6 +232,7 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
                 hiddenFromAlbums = (try? await database.foldersHiddenFromAlbums()) ?? []
                 notDownloaded = (try? await database.notDownloaded()) ?? []
                 await reloadPlaylists()
+                await reloadKept()
             }
             if !isSynthetic { startSync(scanner, in: library) }
             #if os(macOS)
@@ -702,6 +707,7 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
     /// Views reload, and the queue playing follows its folder or album.
     private func libraryChanged() async {
         notDownloaded = (try? await scanner?.database.notDownloaded()) ?? notDownloaded
+        await reloadKept()
         libraryRevision += 1
         if let playlist = player?.playlist {
             await reconcilePlayer(with: playlist.source, playlist.rules)

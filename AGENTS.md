@@ -135,7 +135,7 @@ Reasons in [docs/plan.md](docs/plan.md), under the same number.
 | D22 | Least Played First: a rule under Shuffle, weighted by app-wide plays; no "most played first". |
 | D23 | Most Played: an automatic playlist, top 100 over 7 days, 30 days or all time. |
 | D24 | Visualizer: a tap on each item's mix (which also applies ReplayGain), `vDSP` FFT, drawn on the GPU in place of the cover. |
-| D25 | Listen without downloading = download on play into a cache of a size the user sets; provisional IDs until the SHA-256 is known; no streaming. |
+| D25 | Listen without downloading = download on play into a cache of a size the user sets; provisional IDs until the SHA-256 is known; no streaming. Keep Downloaded per server folder, or from the library (a folder, an album, a custom playlist), each device's own. |
 | D26 | Audio formats: one `AudioFileFormat` type per format; one ID3 reader for MP3, WAV and AIFF; native only; WAV, AIFF and MP3 stored as they are; MP3 opened with precise timing (gapless from its LAME header). |
 | D27 | Lyrics: embedded only, synced when they carry LRC timestamps; no online lookup. |
 | D28 | Localization: String Catalogs, English source, Spanish first; SalemKit returns values, the app words them; XLIFF through `make`. |

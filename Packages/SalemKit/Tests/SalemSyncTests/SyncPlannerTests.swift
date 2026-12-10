@@ -82,6 +82,17 @@ struct SyncPlannerTests {
         #expect(plan.bytesToDownload == 200)
     }
 
+    /// An album or custom playlist kept from the library (plan D25): its paths download in a folder on demand.
+    @Test func filesKeptFromTheLibraryDownload() {
+        let stored = [file("Live/tags.flac"), file("Live/other.flac")]
+        let plan = SyncPlan(
+            listing: RemoteListing(files: stored + [file("Live/new.flac")]), stored: stored, roots: ["Music/Live"],
+            kept: [], keptFiles: ["Music/Live/tags.flac", "Music/Live/new.flac"],
+            withoutFiles: ["Music/Live/tags.flac", "Music/Live/other.flac"])
+        #expect(paths(plan.downloads) == ["Live/new.flac", "Live/tags.flac"])
+        #expect(plan.onDemand.isEmpty && plan.unchanged == 1)
+    }
+
     /// A file under `root`; `modified` in seconds, as a WebDAV server reports it.
     /// A selected folder that lists empty but holds files here, as a disk that didn't mount on the server: nothing
     /// is deleted (plan D8.6), and it's reported. Taken out of the selection, its files go.

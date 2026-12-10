@@ -519,6 +519,7 @@ struct PlaylistTile: View {
                 Button("Play", systemImage: "play.fill") { Task { await app.play(summary.source) } }
                 Button("Shuffle", systemImage: "shuffle") { Task { await app.shuffle(summary.source) } }
                 AddToPlaylistMenu(addition: .playlist(summary.source), excluding: summary.source)
+                KeepDownloadedToggle(source: summary.source)
                 if case .custom = summary.source {
                     Divider()
                     Button("Rename…", systemImage: "pencil") { renaming = true }
@@ -566,7 +567,10 @@ struct PlaylistTile: View {
             .frame(width: 48, height: 48)
             .clipShape(.rect(cornerRadius: 6))
             VStack(alignment: .leading) {
-                Text(summary.name).foregroundStyle(isPlaying ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+                HStack(spacing: 4) {
+                    Text(summary.name).foregroundStyle(isPlaying ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+                    KeptMark(source: summary.source)
+                }
                 if showsKind || summary.detail != nil {
                     subtitle.font(.subheadline).foregroundStyle(.secondary)
                 }
@@ -592,8 +596,11 @@ struct PlaylistTile: View {
                     .padding(4)
             }
             .padding(.bottom, 6)
-            Text(summary.name).font(.subheadline.weight(.semibold))
-                .foregroundStyle(isPlaying ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+            HStack(spacing: 4) {
+                Text(summary.name).font(.subheadline.weight(.semibold))
+                    .foregroundStyle(isPlaying ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+                KeptMark(source: summary.source).font(.subheadline)
+            }
             subtitle.font(.footnote).foregroundStyle(.secondary)
         }
         .lineLimit(1)

@@ -1190,6 +1190,16 @@
         }
       }
     },
+    "Downloaded" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Descargado"
+          }
+        }
+      }
+    },
     "Downloading %lld of %@ · %@ of %@" : {
       "localizations" : {
         "en" : {
@@ -1202,6 +1212,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Descargando %1$lld de %2$@ · %3$@ de %4$@"
+          }
+        }
+      }
+    },
+    "Downloading %lld of %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Downloading %1$lld of %2$lld"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Descargando %1$lld de %2$lld"
           }
         }
       }
@@ -1634,6 +1660,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mantener descargadas"
+          }
+        }
+      }
+    },
+    "Kept Downloaded" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se mantiene descargado"
           }
         }
       }

@@ -246,6 +246,10 @@ public struct LibraryDatabase: Sendable {
                     UNION ALL SELECT blobID, playedAt FROM devicePlayDate;
                     """)
         }
+        // Keep Downloaded from the library (plan D25): a folder, an album or a custom playlist, this device's own.
+        migrator.registerMigration("v10") { db in
+            try db.alter(table: "playlist") { t in t.add(column: "kept", .boolean).notNull().defaults(to: false) }
+        }
         return migrator
     }
 }

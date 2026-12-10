@@ -247,6 +247,54 @@ struct LibraryScannerTests {
         #expect(Set(try await scanner.cachedTracks().map(\.id)) == ["new", "heard", "Kept2"])
     }
 
+    /// Keep Downloaded from the library (plan D25): an album, a custom playlist and a folder inside a server's folder
+    /// leave the cache, a sync downloads their tracks, and none of it is shared (D31).
+    @Test func whatsKeptFromTheLibraryLeavesTheCache() async throws {
+        let database = scanner.database
+        let server = try await database.writer.write { db in
+            var server = Source(kind: .webdav, name: "S", url: URL(string: "https://s"), folders: ["Live"])
+            try server.insert(db)
+            return server.id!
+        }
+        try FileManager.default.createDirectory(at: scanner.blobs.directory, withIntermediateDirectories: true)
+        try await database.writer.write { db in
+            for (id, path, album) in [
+                ("alb", "Live/Album/1.flac", "A"), ("~\(server)/Live/Album/2.flac", "Live/Album/2.flac", "A"),
+                ("mix", "Live/x.flac", "B"), ("sub", "Live/Sub/s.flac", "C"), ("loose", "Live/l.flac", "D"),
+            ] {
+                let blob = Blob(id: id, size: 100, fileExtension: "m4a", stored: !Blob.isProvisional(id))
+                try blob.insert(db)
+                try Track(blobID: id, album: album, duration: 1).insert(db)
+                try SyncEntry(sourceID: server, path: path, size: 100, modified: .now, blobID: id).insert(db)
+                if blob.stored { try Data().write(to: scanner.blobs.url(for: blob)) }
+            }
+        }
+        let album = PlaylistSource.album(
+            id: try #require(
+                try await database.writer.read {
+                    try String.fetchOne($0, sql: "SELECT albumKey FROM track WHERE blobID = 'alb'")
+                }))
+        let mix = try database.createPlaylist(named: "Mix").source
+        try database.add(["mix"], to: mix)
+        let sub = PlaylistSource.folder(sourceID: server, path: "Live/Sub")
+        #expect(Set(try await scanner.cachedTracks().map(\.id)) == ["alb", "mix", "sub", "loose"])
+
+        for source in [album, mix, sub] { try database.setKept(true, source) }
+        #expect(try await scanner.cachedTracks().map(\.id) == ["loose"])
+        #expect(try await database.keptSources() == [album, mix, sub])
+        let kept = try await database.kept(in: server)
+        #expect(kept.folders == ["Live/Sub"])
+        #expect(kept.paths == ["Live/Album/1.flac", "Live/Album/2.flac", "Live/x.flac"])
+        #expect(
+            try await database.downloads(of: album)
+                == LibraryDatabase.Downloads(downloaded: 1, total: 2, servers: [server]))
+        let shared = try await database.sharedState(now: .now).playlists
+        #expect(shared.keys.allSatisfy { $0.hasPrefix("custom/") })
+
+        try database.setKept(false, album)  // its files stay, as the cache's
+        #expect(Set(try await scanner.cachedTracks().map(\.id)) == ["alb", "loose"])
+    }
+
     @Test func removingASourceRemovesItsMusic() async throws {
         try put("tagged.flac", at: "a.flac")
         try put("tagged.m4a", at: "b.m4a")

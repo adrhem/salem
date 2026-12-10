@@ -18,7 +18,7 @@ extension LibraryScanner {
     }
 
     /// The tracks in the cache. A blob is out of it when any of its paths is kept: in Documents, or in a folder kept
-    /// downloaded (or inside one; "" is the whole server).
+    /// downloaded (or inside one; "" is the whole server); or when it's in an album or custom playlist kept downloaded.
     public func cachedTracks() async throws -> [CachedTrack] {
         let rows = try await database.writer.read { db in
             try Row.fetchAll(
@@ -28,10 +28,9 @@ extension LibraryScanner {
                     LEFT JOIN trackPlay ON trackPlay.blobID = blob.id
                     WHERE blob.stored AND EXISTS (SELECT 1 FROM syncEntry WHERE blobID = blob.id) AND NOT EXISTS (
                         SELECT 1 FROM syncEntry JOIN source ON source.id = syncEntry.sourceID
-                        WHERE syncEntry.blobID = blob.id AND (source.kind IN ('documents', 'opened') OR EXISTS (
-                            SELECT 1 FROM json_each(source.keptFolders) AS kept
-                            WHERE kept.value = '' OR syncEntry.path = kept.value
-                                OR substr(syncEntry.path, 1, length(kept.value) + 1) = kept.value || '/')))
+                        WHERE syncEntry.blobID = blob.id
+                            AND (source.kind IN ('documents', 'opened') OR \(LibraryDatabase.inKeptFolder)))
+                        AND blob.id NOT IN \(LibraryDatabase.keptTracks)
                     """
             ).map { row in
                 (
