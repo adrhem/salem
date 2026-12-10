@@ -58,10 +58,14 @@ import Testing
 /// A shared folder in memory.
 actor MemoryPackages: DevicePackages {
     var packages: [UUID: Data] = [:]
+    private(set) var writes = 0
 
     func read() -> [UUID: Data] { packages }
 
-    func write(_ package: Data, of device: UUID) { packages[device] = package }
+    func write(_ package: Data, of device: UUID) {
+        packages[device] = package
+        writes += 1
+    }
 }
 
 @Suite struct DevicePackagesTests {
@@ -126,6 +130,18 @@ actor MemoryPackages: DevicePackages {
         #expect(phoneSources.first?.sharedID == macSources.first?.sharedID)
         if !macSyncsServers { #expect(macSources.first?.name == "NAS") }  // its name stays its own
         #expect(try mac.savedPlaylist(for: .folder(sourceID: onMac, path: "Rock"))?.rules.shuffle == true)
+    }
+
+    /// A sync that changes nothing here writes nothing: with iCloud, a write would tell every device to sync again.
+    @Test func nothingNewWritesNothing() async throws {
+        let folder = MemoryPackages()
+        let phone = try LibraryDatabase.inMemory()
+        _ = try await phone.sync(through: folder, preferences: [:], now: now)
+        _ = try await phone.sync(through: folder, preferences: [:], now: now.addingTimeInterval(60))
+        #expect(await folder.writes == 1)
+        _ = try phone.createPlaylist(named: "Road")
+        _ = try await phone.sync(through: folder, preferences: [:], now: now.addingTimeInterval(120))
+        #expect(await folder.writes == 2)
     }
 
     /// A damaged package (a server whose MOVE isn't atomic) is skipped: the others still sync.

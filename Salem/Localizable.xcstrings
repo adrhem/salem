@@ -3221,6 +3221,16 @@
         }
       }
     },
+    "Sign in to iCloud on this device." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inicia sesión en iCloud en este dispositivo."
+          }
+        }
+      }
+    },
     "Sign In…" : {
       "localizations" : {
         "es" : {
@@ -3857,6 +3867,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Usuario o contraseña incorrectos."
+          }
+        }
+      }
+    },
+    "Your iCloud storage is full." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu almacenamiento de iCloud está lleno."
           }
         }
       }

@@ -90,7 +90,18 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
             _ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?
         ) -> Bool {
             launch()
+            application.registerForRemoteNotifications()  // silent pushes from iCloud: no permission asked
             return true
+        }
+
+        /// Another device synced through iCloud (plan D31): this one syncs, woken in the background if needed.
+        func application(
+            _ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any]
+        ) async -> UIBackgroundFetchResult {
+            guard Self.isDevicesPush(userInfo) else { return .noData }
+            syncOtherDevices()
+            await devicesSync?.value
+            return .newData
         }
 
         /// The system woke the app for its downloads, all finished (in staging): a sync stores them.
@@ -108,6 +119,12 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
         func applicationWillFinishLaunching(_ notification: Notification) {
             launch()
             watchMenuBarIcon()
+            NSApplication.shared.registerForRemoteNotifications()  // silent pushes from iCloud
+        }
+
+        /// Another device synced through iCloud (plan D31).
+        func application(_ application: NSApplication, didReceiveRemoteNotification userInfo: [String: Any]) {
+            if Self.isDevicesPush(userInfo as [AnyHashable: Any]) { syncOtherDevices() }
         }
 
         /// The Mac's scenes stay active while their windows show, so a return to Salem syncs here (plan D31).
@@ -611,6 +628,10 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
     /// Settings › Sync › Sync Through: the server whose `Salem/devices` folder this device syncs with other devices
     /// through (its shared ID), or none (plan D31). Each device's own choice.
     static let devicesThroughKey = "devices.through"
+    /// Sync Through's value for iCloud; any other is a server's shared ID.
+    static let iCloud = "icloud"
+    /// Whether this launch made sure iCloud has the devices' zone and the subscription for pushes.
+    var cloudSubscribed = false
     /// When the last sync with other devices through a server ended, and why the last one failed since.
     var devicesSyncedAt: Date?
     var devicesFailure: String?

@@ -46,7 +46,9 @@ targets:
       # Info.plist's texts go in InfoPlist.xcstrings (plan D28).
       SWIFT_EMIT_LOC_STRINGS: YES
       LOCALIZATION_PREFERS_STRING_CATALOGS: YES
-      # CarPlay in the Simulator only: device signing fails with this entitlement until Apple approves it (plan D11).
+      # iCloud (CloudKit) and its pushes to sync devices everywhere (plan D31). CarPlay in the Simulator only: device
+      # signing fails with that entitlement until Apple approves it (plan D11).
+      CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]: Salem/Salem-iOS.entitlements
       CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]: Salem/Salem-CarPlay.entitlements
       # The Mac's sandbox: outgoing connections to the user's servers.
       CODE_SIGN_ENTITLEMENTS[sdk=macosx*]: Salem/Salem-macOS.entitlements
@@ -68,7 +70,8 @@ targets:
         # Only the system's HTTPS (URLSession), which is exempt from export documentation.
         ITSAppUsesNonExemptEncryption: false
         LSApplicationCategoryType: public.app-category.music
-        UIBackgroundModes: [audio]
+        # A change in iCloud wakes the app to sync with other devices (plan D31).
+        UIBackgroundModes: [audio, remote-notification]
         # Documents shows up in Finder (device > Files) and in the Files app, so music can also be copied in by hand.
         # A server on the home network needs the local network permission (plan D7).
         NSLocalNetworkUsageDescription: Salem connects to your music server on your network to sync the folders you choose.

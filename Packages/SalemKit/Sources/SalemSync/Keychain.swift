@@ -5,12 +5,21 @@ import Security
 ///
 /// Readable after the first unlock, so a sync or a CarPlay launch with the phone locked still reaches the server.
 /// Kept on this device only: like the library, which isn't in backups, it isn't carried to another phone.
+///
+/// On the Mac, in the data protection keychain, Salem's own, as on iOS (plan D31): the login keychain's internet
+/// passwords are shared with Finder and Safari, and macOS asks before Salem reads one another app (or another signature
+/// of Salem) saved. That keychain needs the app's identifier from its provisioning profile: tests, which run without
+/// one, use the login keychain. Passwords saved there before aren't moved: a server asks once, on its first `401`.
 public struct Keychain: Sendable {
-    public init() {}
+    let dataProtection: Bool
+
+    public init(dataProtection: Bool = true) {
+        self.dataProtection = dataProtection
+    }
 
     /// Nil when none is stored.
     public func password(for server: URL, user: String) throws -> String? {
-        var query = Self.item(server, user)
+        var query = item(server, user)
         query[kSecReturnData] = true
         query[kSecMatchLimit] = kSecMatchLimitOne
         var result: CFTypeRef?
@@ -23,9 +32,9 @@ public struct Keychain: Sendable {
     /// Stores `password`, replacing the one stored for that server and user.
     public func setPassword(_ password: String, for server: URL, user: String) throws {
         let data = Data(password.utf8)
-        var status = SecItemUpdate(Self.item(server, user) as CFDictionary, [kSecValueData: data] as CFDictionary)
+        var status = SecItemUpdate(item(server, user) as CFDictionary, [kSecValueData: data] as CFDictionary)
         if status == errSecItemNotFound {
-            var item = Self.item(server, user)
+            var item = item(server, user)
             item[kSecValueData] = data
             item[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
             status = SecItemAdd(item as CFDictionary, nil)
@@ -35,13 +44,14 @@ public struct Keychain: Sendable {
 
     /// Removes the password for that server and user, if there is one.
     public func deletePassword(for server: URL, user: String) throws {
-        let status = SecItemDelete(Self.item(server, user) as CFDictionary)
+        let status = SecItemDelete(item(server, user) as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else { throw KeychainError(status: status) }
     }
 
     /// What identifies the item: host, port, path and user.
-    private static func item(_ server: URL, _ user: String) -> [CFString: Any] {
+    private func item(_ server: URL, _ user: String) -> [CFString: Any] {
         [
+            kSecUseDataProtectionKeychain: dataProtection,
             kSecClass: kSecClassInternetPassword,
             kSecAttrProtocol: server.scheme == "http" ? kSecAttrProtocolHTTP : kSecAttrProtocolHTTPS,
             kSecAttrServer: server.host() ?? "",

@@ -116,15 +116,19 @@ extension LibraryDatabase {
     ) async throws -> SharedChanges {
         let device = try await deviceID()
         var others: [SyncPackage] = []
-        for (id, data) in try await place.read() where id != device {
+        var mine: SharedState?
+        for (id, data) in try await place.read() {
             do {
-                others.append(try SyncPackage(data: data))
+                let package = try SyncPackage(data: data)
+                if id == device { mine = package.state } else { others.append(package) }
             } catch .unreadable {
                 continue
             }
         }
         let (package, changes) = try await sync(with: others, preferences: preferences, now: now, kinds: kinds)
-        try await place.write(try package.data(), of: device)
+        // The same as this device left it: not written again, so the others aren't told to sync for nothing (iCloud's
+        // pushes), nor this one by its own write.
+        if package.state != mine { try await place.write(try package.data(), of: device) }
         return changes
     }
 

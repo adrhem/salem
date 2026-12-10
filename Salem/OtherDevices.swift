@@ -1,3 +1,4 @@
+import CloudKit
 import SalemCore
 import SalemLibrary
 import SalemSourceWebDAV
@@ -92,10 +93,24 @@ extension AppDelegate {
         player.take(queue.state, of: queue.source, playedAt: queue.playedAt, trackIDs: trackIDs)
     }
 
-    /// The server other devices sync through, if one was chosen and it's still a WebDAV server here.
-    func devicesServer() async throws -> WebDAVPackages? {
+    /// Whether a push is iCloud's, for another device's package.
+    nonisolated static func isDevicesPush(_ userInfo: [AnyHashable: Any]) -> Bool {
+        CKNotification(fromRemoteNotificationDictionary: userInfo)?.subscriptionID == CloudPackages.subscriptionID
+    }
+
+    /// Where other devices sync through, if chosen: iCloud, or a server that's still a WebDAV server here.
+    func devicesServer() async throws -> (any DevicePackages)? {
         guard let shared = UserDefaults.standard.string(forKey: Self.devicesThroughKey), !shared.isEmpty else {
             return nil
+        }
+        if shared == Self.iCloud {
+            let cloud = CloudPackages()
+            // Once a launch: the zone and the subscription for pushes, which stay, may be gone with the user's data.
+            if !cloudSubscribed {
+                try await cloud.subscribe()
+                cloudSubscribed = true
+            }
+            return cloud
         }
         guard let downloads = downloadSession,
             let source = try await scanner?.database.sources().first(where: {
@@ -162,6 +177,7 @@ struct OtherDevicesSection: View {
         Section {
             Picker("Sync Through", selection: $through) {
                 Text("Off").tag("")
+                Text(verbatim: "iCloud").tag(AppDelegate.iCloud)
                 ForEach(servers, id: \.sharedID) { Text($0.name).tag($0.sharedID) }
             }
             .onChange(of: through) { app.syncOtherDevices() }
