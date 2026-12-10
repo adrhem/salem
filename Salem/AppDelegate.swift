@@ -100,7 +100,7 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
         ) async -> UIBackgroundFetchResult {
             guard Self.isDevicesPush(userInfo) else { return .noData }
             syncOtherDevices()
-            await devicesSync?.value
+            while let running = devicesSync { await running.value }  // the one asked for after a running send too
             return .newData
         }
 
@@ -640,8 +640,9 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
     /// What an import took, or Last Sync's, showing: in a sheet on iOS, a window on the Mac.
     var shownChanges: DevicesChanges?
     private var devicesSync: Task<Void, Never>?
-    /// A send asked for while a sync ran: it goes after, so the last change here isn't left behind.
-    private var sendsAgain = false
+    /// What was asked for while a sync or send ran (its `sendOnly`): it goes after, so neither the last change here nor
+    /// another device's (a push, Sync Now) is left behind. A sync covers a send.
+    private var askedAgain: Bool?
     /// Whether a sync with other devices is running, not a send: Sync Now shows it.
     private(set) var isSyncingDevices = false
     var downloadSession: DownloadSession? { downloads }
@@ -655,7 +656,7 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
     func syncOtherDevices(sendOnly: Bool = false) {
         guard !isSynthetic else { return }
         guard devicesSync == nil else {
-            if sendOnly { sendsAgain = true }
+            askedAgain = (askedAgain ?? true) && sendOnly
             return
         }
         let time = BackgroundTime("Devices sync", onExpiry: {})
@@ -664,9 +665,9 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
             defer {
                 time.end()
                 (devicesSync, isSyncingDevices) = (nil, false)
-                if sendsAgain {
-                    sendsAgain = false
-                    syncOtherDevices(sendOnly: true)
+                if let sendOnly = askedAgain {
+                    askedAgain = nil
+                    syncOtherDevices(sendOnly: sendOnly)
                 }
             }
             do {

@@ -127,9 +127,21 @@ extension LibraryDatabase {
         }
         let (package, changes) = try await sync(with: others, preferences: preferences, now: now, kinds: kinds)
         // The same as this device left it: not written again, so the others aren't told to sync for nothing (iCloud's
-        // pushes), nor this one by its own write.
-        if package.state != mine { try await place.write(try package.data(), of: device) }
+        // pushes), nor this one by its own write. Nor for its queue's second, which moves at each save while it plays:
+        // its track changes and pauses go out through `send`, and two devices would push each other for as long as
+        // one plays.
+        if Self.settled(package.state, of: device) != mine.map({ Self.settled($0, of: device) }) {
+            try await place.write(try package.data(), of: device)
+        }
         return changes
+    }
+
+    /// `state` without what moves on its own while `device` plays: its queue's second, and when it was saved.
+    private static func settled(_ state: SharedState, of device: UUID) -> SharedState {
+        var state = state
+        state.queues[device.uuidString]?.value?.elapsed = 0
+        state.queues[device.uuidString]?.stamp.date = .distantPast
+        return state
     }
 
     /// Leaves this device's package in `place` without reading the others': what a track change or a pause sends.

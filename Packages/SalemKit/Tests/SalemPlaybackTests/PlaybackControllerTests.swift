@@ -588,6 +588,22 @@ extension PlaybackControllerTests {
         restored.take(theMacsQueue, of: album, playedAt: .now, trackIDs: tracks)
         #expect((car.playing == "c") == taken && car.isPlaying)
     }
+
+    /// A restored track sought (Previous restarts it) is the user's: another device's queue no longer takes over.
+    @Test func aRestoredTrackSoughtStays() throws {
+        controller.play(tracks, in: album, startingAt: "a")
+        engine.elapsed = 10
+        engine.pause()
+
+        let car = FakeEngine()
+        let restored = Self.controller(car, database)
+        restored.restore()
+        restored.play()
+        restored.seek(to: 0)
+        car.elapsed = 5
+        restored.take(theMacsQueue, of: album, playedAt: .now, trackIDs: tracks)
+        #expect(car.playing == "a")
+    }
 }
 
 /// Downloads that end when the test says: a track "~x" is stored as "X".

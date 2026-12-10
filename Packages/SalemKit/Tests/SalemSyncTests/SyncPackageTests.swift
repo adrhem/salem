@@ -132,6 +132,25 @@ actor MemoryPackages: DevicePackages {
         #expect(try mac.savedPlaylist(for: .folder(sourceID: onMac, path: "Rock"))?.rules.shuffle == true)
     }
 
+    /// The same server on three devices is one on each, whichever ID the device with the smallest one syncs in.
+    @Test func theSameServerOnThreeDevicesIsOne() async throws {
+        let folder = MemoryPackages()
+        let devices = try (0..<3).map { _ in try LibraryDatabase.inMemory() }
+        let url = URL(string: "https://nas.local/music")
+        for (device, id) in zip(devices, ["A", "1", "C"]) {
+            let source = try await device.add(Source(kind: .webdav, name: "NAS", url: url, user: "me"))
+            try await device.writer.write {
+                try $0.execute(
+                    sql: "UPDATE source SET sharedID = ? WHERE id = ?",
+                    arguments: ["\(id)0000000-0000-0000-0000-000000000000", source])
+            }
+        }
+        try await syncAll(devices.map { ($0, Set(SharedKind.allCases)) }, through: folder)
+        for device in devices {
+            #expect(try await device.sources().map(\.sharedID) == ["10000000-0000-0000-0000-000000000000"])
+        }
+    }
+
     /// A sync that changes nothing here writes nothing: with iCloud, a write would tell every device to sync again.
     @Test func nothingNewWritesNothing() async throws {
         let folder = MemoryPackages()
@@ -141,6 +160,24 @@ actor MemoryPackages: DevicePackages {
         #expect(await folder.writes == 1)
         _ = try phone.createPlaylist(named: "Road")
         _ = try await phone.sync(through: folder, preferences: [:], now: now.addingTimeInterval(120))
+        #expect(await folder.writes == 2)
+    }
+
+    /// A playing queue's second moves at each save: a sync doesn't write it again, or two devices would push each other
+    /// for as long as one plays. A track change does.
+    @Test func aPlayingQueuesSecondWritesNothing() async throws {
+        let folder = MemoryPackages()
+        let phone = try LibraryDatabase.inMemory()
+        let road = try #require(try phone.createPlaylist(named: "Road").id)
+        try phone.save(QueueState(trackIDs: ["x", "y"], order: [0, 1], position: 0, elapsed: 0), of: road, at: now)
+        _ = try await phone.sync(through: folder, preferences: [:], now: now, kinds: [.playback])
+        try phone.saveElapsed(30, of: road, at: now.addingTimeInterval(30))
+        _ = try await phone.sync(through: folder, preferences: [:], now: now.addingTimeInterval(35), kinds: [.playback])
+        #expect(await folder.writes == 1)
+        try phone.save(
+            QueueState(trackIDs: ["x", "y"], order: [0, 1], position: 1, elapsed: 0), of: road,
+            at: now.addingTimeInterval(60))
+        _ = try await phone.sync(through: folder, preferences: [:], now: now.addingTimeInterval(65), kinds: [.playback])
         #expect(await folder.writes == 2)
     }
 

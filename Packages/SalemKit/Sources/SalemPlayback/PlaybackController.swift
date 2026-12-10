@@ -181,10 +181,10 @@ public final class PlaybackController {
         load(state, in: playlist, playing: wantsToPlay, played: false)
     }
 
-    /// Whether what plays is what `restore()` loaded, for under 20 seconds.
+    /// Whether what plays is what `restore()` loaded, within 20 seconds of where it was and never sought.
     private var isFreshRestore: Bool {
         guard let restored, queue?.current == restored.track else { return false }
-        return elapsed - restored.elapsed < 20
+        return abs(elapsed - restored.elapsed) < 20
     }
 
     /// Saves the second inside the current track. The rest of the queue is saved whenever it changes, so this is a
@@ -299,6 +299,7 @@ public final class PlaybackController {
 
     /// Before a track not on this device arrives (plan D25), where it will start.
     public func seek(to time: TimeInterval) {
+        restored = nil  // the user's choice: no other device's queue takes its place
         guard holdsCurrent else {
             queue?.elapsed = time
             return

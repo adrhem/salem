@@ -97,10 +97,10 @@ extension LibraryDatabase {
                 return newer
             }
 
-            // The same server added on two devices before they synced is one source: both take the smaller ID. Taken
-            // here, this device's records are compared under it; kept, the other device takes it on its next sync, and
-            // what it shares under its own ID meanwhile waits. Told by identities, which travel even while servers
-            // don't; a package from before them names each server in its record.
+            // The same server added on several devices before they synced is one source: all take the smallest ID.
+            // Taken here, this device's records are compared under it; the others are aliases, which a device takes on
+            // its next sync, and what it shares under its own ID meanwhile waits. Told by identities, which travel even
+            // while servers don't; a package from before them names each server in its record.
             let incoming = others ?? state
             var identities = incoming.identities
             for (key, record) in incoming.sources where identities[key] == nil {
@@ -109,21 +109,21 @@ extension LibraryDatabase {
                 }
             }
             var aliases: Set<String> = []
-            for (key, identity) in identities where local.sources[key] == nil {
-                guard
-                    let mine = try Source.fetchAll(db).first(where: {
-                        $0.kind.rawValue == identity.kind && $0.url?.absoluteString == identity.url?.absoluteString
-                            && $0.user == identity.user && $0.kind != .documents && $0.kind != .opened
-                            && identities[$0.sharedID] == nil && incoming.sources[$0.sharedID] == nil
-                    })
-                else { continue }
-                if key < mine.sharedID {
-                    try db.execute(sql: "UPDATE source SET sharedID = ? WHERE id = ?", arguments: [key, mine.id])
+            for mine in try Source.filter(sql: "kind NOT IN ('documents', 'opened')").fetchAll(db) {
+                let same = Set(
+                    identities.filter { key, identity in
+                        local.sources[key] == nil && identity.kind == mine.kind.rawValue
+                            && identity.url?.absoluteString == mine.url?.absoluteString && identity.user == mine.user
+                    }.keys)
+                guard let smallest = same.min() else { continue }
+                if smallest < mine.sharedID {
+                    try db.execute(sql: "UPDATE source SET sharedID = ? WHERE id = ?", arguments: [smallest, mine.id])
                     local = try Self.sharedState(now: now, db)
                     // This library's own record under its old ID, in `state` when merged with it, isn't another server.
                     state.sources[mine.sharedID] = nil
+                    aliases.formUnion(same.subtracting([smallest]))
                 } else {
-                    aliases.insert(key)
+                    aliases.formUnion(same)
                 }
             }
 
@@ -273,9 +273,13 @@ extension LibraryDatabase {
             ),
                 let shared = newest.value, newest.stamp.date <= latest,
                 newest.stamp.date.timeIntervalSinceReferenceDate > playedHere,
+                shared.order.allSatisfy(shared.tracks.indices.contains),  // a package may come from anyone
                 let source = Self.playlistSource(sharedKey: shared.playlist, sources: sources)
             {
                 // A track this library can't name keeps a name of its own, which the player's reconcile leaves out.
+                // ponytail: two lookups a track, in the write, even when the player then refuses it (something plays):
+                // a 20,000-track queue holds the write for a moment at each sync. Map them in one `json_each` join if
+                // that shows.
                 let trackIDs = try shared.tracks.enumerated().map { index, track in
                     try Self.trackID(of: track, sources: sources, db) ?? "~?/\(index)"
                 }

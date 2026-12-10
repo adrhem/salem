@@ -314,6 +314,15 @@ struct SharingTests {
         #expect(try await mac.apply(try await phone.sharedState(now: now), now: now).queue == nil)
     }
 
+    /// A queue whose order names tracks it hasn't got (a damaged or made-up package) isn't taken.
+    @Test func aBrokenQueueIsntTaken() async throws {
+        let rock = try #require(try phone.playlist(for: .folder(sourceID: server.id!, path: "Rock")).id)
+        try phone.save(QueueState(trackIDs: ["a1"], order: [0, 3], position: 0, elapsed: 0), of: rock, at: now)
+        try await mac.apply(try await phone.sharedState(now: now), now: now)
+        _ = try await macListsTheServer()
+        #expect(try await mac.apply(try await phone.sharedState(now: now), now: now).queue == nil)
+    }
+
     /// A queue of a server this device hasn't got isn't taken; nor one of a file opened only to play (D33).
     @Test func aQueueOfAServerNotHereIsntTaken() async throws {
         let rock = try #require(try phone.playlist(for: .folder(sourceID: server.id!, path: "Rock")).id)
