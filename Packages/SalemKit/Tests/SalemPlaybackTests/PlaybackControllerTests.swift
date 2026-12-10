@@ -343,6 +343,16 @@ extension PlaybackControllerTests {
         #expect(engine.playing == "b" && engine.loads == loads)
     }
 
+    /// A saved queue in another order (another device's) pairs a removed track with one already queued: no rename.
+    @Test func aRemovedTrackIsntRenamedToOneAlreadyQueued() throws {
+        controller.play(tracks, in: album, startingAt: "a")
+        let playlistID = try #require(controller.playlist?.id)
+        let reordered = QueueState(trackIDs: ["a", "c", "b", "d"], order: [0, 1, 2, 3], position: 0, elapsed: 0)
+        try database.save(reordered, of: playlistID, at: .now)
+        controller.reconcile(with: ["a", "c", "d"])  // "b" is gone
+        #expect(controller.renamed["b"] == nil && controller.queue?.trackIDs.contains("b") == false)
+    }
+
     @Test func aNewPlaylistStartsFromTheAppDefaults() throws {
         controller.defaultRules = { PlaybackRules(repeatMode: .all) }
         controller.play(tracks, in: album, startingAt: "d")

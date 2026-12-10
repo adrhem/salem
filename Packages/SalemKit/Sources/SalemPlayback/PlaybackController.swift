@@ -215,8 +215,10 @@ public final class PlaybackController {
         if let id = playlist?.id, let live = queue?.trackIDs,
             let saved = attempt({ try database.savedQueue(of: id) }) ?? nil, saved.trackIDs.count == live.count
         {
+            // A track already in the queue isn't a rename: the saved queue is another order of the same playlist.
+            let queued = Set(live)
             for (old, new) in zip(live, saved.trackIDs)
-            where old != new && !present.contains(old) && present.contains(new) {
+            where old != new && !present.contains(old) && present.contains(new) && !queued.contains(new) {
                 promoted(old, to: new)
             }
         }

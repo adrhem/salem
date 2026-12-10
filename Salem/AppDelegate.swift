@@ -75,17 +75,18 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
     #endif
     @ObservationIgnored private let log = Logger(
         subsystem: Bundle.main.bundleIdentifier ?? "Salem", category: "library")
-    /// `make run-synthetic` (debug builds only): a made-up 20,000-track library, rows without audio, for performance
-    /// checks. It lives in its own folder, so the real library is never touched, and Documents isn't scanned: the
-    /// scan would remove the made-up tracks (they aren't in Documents) and import the real ones.
     /// `--profile <name>` (the Mac's betas, `make run-mac ARGS="--profile beta"`): a library and settings of its own,
-    /// so a build in development never touches the everyday one. Documents (On This Mac) and the Keychain are shared.
+    /// so a build in development never touches the everyday one. Documents (On This Mac) and the Keychain are shared,
+    /// and a profile never deletes a password.
     nonisolated static let profile: String? = {
         let arguments = ProcessInfo.processInfo.arguments
         guard let flag = arguments.firstIndex(of: "--profile"), arguments.indices.contains(flag + 1) else { return nil }
         return arguments[flag + 1]
     }()
 
+    /// `make run-synthetic` (debug builds only): a made-up 20,000-track library, rows without audio, for performance
+    /// checks. It lives in its own folder, so the real library is never touched, and Documents isn't scanned: the
+    /// scan would remove the made-up tracks (they aren't in Documents) and import the real ones.
     private let isSynthetic: Bool = {
         #if DEBUG
             ProcessInfo.processInfo.arguments.contains("--synthetic-library")
@@ -494,8 +495,10 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
         try? Keychain().deletePassword(for: url, user: user)
     }
 
-    /// Whether a saved server uses this address and user, and so the one Keychain item for them (plan D8.11).
+    /// Whether a saved server uses this address and user, and so the one Keychain item for them (plan D8.11). Always,
+    /// in a profile: the Keychain is shared with the everyday library, which may use it.
     private func isPasswordShared(url: URL, user: String) async -> Bool {
+        guard Self.profile == nil else { return true }
         let sources = (try? await scanner?.database.sources()) ?? []
         return sources.contains { $0.url?.absoluteString == url.absoluteString && $0.user == user }
     }
@@ -504,7 +507,8 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
     /// while the app was gone; the sync center; and the network monitor that resumes a sync once there's a connection.
     private func startSync(_ scanner: LibraryScanner, in library: URL) {
         let configuration = URLSessionConfiguration.background(
-            withIdentifier: "\(Bundle.main.bundleIdentifier ?? "Salem").downloads")
+            withIdentifier: "\(Bundle.main.bundleIdentifier ?? "Salem").downloads\(Self.profile.map { ".\($0)" } ?? "")"
+        )
         configuration.sessionSendsLaunchEvents = true
         configuration.isDiscretionary = false  // the user asked for it: don't wait for a charger
         let downloads = DownloadSession(configuration: configuration, staging: library.appending(path: "staging"))

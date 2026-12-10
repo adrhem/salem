@@ -8,6 +8,9 @@
 	<string>developer-id</string>
 	<key>signingStyle</key>
 	<string>manual</string>
+	<!-- Outside the App Store the export picks the CloudKit environment: the App Store builds' (plan D31). -->
+	<key>iCloudContainerEnvironment</key>
+	<string>Production</string>
 	<key>signingCertificate</key>
 	<string>Developer ID Application</string>
 	<key>provisioningProfiles</key>

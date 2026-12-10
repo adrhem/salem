@@ -21,13 +21,15 @@
 			</array>
 		</dict>
 		<!-- C617.1: dates of files in the app's container: music copied into Documents (the scanner sees what
-		     changed), stored tracks (the cache evicts the oldest download first) and finished downloads. -->
+		     changed), stored tracks (the cache evicts the oldest download first) and finished downloads. 3B52.1: the
+		     date of a file the user opened in place, outside the container (plan D33). -->
 		<dict>
 			<key>NSPrivacyAccessedAPIType</key>
 			<string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
 			<key>NSPrivacyAccessedAPITypeReasons</key>
 			<array>
 				<string>C617.1</string>
+				<string>3B52.1</string>
 			</array>
 		</dict>
 		<!-- E174.1: free space checked before a sync downloads and to keep 2 GB free (plan D25); 85F4.1: shown in
