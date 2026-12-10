@@ -86,6 +86,14 @@ struct SearchTests {
         #expect(!track.isFound(by: "coltrane"))
     }
 
+    /// The Artists shelf: album artists (else artists) by name, each with its albums; a compilation's own artists
+    /// aren't listed.
+    @Test func everyArtistIsListedByName() async throws {
+        let artists = try await library.artists()
+        #expect(artists.map(\.name) == ["Pink Floyd", "Santana", "Various"])
+        #expect(artists.map(\.albumCount) == [1, 1, 1])
+    }
+
     @Test func everyFolderIsListedOnce() async throws {
         try await library.writer.write { db in
             _ = try SyncEntry.deleteAll(db)
