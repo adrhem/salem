@@ -102,6 +102,8 @@ struct RootView: View {
             .onOpenURL { url in
                 if url.pathExtension == SyncPackage.fileExtension { pendingImport = url }
             }
+            // A library window already open takes the file: otherwise the system opens a new window for it.
+            .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
             .confirmationDialog(
                 "Import \u{201C}\(pendingImport?.deletingPathExtension().lastPathComponent ?? "")\u{201D}?",
                 isPresented: Binding {
