@@ -42,12 +42,24 @@ extension AppDelegate {
         VisualizerStyle.spectrumScanlinesKey, VisualizerStyle.sensitivityKey,
     ]
 
-    /// Merges other devices' `packages` into the library (none: an export) and returns this device's package.
-    func syncDevices(with packages: [SyncPackage]) async throws -> SyncPackage {
+    /// Merges other devices' `packages` into the library (none: an export) and returns this device's package, with
+    /// what it took.
+    func syncDevices(
+        with packages: [SyncPackage]
+    ) async throws -> (package: SyncPackage, summary: LibraryDatabase.Summary) {
         guard let database = scanner?.database else { throw CocoaError(.fileReadUnknown) }
         let (package, changes) = try await database.sync(with: packages, preferences: sharedPreferences, now: .now)
         await take(changes)
-        return package
+        return (package, changes.summary)
+    }
+
+    /// Shows what a sync took: in a sheet over the library on iOS (`RootView`), a window of its own on the Mac.
+    func show(_ changes: DevicesChanges) {
+        shownChanges = changes
+        #if os(macOS)
+            NSApp.activate()
+            openWindow?(id: MacWindow.changes)
+        #endif
     }
 
     /// The shared preferences as this device has them; those never set aren't shared.
@@ -86,7 +98,7 @@ extension AppDelegate {
                 downloads: downloads))
     }
 
-    /// Imports the package at `url`, picked in Files or opened from elsewhere (AirDrop, Finder).
+    /// Imports the package at `url`, picked in Files or opened from elsewhere (AirDrop, Finder), and shows what it took.
     func importPackage(at url: URL) async throws {
         // Read and unzipped off the main actor: with every device's plays, it may take a moment.
         let package = try await Task.detached {
@@ -94,8 +106,14 @@ extension AppDelegate {
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             return try SyncPackage(data: Data(contentsOf: url))
         }.value
-        _ = try await syncDevices(with: [package])
+        show(DevicesChanges(summary: try await syncDevices(with: [package]).summary))
     }
+}
+
+/// What a sync with other devices took; when, for an automatic one (Last Sync), and none for an import.
+struct DevicesChanges: Equatable {
+    var summary: LibraryDatabase.Summary
+    var date: Date?
 }
 
 enum DevicesError: Error {
@@ -125,6 +143,10 @@ struct OtherDevicesSection: View {
     /// The WebDAV servers: a Subsonic one has no files of its own to leave packages in.
     @State private var servers: [Source] = []
 
+    private func lastSync(_ date: Date) -> some View {
+        LabeledContent("Last Sync") { Text(date, format: .relative(presentation: .named)) }
+    }
+
     var body: some View {
         Section {
             Picker("Sync Through", selection: $through) {
@@ -136,13 +158,31 @@ struct OtherDevicesSection: View {
                 if let failure = app.devicesFailure {
                     LabeledContent("Last Sync") { Text(failure).foregroundStyle(.red) }
                 } else if let date = app.devicesSyncedAt {
-                    LabeledContent("Last Sync") { Text(date, format: .relative(presentation: .named)) }
+                    // What the latest sync that took something took opens from here.
+                    #if os(iOS)
+                        if let changes = app.devicesChanges {
+                            NavigationLink {
+                                DevicesChangesView(changes: changes)
+                            } label: {
+                                lastSync(date)
+                            }
+                        } else {
+                            lastSync(date)
+                        }
+                    #else
+                        LabeledContent("Last Sync") {
+                            Text(date, format: .relative(presentation: .named))
+                            if let changes = app.devicesChanges {
+                                Button("Show Changes\u{2026}") { app.show(changes) }
+                            }
+                        }
+                    #endif
                 }
             }
             Button("Export Library…") {
                 Task {
                     do {
-                        let package = try await app.syncDevices(with: [])
+                        let package = try await app.syncDevices(with: []).package
                         exported = SalemPackageFile(data: try await Task.detached { try package.data() }.value)
                     } catch {
                         failure = message(for: error)
@@ -187,6 +227,68 @@ struct OtherDevicesSection: View {
         ) {
         } message: {
             Text(failure ?? "")
+        }
+    }
+}
+
+/// What a sync took from other devices (plan D31): after an import, and from Last Sync.
+struct DevicesChangesView: View {
+    let changes: DevicesChanges
+
+    var body: some View {
+        let summary = changes.summary
+        List {
+            if let date = changes.date {
+                LabeledContent("Synced") { Text(date, format: .relative(presentation: .named)) }
+            }
+            if summary.isEmpty {
+                ContentUnavailableView(
+                    "Nothing New", systemImage: "checkmark.circle",
+                    description: Text("This library already had everything in it."))
+            }
+            if !(summary.serversAdded + summary.serversChanged + summary.serversRemoved).isEmpty {
+                Section("Servers") {
+                    rows(summary.serversAdded, String(localized: "Added"))
+                    rows(summary.serversChanged, String(localized: "Changed"))
+                    rows(summary.serversRemoved, String(localized: "Removed"))
+                }
+            }
+            if !(summary.playlistsCreated + summary.playlistsChanged + summary.playlistsDeleted).isEmpty
+                || summary.playlistRulesChanged > 0
+            {
+                Section("Playlists") {
+                    rows(summary.playlistsCreated, String(localized: "Created"))
+                    rows(summary.playlistsChanged, String(localized: "Edited"))
+                    rows(summary.playlistsDeleted, String(localized: "Deleted"))
+                    if summary.playlistRulesChanged > 0 {
+                        Text(String(localized: "\(summary.playlistRulesChanged) playlists with new rules"))
+                    }
+                }
+            }
+            if !(summary.foldersHidden + summary.foldersShown).isEmpty {
+                Section("Hide From Albums") {
+                    rows(summary.foldersHidden, String(localized: "Hidden"))
+                    rows(summary.foldersShown, String(localized: "Shown"))
+                }
+            }
+            if summary.settingsChanged > 0 || summary.tracksWithNewPlays > 0 {
+                Section {
+                    if summary.settingsChanged > 0 {
+                        Text(String(localized: "\(summary.settingsChanged) settings changed"))
+                    }
+                    if summary.tracksWithNewPlays > 0 {
+                        Text(String(localized: "\(summary.tracksWithNewPlays) tracks with new plays"))
+                    }
+                }
+            }
+        }
+        .navigationTitle(changes.date == nil ? "Imported" : "Last Changes")
+    }
+
+    /// One row per name, what happened to it on the right.
+    private func rows(_ names: [String], _ change: String) -> some View {
+        ForEach(names.sorted { $0.localizedStandardCompare($1) == .orderedAscending }, id: \.self) {
+            LabeledContent($0, value: change)
         }
     }
 }

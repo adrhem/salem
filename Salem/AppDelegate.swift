@@ -493,6 +493,10 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
     /// When the last sync with other devices through a server ended, and why the last one failed since.
     var devicesSyncedAt: Date?
     var devicesFailure: String?
+    /// The latest sync with other devices that took something: Last Sync opens it. Kept while the app runs.
+    var devicesChanges: DevicesChanges?
+    /// What an import took, or Last Sync's, showing: in a sheet on iOS, a window on the Mac.
+    var shownChanges: DevicesChanges?
     @ObservationIgnored private var devicesSync: Task<Void, Never>?
     var downloadSession: DownloadSession? { downloads }
 
@@ -511,8 +515,10 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
             }
             do {
                 guard let place = try await devicesServer(), let database = scanner?.database else { return }
-                await take(try await database.sync(through: place, preferences: sharedPreferences, now: .now))
+                let changes = try await database.sync(through: place, preferences: sharedPreferences, now: .now)
+                await take(changes)
                 (devicesSyncedAt, devicesFailure) = (.now, nil)
+                if !changes.summary.isEmpty { devicesChanges = DevicesChanges(summary: changes.summary, date: .now) }
             } catch {
                 devicesFailure = message(for: error)
                 log.error("Devices sync: \(error)")

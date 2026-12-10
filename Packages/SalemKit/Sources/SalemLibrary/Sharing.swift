@@ -40,6 +40,29 @@ extension LibraryDatabase {
         public var removedSources: [SourceID] = []
         /// Whether anything was taken: views reload only then.
         public var changedAnything = false
+        /// What changed, to tell the user.
+        public var summary = Summary()
+    }
+
+    /// What another device's state changed here, to show after an import (plan D31): names where there are few,
+    /// counts where there are many. The app words it (D28).
+    public struct Summary: Equatable, Sendable {
+        public var serversAdded: [String] = []
+        public var serversChanged: [String] = []
+        public var serversRemoved: [String] = []
+        /// Custom playlists, by name.
+        public var playlistsCreated: [String] = []
+        public var playlistsChanged: [String] = []
+        public var playlistsDeleted: [String] = []
+        /// Folder and album playlists whose rules or place on the shelf changed.
+        public var playlistRulesChanged = 0
+        /// Folders hidden from albums or shown again, by path.
+        public var foldersHidden: [String] = []
+        public var foldersShown: [String] = []
+        public var settingsChanged = 0
+        public var tracksWithNewPlays = 0
+
+        public var isEmpty: Bool { self == Summary() }
     }
 
     /// Takes every record of `state` changed later than here (plan D31): sources, playlists, hidden folders and
@@ -82,7 +105,12 @@ extension LibraryDatabase {
                 guard isNewer(record, than: local.sources[key]) else { continue }
                 var source = try Source.filter(Column("sharedID") == key).fetchOne(db)
                 if let shared = record.value, let kind = Source.Kind(rawValue: shared.kind) {
-                    if source == nil { source = Source(kind: kind, name: shared.name) }
+                    if source == nil {
+                        source = Source(kind: kind, name: shared.name)
+                        changes.summary.serversAdded.append(shared.name)
+                    } else if local.sources[key]?.value != shared {
+                        changes.summary.serversChanged.append(shared.name)
+                    }
                     source!.sharedID = key
                     source!.name = shared.name
                     source!.url = shared.url
@@ -92,7 +120,10 @@ extension LibraryDatabase {
                     changes.changedSources.append(source!.id!)
                     try Self.restamp("source", key, record.stamp, where: "sharedID = ?", [key], db)
                 } else {
-                    if let id = source?.id { changes.removedSources.append(id) }
+                    if let source, let id = source.id {
+                        changes.removedSources.append(id)
+                        changes.summary.serversRemoved.append(source.name)
+                    }
                     try Self.bury("source", key, record.stamp, db)
                 }
             }
@@ -111,14 +142,32 @@ extension LibraryDatabase {
                     isNewer(record, than: local.playlists[key])
                 else { continue }
                 let column = try Self.key(of: source)
+                let isCustom = if case .custom = source { true } else { false }
+                let before = try Row.fetchOne(
+                    db, sql: "SELECT listed, name FROM playlist WHERE source = ?", arguments: [column])
                 guard let shared = record.value else {
                     try db.execute(sql: "DELETE FROM playlist WHERE source = ?", arguments: [column])
+                    if db.changesCount > 0 {
+                        if isCustom {
+                            changes.summary.playlistsDeleted.append(before?["name"] ?? "")
+                        } else {
+                            changes.summary.playlistRulesChanged += 1
+                        }
+                    }
                     try Self.bury("playlist", key, record.stamp, db)
                     continue
                 }
-                var playlist =
-                    try Playlist.filter(Column("source") == column).fetchOne(db)
-                    ?? Playlist(source: source, rules: shared.rules)
+                let existing = try Playlist.filter(Column("source") == column).fetchOne(db)
+                if isCustom {
+                    if existing == nil {
+                        changes.summary.playlistsCreated.append(shared.name ?? "")
+                    } else if local.playlists[key]?.value != shared {
+                        changes.summary.playlistsChanged.append(shared.name ?? "")
+                    }
+                } else if existing?.rules != shared.rules || before?["listed"] != shared.listed {
+                    changes.summary.playlistRulesChanged += 1
+                }
+                var playlist = existing ?? Playlist(source: source, rules: shared.rules)
                 playlist.rules = shared.rules
                 try playlist.save(db)
                 try db.execute(
@@ -145,6 +194,7 @@ extension LibraryDatabase {
                     try db.execute(
                         sql: "INSERT OR IGNORE INTO hiddenFromAlbums (sourceID, path) VALUES (?, ?)",
                         arguments: [folder.sourceID, folder.path])
+                    if db.changesCount > 0 { changes.summary.foldersHidden.append(folder.path) }
                     try Self.restamp(
                         "hidden", key, record.stamp, where: "sourceID = ? AND path = ?",
                         [folder.sourceID, folder.path],
@@ -153,6 +203,7 @@ extension LibraryDatabase {
                     try db.execute(
                         sql: "DELETE FROM hiddenFromAlbums WHERE sourceID = ? AND path = ?",
                         arguments: [folder.sourceID, folder.path])
+                    if db.changesCount > 0 { changes.summary.foldersShown.append(folder.path) }
                     try Self.bury("hidden", key, record.stamp, db)
                 }
             }
@@ -163,7 +214,10 @@ extension LibraryDatabase {
                 changes.preferences[key] = value
             }
 
+            changes.summary.settingsChanged = changes.preferences.count
+
             let since = now.addingTimeInterval(-Self.recentPlays).timeIntervalSince1970
+            var played = Set<TrackID>()
             for (other, plays) in state.plays where other != device.uuidString {
                 for (track, play) in plays where !Blob.isProvisional(track) && local.plays[other]?[track] != play {
                     try db.execute(
@@ -173,15 +227,17 @@ extension LibraryDatabase {
                                 lastPlayedAt = MAX(lastPlayedAt, excluded.lastPlayedAt)
                             WHERE excluded.count > count OR excluded.lastPlayedAt > lastPlayedAt
                             """, arguments: [other, track, play.count, play.last.timeIntervalSince1970])
-                    if db.changesCount > 0 { changes.changedAnything = true }
+                    if db.changesCount > 0 { played.insert(track) }
                     for date in play.recent.map(\.timeIntervalSince1970) where date >= since {
                         try db.execute(
                             sql: "INSERT OR IGNORE INTO devicePlayDate (device, blobID, playedAt) VALUES (?, ?, ?)",
                             arguments: [other, track, date])
-                        if db.changesCount > 0 { changes.changedAnything = true }
+                        if db.changesCount > 0 { played.insert(track) }
                     }
                 }
             }
+            changes.summary.tracksWithNewPlays = played.count
+            if !played.isEmpty { changes.changedAnything = true }
             try db.execute(sql: "DELETE FROM devicePlayDate WHERE playedAt < ?", arguments: [since])
             return changes
         }

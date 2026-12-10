@@ -59,6 +59,14 @@ struct SalemApp: App {
             }
             .defaultSize(width: 640, height: 480)
             .keyboardShortcut("t")
+            Window("Changes", id: MacWindow.changes) {
+                if let changes = appDelegate.shownChanges {
+                    DevicesChangesView(changes: changes).frame(minWidth: 360, minHeight: 280)
+                }
+            }
+            .defaultSize(width: 420, height: 440)
+            .commandsRemoved()  // not in the Window menu: it opens after an import, or from Last Sync
+            .restorationBehavior(.disabled)  // reopened at launch, it would have nothing to show
             // The mini player, from the menu bar; Settings › Appearance takes it out. Written only when it changes: bound
             // straight to `@AppStorage`, the scenes updated endlessly and Salem stopped responding at launch.
             MenuBarExtra(

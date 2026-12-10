@@ -65,6 +65,24 @@ struct RootView: View {
                     .menuOrder(.fixed)
                     .tint(accent.color)
                 }
+                // What an import took (the Mac shows it in a window of its own, `MacWindow.changes`).
+                .sheet(
+                    isPresented: Binding {
+                        app.shownChanges != nil
+                    } set: {
+                        if !$0 { app.shownChanges = nil }
+                    }
+                ) {
+                    if let changes = app.shownChanges {
+                        NavigationStack {
+                            DevicesChangesView(changes: changes)
+                            .toolbar {
+                                Button("Done", systemImage: "checkmark", role: .confirm) { app.shownChanges = nil }
+                            }
+                        }
+                        .tint(accent.color)
+                    }
+                }
             #endif
             // "New Playlist…" from any "Add to Playlist" menu; Now Playing, a sheet over this, has its own.
             .newPlaylistAlert(isActive: !showsNowPlaying)

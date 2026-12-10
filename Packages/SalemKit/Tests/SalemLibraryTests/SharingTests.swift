@@ -90,6 +90,50 @@ struct SharingTests {
             try await phone.sharedState(now: now).merging(once) == once.merging(try await phone.sharedState(now: now)))
     }
 
+    /// An import tells what it took; the same one again, that nothing is new.
+    @Test func anImportSaysWhatItTook() async throws {
+        let folder = PlaylistSource.folder(sourceID: server.id!, path: "Rock")
+        var rules = try phone.playlist(for: folder)
+        rules.rules.shuffle = true
+        try phone.update(rules)
+        let road = try phone.createPlaylist(named: "Road").source
+        try phone.add(["a1"], to: road)
+        let gone = try phone.createPlaylist(named: "Gone").source
+        let hidden = Folder(sourceID: server.id!, path: "Rock/A")
+        try await phone.setHiddenFromAlbums(hidden, true)
+        try await phone.notePreferences(["accentColor": .string("blue")], now: now)
+        try phone.recordPlay(of: "a1", at: now)
+        try phone.recordPlay(of: "a2", at: now)
+
+        var expected = LibraryDatabase.Summary()
+        expected.serversAdded = ["Home"]
+        expected.playlistsCreated = ["Gone", "Road"]
+        expected.playlistRulesChanged = 1
+        expected.foldersHidden = ["Rock/A"]
+        expected.settingsChanged = 1
+        expected.tracksWithNewPlays = 2
+        var summary = try await mac.apply(try await phone.sharedState(now: now), now: now).summary
+        summary.playlistsCreated.sort()
+        #expect(summary == expected)
+        #expect(try await mac.apply(try await phone.sharedState(now: now), now: now).summary.isEmpty)
+
+        var renamed = try #require(try await phone.source(server.id!))
+        renamed.name = "NAS"
+        try await phone.update(renamed)
+        try phone.add(["a2"], to: road)
+        try phone.deletePlaylist(gone)
+        try await phone.setHiddenFromAlbums(hidden, false)
+        expected = LibraryDatabase.Summary()
+        expected.serversChanged = ["NAS"]
+        expected.playlistsChanged = ["Road"]
+        expected.playlistsDeleted = ["Gone"]
+        expected.foldersShown = ["Rock/A"]
+        #expect(try await mac.apply(try await phone.sharedState(now: now), now: now).summary == expected)
+
+        try await phone.remove(server.id!)
+        #expect(try await mac.apply(try await phone.sharedState(now: now), now: now).summary.serversRemoved == ["NAS"])
+    }
+
     @Test func aDeletionTravelsAndALaterEditWins() async throws {
         let road = try phone.createPlaylist(named: "Road").source
         try await mac.apply(try await phone.sharedState(now: now), now: now)
