@@ -62,7 +62,7 @@ struct PlaybackSettings: View {
     #if os(macOS)
         @AppStorage(AppDelegate.matchSampleRateKey) private var matchSampleRate = true
     #endif
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
 
     var body: some View {
         Form {
@@ -104,7 +104,7 @@ struct SyncSettings: View {
     @AppStorage(AppDelegate.wifiOnlyKey) private var wifiOnly = true
     @AppStorage(AppDelegate.cacheSizeKey) private var cacheSize = 10
     @State private var clearing = false
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
 
     var body: some View {
         Form {

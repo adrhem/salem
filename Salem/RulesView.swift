@@ -62,7 +62,7 @@ struct RulesForm: View {
 struct RulesSheet: View {
     let source: PlaylistSource
     let title: String
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
     @Environment(\.dismiss) private var dismiss
     @AppStorage(Accent.key) private var accent = Accent.red
     @State private var rules: PlaybackRules?

@@ -74,17 +74,12 @@ extension Track {
             (e.sourceID IN \(Source.openedIDs) OR EXISTS (SELECT 1 FROM hiddenFromAlbums h WHERE h.sourceID = e.sourceID
               AND (h.path = '' OR substr(e.path, 1, length(h.path) + 1) = h.path || '/')))
             """
-        return """
-            (NOT EXISTS (SELECT 1 FROM syncEntry e WHERE e.blobID = track.blobID AND \(hidden))
-              OR EXISTS (SELECT 1 FROM syncEntry e WHERE e.blobID = track.blobID AND NOT \(hidden)))
-            """
+        return "EXISTS (SELECT 1 FROM syncEntry e WHERE e.blobID = track.blobID AND NOT \(hidden))"
     }()
 
     /// SQL over `track`: whether it's in the library, not only a file opened to play (plan D33).
-    static let inLibrary = """
-        (NOT EXISTS (SELECT 1 FROM syncEntry e WHERE e.blobID = track.blobID AND e.sourceID IN \(Source.openedIDs))
-          OR EXISTS (SELECT 1 FROM syncEntry e WHERE e.blobID = track.blobID AND e.sourceID NOT IN \(Source.openedIDs)))
-        """
+    static let inLibrary =
+        "EXISTS (SELECT 1 FROM syncEntry e WHERE e.blobID = track.blobID AND e.sourceID NOT IN \(Source.openedIDs))"
 }
 
 extension LibraryDatabase {

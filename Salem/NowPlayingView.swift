@@ -13,7 +13,7 @@ import SwiftUI
 /// bar of ways out (Up Next, AirPlay, lyrics, a menu of actions). The cover takes the room that's left, so the rest fits an iPhone SE.
 /// Where there's width and it's wider than tall, two columns, with Up Next or the lyrics as a panel (plan D30).
 struct NowPlayingView: View {
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
     @Environment(Navigation.self) private var navigation
     @AppStorage(Accent.key) private var accent = Accent.red
     @AppStorage(AppDelegate.replayGainKey) private var replayGain = true
@@ -241,7 +241,7 @@ struct NowPlayingArtwork: View {
     let isPlaying: Bool
     /// The Mac's picker under it; the mini player has no room for one (its context menu picks).
     var picksPage = true
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #if os(macOS)
         @Environment(\.openWindow) private var openWindow
@@ -371,7 +371,7 @@ struct ShuffleButton: View {
 /// line plays from it.
 struct LyricsView: View {
     let player: PlaybackController
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
     /// The line tapped while paused: the timeline doesn't redraw then, so it's shown from here until playback goes on.
     @State private var tapped: TimeInterval?
 
@@ -451,7 +451,7 @@ private struct SyncedLyrics: View {
 /// removes. Changes last until the playlist starts over.
 struct UpNextView: View {
     let player: PlaybackController
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
     @State private var tracks: [TrackID: Track] = [:]
     @State private var scrolledToCurrent = false
     @AppStorage(Accent.key) private var accent = Accent.red
@@ -584,7 +584,7 @@ struct FormatBadge: View {
     let format: AudioFormat
     let track: TrackID
     let replayGain: String
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
     @AppStorage(Accent.key) private var accent = Accent.red
     @State private var showsDetails = false
     @State private var location: (source: String, path: String)?
@@ -776,7 +776,7 @@ struct ProgressBar<Center: View>: View {
 struct MiniPlayer: View {
     let player: PlaybackController
     let open: () -> Void
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
 
     var body: some View {
         let track = player.queue?.current.flatMap(app.track)

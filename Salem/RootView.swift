@@ -8,7 +8,7 @@ import SwiftUI
 /// instead: the shelves and each playlist of the Playlists shelf are tabs of their own (plan D30). The Mac's window is
 /// its own (`MacRoot`); what's presented over either lives here.
 struct RootView: View {
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
     @Environment(\.horizontalSizeClass) private var sizeClass
     #if os(macOS)
         @Environment(\.openSettings) private var openSettings
@@ -420,7 +420,7 @@ extension View {
 
 private struct NewPlaylistAlert: ViewModifier {
     let isActive: Bool
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
     /// This window's: with two windows, only the one asked shows it.
     @Environment(Navigation.self) private var navigation
     /// What it adds: kept here, since `addingToNewPlaylist` is cleared as the alert closes.
@@ -448,7 +448,7 @@ private struct NewPlaylistAlert: ViewModifier {
 private struct NoticeBanner: ViewModifier {
     let isActive: Bool
     @MainActor private static var announced: UUID?
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
     @Environment(Navigation.self) private var navigation
     @State private var shown: PlaybackController.Notice?
 

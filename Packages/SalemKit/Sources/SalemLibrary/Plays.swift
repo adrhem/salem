@@ -9,8 +9,11 @@ extension LibraryDatabase {
         try writer.write { db in
             guard
                 try Bool.fetchOne(
-                    db, sql: "SELECT NOT EXISTS (SELECT 1 FROM track WHERE blobID = ? AND NOT \(Track.inLibrary))",
-                    arguments: [track])!
+                    db,
+                    sql: """
+                        SELECT NOT EXISTS (SELECT 1 FROM syncEntry WHERE blobID = :id AND sourceID IN \(Source.openedIDs))
+                          OR EXISTS (SELECT 1 FROM syncEntry WHERE blobID = :id AND sourceID NOT IN \(Source.openedIDs))
+                        """, arguments: ["id": track])!
             else { return }
             try db.execute(
                 sql: """

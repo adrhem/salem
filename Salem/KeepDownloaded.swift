@@ -50,12 +50,10 @@ extension AppDelegate {
     }
 }
 
-/// "Keep Downloaded" in a playlist's menus; checked and dimmed inside a folder kept downloaded. Given the app rather
-/// than reading it from the environment: a Play from the Mac sidebar's context menu updated this toggle where the
-/// environment no longer held the app, and Salem crashed.
+/// "Keep Downloaded" in a playlist's menus; checked and dimmed inside a folder kept downloaded.
 struct KeepDownloadedToggle: View {
-    let app: AppDelegate
     let source: PlaylistSource
+    private var app: AppDelegate { .shared }
 
     var body: some View {
         if app.canKeep(source) {
@@ -76,7 +74,7 @@ struct KeepDownloadedToggle: View {
 /// After the name of a playlist kept downloaded from the library.
 struct KeptMark: View {
     let source: PlaylistSource
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
 
     var body: some View {
         if app.kept.contains(source) {
@@ -91,7 +89,7 @@ struct KeptMark: View {
 /// On the screen of a playlist kept downloaded: how much of it is here.
 struct DownloadsLabel: View {
     let source: PlaylistSource
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
     @State private var downloads: LibraryDatabase.Downloads?
 
     var body: some View {

@@ -18,7 +18,6 @@ struct SalemApp: App {
     var body: some Scene {
         WindowGroup(id: "main") {  // `MacWindow.main`: Window › Salem finds it by this
             RootView()
-                .environment(appDelegate)
         }
         .commands {
             AppCommands(app: appDelegate)
@@ -44,18 +43,18 @@ struct SalemApp: App {
         }
         #if os(macOS)
             Settings {
-                MacSettings().environment(appDelegate)
+                MacSettings()
             }
             // Window › Mini Player (⇧⌘M) and Window › Visualizer (⌘T), as in Music (plan D30); ⌥⌘M is Minimize All.
             Window("Mini Player", id: MacWindow.miniPlayer) {
-                MiniPlayerWindow().environment(appDelegate)
+                MiniPlayerWindow()
             }
             .windowStyle(.hiddenTitleBar)
             .windowResizability(.contentSize)
             .windowLevel(miniPlayerFloats ? .floating : .normal)
             .keyboardShortcut("m", modifiers: [.shift, .command])
             Window("Visualizer", id: MacWindow.visualizer) {
-                VisualizerWindow().environment(appDelegate)
+                VisualizerWindow()
             }
             .defaultSize(width: 640, height: 480)
             .keyboardShortcut("t")
@@ -77,7 +76,7 @@ struct SalemApp: App {
                     if $0 != showsInMenuBar { showsInMenuBar = $0 }
                 }
             ) {
-                MiniPlayerWindow(pins: false).environment(appDelegate)
+                MiniPlayerWindow(pins: false)
             }
             .menuBarExtraStyle(.window)
         #endif

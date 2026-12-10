@@ -7,7 +7,7 @@ import SwiftUI
 /// plays the folder from it.
 struct FolderView: View {
     let folder: Folder
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
     @State private var contents = FolderContents()
     @State private var summary: PlaylistSummary?
     @State private var rules = PlaybackRules.appDefaults
@@ -71,7 +71,7 @@ struct FolderView: View {
                 RulesButton(source: .folder(folder), title: title)
                 Menu("More", systemImage: "ellipsis") {
                     AddToPlaylistMenu(addition: .playlist(.folder(folder)))
-                    KeepDownloadedToggle(app: app, source: .folder(folder))
+                    KeepDownloadedToggle(source: .folder(folder))
                 }
             }
         }
@@ -134,7 +134,7 @@ struct FolderView: View {
 /// shuffled.
 struct AlbumView: View {
     let id: AlbumID
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
     @Environment(Navigation.self) private var navigation
     @State private var album: Album?
     @State private var artist: Artist?
@@ -200,7 +200,7 @@ struct AlbumView: View {
                 RulesButton(source: .album(id: id), title: album?.title ?? "")
                 Menu("More", systemImage: "ellipsis") {
                     AddToPlaylistMenu(addition: .playlist(.album(id: id)))
-                    KeepDownloadedToggle(app: app, source: .album(id: id))
+                    KeepDownloadedToggle(source: .album(id: id))
                 }
             }
         }
@@ -240,7 +240,7 @@ struct AlbumView: View {
 /// on this iPhone stays listed, and comes back with it.
 struct CustomPlaylistView: View {
     let source: PlaylistSource
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
     @Environment(\.dismiss) private var dismiss
     @State private var summary: PlaylistSummary?
     @State private var entries: [Entry]?
@@ -307,7 +307,7 @@ struct CustomPlaylistView: View {
             ToolbarItemGroup(placement: .trailing) {
                 RulesButton(source: source, title: title)
                 Menu("More", systemImage: "ellipsis") {
-                    KeepDownloadedToggle(app: app, source: source)
+                    KeepDownloadedToggle(source: source)
                     Divider()
                     Button("Rename…", systemImage: "pencil") { renaming = true }
                     Button("Delete Playlist…", systemImage: "trash", role: .destructive) { deleting = true }
@@ -401,7 +401,7 @@ private struct CustomPlaylistActions: ViewModifier {
     @Binding var renaming: Bool
     @Binding var deleting: Bool
     let deleted: () -> Void
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
 
     func body(content: Content) -> some View {
         content
@@ -434,7 +434,7 @@ struct PlaylistHeader: View {
     let artworkIDs: [String]
     var placeholder = "music.note"
     let canPlay: Bool
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
     @State private var resumes = false
     @State private var showsCover = false
 
@@ -601,7 +601,7 @@ struct TrackRow: View {
 /// own rules and queue. Each row shows its rank and plays; shuffled, the list is in the order it plays. The ranking is
 /// read when the screen opens: plays counted while it's open show the next time.
 struct MostPlayedView: View {
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
     @AppStorage(AppDelegate.mostPlayedPeriodKey) private var period = PlayPeriod.month
     @State private var ranking: [Ranked]?
     @State private var summary: PlaylistSummary?

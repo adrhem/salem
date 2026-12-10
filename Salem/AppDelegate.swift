@@ -22,13 +22,14 @@ import SwiftUI
 ///
 /// iOS can launch Salem with only the CarPlay scene and never create the phone UI scene,
 /// so shared state (library, playlists, queue, player) is created and restored here, not in a scene.
-/// Views reach it through the environment (`SalemApp`).
+/// Views read it as `AppDelegate.shared`, not from the environment: a view torn down mid-update (a context menu's
+/// Play, a row a sync removed) could read an environment that no longer held it, and SwiftUI stopped the app.
 @MainActor
 @Observable
 final class AppDelegate: NSObject, PlatformAppDelegate {
-    /// The one instance, for the CarPlay scene: with `@UIApplicationDelegateAdaptor`, `UIApplication.shared.delegate`
-    /// is SwiftUI's own object, not this one.
-    private(set) static var shared: AppDelegate?
+    /// The one instance, set before any scene or window (`launch`): with `@UIApplicationDelegateAdaptor`,
+    /// `UIApplication.shared.delegate` is SwiftUI's own object, not this one.
+    private(set) static var shared: AppDelegate!
     /// Goes up after every scan or sync that changed the library, so views reload what they show from it.
     private(set) var libraryRevision = 0
     /// Goes up after a playlist's rules change, so its screen updates Play / Resume.

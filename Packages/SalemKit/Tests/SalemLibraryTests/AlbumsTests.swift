@@ -24,12 +24,7 @@ struct AlbumsTests {
             Track(blobID: "c1", artist: "Cat", album: "Éxitos", duration: 10),
             Track(blobID: "n1", artist: "Bob", duration: 10),
         ]
-        try library.writer.write { db in
-            for track in tracks {
-                try Blob(id: track.blobID, size: 1, fileExtension: "m4a").insert(db)
-                try track.insert(db)
-            }
-        }
+        try library.insertFiles(tracks)
     }
 
     @Test func groupsByAlbumArtistOrArtistAndTitle() async throws {
@@ -52,12 +47,20 @@ struct AlbumsTests {
     /// Plan D19: a folder hidden from albums (a playlist kept as a folder) makes no album or artist of its songs. A
     /// song also stored under its album's folder stays in that album; the songs are still found by search.
     @Test func aFolderHiddenFromAlbumsFormsNone() async throws {
-        let source = try await library.add(Source(kind: .documents, name: "Documents"))
+        let source = Folder.documents("").sourceID
         let copies = [
             ("Albums/Bob/1.m4a", "b1"), ("Playlists/Mix/b1.m4a", "b1"), ("Playlists/Mix/b2.m4a", "b2"),
             ("Playlists/Mix/v1.m4a", "v1"), ("Playlists/Mix/v2.m4a", "v2"), ("Playlistsy/c1.m4a", "c1"),
         ]
         try await library.writer.write { db in
+            _ = try SyncEntry.deleteAll(db)
+            // Songs with no copy in this source: in a server's.
+            var server = Source(kind: .webdav, name: "Server", url: URL(string: "https://s"))
+            try server.insert(db)
+            for blob in ["b3", "bx"] {
+                try SyncEntry(sourceID: try #require(server.id), path: blob, size: 1, modified: .now, blobID: blob)
+                    .insert(db)
+            }
             for (path, blob) in copies {
                 try SyncEntry(sourceID: source, path: path, size: 1, modified: .now, blobID: blob).insert(db)
             }
@@ -72,12 +75,22 @@ struct AlbumsTests {
         let found = try await library.search("various")
         #expect(found.artists.isEmpty && found.albums.isEmpty && found.tracks.count == 2)
 
-        // The whole source: only the songs with no copy in it (made up here) are left.
+        // The whole source: only the songs with no copy in it are left.
         try await library.setHiddenFromAlbums(Folder(sourceID: source, path: ""), true)
         #expect(try await library.albums().map(\.trackCount) == [2])
         try await library.setHiddenFromAlbums(Folder(sourceID: source, path: ""), false)
         #expect(try await library.foldersHiddenFromAlbums().isEmpty)
         #expect(try await library.albums().count == 3)
+    }
+
+    /// A track no path points to any more (its file changed on the server; the old one waits for the sweep) is in no
+    /// album and found by no search, or an album playing during a sync lists it twice.
+    @Test func aTrackNoPathPointsToIsInNoAlbum() async throws {
+        try await library.writer.write { db in _ = try SyncEntry.filter(Column("blobID") == "b2").deleteAll(db) }
+        let bob = try #require(try await library.albums().first)
+        #expect(bob.trackCount == 3)
+        #expect(try await library.tracks(of: bob.id).map(\.blobID) == ["b1", "b3", "bx"])
+        #expect(try await library.search("bob").tracks.count == 4)  // b1, b3, bx, n1
     }
 
     @Test func anAlbumPlaysInDiscAndTrackOrder() async throws {

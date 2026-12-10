@@ -11,7 +11,7 @@ import SwiftUI
 /// Where music comes from: one card per source (this iPhone's Documents, then each server), each opening its detail.
 /// Without servers or files, how to bring music in.
 struct SourcesView: View {
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
     @State private var sources: [SourceSummary] = []
     @State private var loaded = false
     /// The kind of server being added.
@@ -129,7 +129,7 @@ struct SourceSummary: Identifiable, Equatable {
 /// A source, collapsed: its name, what it's doing or how its last sync went, and what it holds.
 private struct SourceCard: View {
     let summary: SourceSummary
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
 
     var body: some View {
         let status = SourceStatus(of: summary.source, in: app.sync)
@@ -149,7 +149,7 @@ private struct SourceMenu: View {
     @Binding var editing: Source?
     @Binding var choosing: Source?
     @Binding var removing: Source?
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
 
     var body: some View {
         let status = SourceStatus(of: source, in: app.sync)
@@ -365,7 +365,7 @@ private struct CopyFilesSection: View {
 /// One source: its status, folders, skipped files and account, and Remove.
 private struct SourceDetail: View {
     let id: SourceID
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
     @Environment(\.dismiss) private var dismiss
     @State private var summary: SourceSummary?
     @State private var skipped: [LibraryScanner.Failure] = []
@@ -577,7 +577,7 @@ private struct SkippedRow: View {
 /// Pause Syncing, or Resume Syncing for a paused server.
 private struct PauseButton: View {
     let source: Source
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
 
     var body: some View {
         if app.sync?.paused.contains(source.id ?? 0) == true {
@@ -598,7 +598,7 @@ extension View {
 private struct ConfirmRemoving: ViewModifier {
     @Binding var source: Source?
     let then: () async -> Void
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
 
     func body(content: Content) -> some View {
         content.confirmationDialog(
@@ -628,7 +628,7 @@ private struct ServerForm: View {
     let kind: Source.Kind
     let editing: Source?
     let onDone: () -> Void
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
     @State private var name = ""
     @State private var address = ""
     @State private var user = ""
@@ -793,7 +793,7 @@ private struct ServerForm: View {
 private struct FolderChooser: View {
     let source: Source
     let onDone: () -> Void
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
     @State private var choice: FolderChoice
 
     init(source: Source, onDone: @escaping () -> Void) {

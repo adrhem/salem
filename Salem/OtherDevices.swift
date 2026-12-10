@@ -161,7 +161,7 @@ extension PreferenceValue {
 
 /// Export and Import, in Settings › Sync.
 struct OtherDevicesSection: View {
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
     @State private var exported: SalemPackageFile?
     @State private var importing = false
     @State private var failure: String?
@@ -369,7 +369,7 @@ struct SyncedKindsSection: View {
 private struct KindToggle: View {
     let kind: SharedKind
     @AppStorage private var isOn: Bool
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
 
     init(kind: SharedKind) {
         self.kind = kind

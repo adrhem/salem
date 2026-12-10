@@ -174,7 +174,7 @@ struct AddToPlaylistMenu: View {
     let addition: Addition
     /// Not offered: the playlist the tracks are in.
     var excluding: PlaylistSource?
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
     @Environment(Navigation.self) private var navigation
 
     var body: some View {
@@ -193,7 +193,7 @@ struct AddToPlaylistMenu: View {
 struct PlayNextButton: View {
     let source: PlaylistSource
     let track: TrackID
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
 
     var body: some View {
         if let player = app.player, player.playlist?.source == source, player.queue?.current != track {
@@ -207,7 +207,7 @@ struct GoToButtons: View {
     let track: TrackID
     /// The playlist it's listed in, if any.
     var source: PlaylistSource?
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
     @Environment(Navigation.self) private var navigation
 
     var body: some View {
@@ -233,7 +233,7 @@ struct GoToButtons: View {
 
 /// Creates a custom playlist, asking its name.
 struct NewPlaylistButton: View {
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
     @State private var naming = false
 
     var body: some View {
@@ -503,7 +503,7 @@ struct PlaylistTile: View {
     var inList = false
     /// Where folders and custom playlists mix (the Playlists shelf, search): each one's kind under its title.
     var showsKind = false
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
     @State private var renaming = false
     @State private var deleting = false
 
@@ -519,7 +519,7 @@ struct PlaylistTile: View {
                 Button("Play", systemImage: "play.fill") { Task { await app.play(summary.source) } }
                 Button("Shuffle", systemImage: "shuffle") { Task { await app.shuffle(summary.source) } }
                 AddToPlaylistMenu(addition: .playlist(summary.source), excluding: summary.source)
-                KeepDownloadedToggle(app: app, source: summary.source)
+                KeepDownloadedToggle(source: summary.source)
                 if case .custom = summary.source {
                     Divider()
                     Button("Rename…", systemImage: "pencil") { renaming = true }
@@ -629,7 +629,7 @@ struct PlaylistCover: View {
     /// playlist's screen).
     let size: CGFloat?
     var placeholder = "music.note"
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
     @AppStorage(Accent.key) private var accent = Accent.red
 
     var body: some View {
@@ -680,7 +680,7 @@ struct PlayOrPlaying: View {
     let isCurrent: Bool
     let title: String
     let play: () async -> Void
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
 
     var body: some View {
         Group {
@@ -709,7 +709,7 @@ struct PlayOrPlaying: View {
 /// The accent is read directly, not from `.tint`: track rows are buttons tinted `.primary` so their text isn't all in
 /// the accent.
 struct PlayingIndicator: View {
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
     @AppStorage(Accent.key) private var accent = Accent.red
     @ScaledMetric private var side: CGFloat = 17
     @State private var spectrum = Spectrum(bands: 4)
@@ -758,7 +758,7 @@ struct PlaylistShelf<Header: View>: View {
     let layout: Layout
     /// Given whether there's anything to show (true until loaded).
     @ViewBuilder let header: (Bool) -> Header
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
     @AppStorage(AppDelegate.mostPlayedPeriodKey) private var period = PlayPeriod.month
     @State private var playlists: [PlaylistSummary]?
 
@@ -797,7 +797,7 @@ struct AlbumShelf<Header: View>: View {
     var artist: Artist?
     /// Given whether there's anything to show (true until loaded).
     @ViewBuilder let header: (Bool) -> Header
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
     /// Nil until loaded.
     @State private var albums: [Album]?
     @State private var index: [IndexSection: AlbumID]?
@@ -854,7 +854,7 @@ struct FolderShelf<Header: View>: View {
     let order: FolderOrder
     /// Given whether there's anything to show (true until loaded).
     @ViewBuilder let header: (Bool) -> Header
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
     /// The folders shown, sorted by name; nil until loaded.
     @State private var folders: [NamedFolder]?
     /// The one source's top, whose loose files show below its folders; nil with several sources.
@@ -931,7 +931,7 @@ struct FolderTile: View {
     let folder: Folder
     let layout: Layout
     var inList = false
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
     @State private var summary: PlaylistSummary?
 
     var body: some View {
@@ -954,7 +954,7 @@ struct TrackList: View {
     let entries: [FolderContents.Entry]
     /// When shuffled: the cycle to list `entries` by, those played dimmed (`AppDelegate.shownQueue`).
     var queue: QueueState?
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
 
     var body: some View {
         let shown = queue.map { $0.inPlayOrder(entries) { app.playerID($0.track.blobID) } } ?? entries
@@ -1001,7 +1001,7 @@ extension FolderContents.Entry {
 struct SearchResultsList: View {
     let query: String
     let first: Shelf
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
     @State private var results: SearchResults?
     /// Loaded once per library change, then filtered per keystroke: neither is in the FTS index.
     @State private var playlists: [PlaylistSummary] = []
@@ -1087,7 +1087,7 @@ struct SearchResultsList: View {
 
 struct ArtistRow: View {
     let artist: Artist
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
 
     var body: some View {
         NavigationLink(value: artist) {
@@ -1109,7 +1109,7 @@ struct ArtistRow: View {
 /// A song found by search: plays in its album, from it.
 struct SongRow: View {
     let track: Track
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
 
     var body: some View {
         Button {
