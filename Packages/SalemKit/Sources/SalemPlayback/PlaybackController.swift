@@ -26,7 +26,7 @@ public final class PlaybackController {
     /// it for a moment.
     public private(set) var notice: Notice?
 
-    /// The tracks renamed this session as they were downloaded (plan D25), old ID to new: views loaded before a rename
+    /// The tracks renamed this session as they were downloaded (plan D25) or their files changed (plan D8), old ID to new: views loaded before a rename
     /// still know a track by its old ID, until they reload.
     @ObservationIgnored public private(set) var renamed: [TrackID: TrackID] = [:]
 
@@ -203,11 +203,22 @@ public final class PlaybackController {
 
     /// After a rescan: the playing playlist's tracks are now `trackIDs`, in natural order (plan D10 reconcile). If the
     /// current track is gone, the next survivor takes its place at once; otherwise the music goes on and only what
-    /// comes after it changes. Tracks downloaded since (plan D25) take their SHA-256 first: they aren't gone.
+    /// comes after it changes. Tracks downloaded since (plan D25), or whose file changed on the server (a retag, plan
+    /// D8), take their new ID first: they aren't gone.
     public func reconcile(with trackIDs: [TrackID]) {
         let present = Set(trackIDs)
         for old in Set(queue?.trackIDs ?? []) where Blob.isProvisional(old) && !present.contains(old) {
             if let new = attempt({ try database.currentID(of: old) }) ?? nil { promoted(old, to: new) }
+        }
+        // A changed file's track was renamed in the saved queue, slot for slot (`LibraryDatabase.carry`).
+        // ponytail: missed if this queue was saved again between the sync's rename and now; then it's a removed track.
+        if let id = playlist?.id, let live = queue?.trackIDs,
+            let saved = attempt({ try database.savedQueue(of: id) }) ?? nil, saved.trackIDs.count == live.count
+        {
+            for (old, new) in zip(live, saved.trackIDs)
+            where old != new && !present.contains(old) && present.contains(new) {
+                promoted(old, to: new)
+            }
         }
         guard let queue = liveQueue(), let id = playlist?.id else { return }
         let state = queue.reconcile(with: trackIDs, rules: rules, using: &rng)
@@ -464,8 +475,8 @@ public final class PlaybackController {
         }
     }
 
-    /// `old`, a track that was only on its server, is stored as `new` (plan D25): the queue here follows the one
-    /// saved, which the import renamed. Queued next, the engine can have it now.
+    /// `old` is known as `new` now, downloaded (plan D25) or its file changed (plan D8): the queue here follows the
+    /// one saved, which the import renamed. Queued next, the engine can have it now.
     private func promoted(_ old: TrackID, to new: TrackID) {
         guard old != new else { return }
         renamed[old] = new
