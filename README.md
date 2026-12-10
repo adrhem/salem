@@ -52,6 +52,7 @@ make run      # generate the project, build, and launch on the iPhone 18 Pro sim
 make run SIM="iPhone 18 Pro Max"   # another simulator
 make run-synthetic   # launch on a made-up 20,000-track library (no audio), to try the library at scale
 make run-mac   # build and open the Mac app
+make run-mac ARGS="--profile beta"   # with a library and settings of its own, so your everyday one isn't touched
 ```
 
 Each target's raw command is in the [Makefile](Makefile).

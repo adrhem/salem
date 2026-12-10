@@ -67,8 +67,8 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
         /// The Mac's output devices, for the toolbar's menu (plan D30).
         let outputDevices = OutputDevices()
         /// The output device picked in the toolbar (its UID), or nil for the system's output; remembered (D15).
-        var outputDevice = UserDefaults.standard.string(forKey: AppDelegate.outputDeviceKey) {
-            didSet { UserDefaults.standard.set(outputDevice, forKey: Self.outputDeviceKey) }
+        var outputDevice = UserDefaults.salem.string(forKey: AppDelegate.outputDeviceKey) {
+            didSet { UserDefaults.salem.set(outputDevice, forKey: Self.outputDeviceKey) }
         }
         /// Where music plays now: the device picked while it's connected, else the system's output (nil).
         var outputRoute: OutputDevice? { OutputDevice.route(outputDevice, among: outputDevices.all) }
@@ -78,6 +78,14 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
     /// `make run-synthetic` (debug builds only): a made-up 20,000-track library, rows without audio, for performance
     /// checks. It lives in its own folder, so the real library is never touched, and Documents isn't scanned: the
     /// scan would remove the made-up tracks (they aren't in Documents) and import the real ones.
+    /// `--profile <name>` (the Mac's betas, `make run-mac ARGS="--profile beta"`): a library and settings of its own,
+    /// so a build in development never touches the everyday one. Documents (On This Mac) and the Keychain are shared.
+    nonisolated static let profile: String? = {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let flag = arguments.firstIndex(of: "--profile"), arguments.indices.contains(flag + 1) else { return nil }
+        return arguments[flag + 1]
+    }()
+
     private let isSynthetic: Bool = {
         #if DEBUG
             ProcessInfo.processInfo.arguments.contains("--synthetic-library")
@@ -208,9 +216,13 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
 
     private func launch() {
         Self.shared = self
+        #if os(macOS)
+            NSApp.dockTile.badgeLabel = Self.profile  // which profile is open, on its Dock icon
+        #endif
         do {
             // Application Support/Library: library.sqlite, blobs/ (the audio) and artwork/.
-            let library = URL.applicationSupportDirectory.appending(path: isSynthetic ? "Library-synthetic" : "Library")
+            let library = URL.applicationSupportDirectory.appending(
+                path: isSynthetic ? "Library-synthetic" : Self.profile.map { "Library-\($0)" } ?? "Library")
             try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
             // Music doesn't belong in iCloud backups: it would eat the user's quota (plan D8). A failure here is
             // logged, not fatal: the library still opens.
@@ -491,7 +503,7 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
                     wifiOnly: Self.wifiOnly, downloads)
             }
         }
-        let paused = UserDefaults.standard.array(forKey: Self.pausedKey) as? [SourceID] ?? []
+        let paused = UserDefaults.salem.array(forKey: Self.pausedKey) as? [SourceID] ?? []
         let sync = SyncCenter(
             library: scanner, documents: .documentsDirectory, paused: Set(paused),
             makeRemote: remote(downloading: downloads))
@@ -505,7 +517,7 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
         sync.cacheLimit = Self.cacheLimit
         sync.keepInCache = { [weak self] in self?.player?.playingSoon ?? [] }
         sync.onAvailabilityChanged = { [weak self] in self?.player?.availabilityChanged() }
-        sync.onPausedChanged = { UserDefaults.standard.set(Array($0), forKey: Self.pausedKey) }
+        sync.onPausedChanged = { UserDefaults.salem.set(Array($0), forKey: Self.pausedKey) }
         sync.keepAlive = { cancel in
             let time = BackgroundTime("Library sync", onExpiry: cancel)
             return { time.end() }
@@ -741,7 +753,7 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
     /// The period Most Played shows, as last picked (plan D23, D15); the shelf and CarPlay show it too.
     static let mostPlayedPeriodKey = "mostPlayed.period"
     static var mostPlayedPeriod: PlayPeriod {
-        UserDefaults.standard.string(forKey: mostPlayedPeriodKey).flatMap(PlayPeriod.init) ?? .month
+        UserDefaults.salem.string(forKey: mostPlayedPeriodKey).flatMap(PlayPeriod.init) ?? .month
     }
 
     /// The ID the player knows `track` by: one just downloaded is renamed there before views reload (plan D25), so
@@ -773,20 +785,20 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
 
     /// "Wi-Fi only" in Settings (plan D8.7, D15), on unless turned off.
     static let wifiOnlyKey = "sync.wifiOnly"
-    static var wifiOnly: Bool { UserDefaults.standard.object(forKey: wifiOnlyKey) as? Bool ?? true }
+    static var wifiOnly: Bool { UserDefaults.salem.object(forKey: wifiOnlyKey) as? Bool ?? true }
 
     /// "Cache Size" in Settings, in GB (plan D25, D15).
     static let cacheSizeKey = "sync.cacheGB"
     static let cacheSizes = [1, 5, 10, 25, 50]
     static var cacheLimit: Int64 {
-        Int64(UserDefaults.standard.object(forKey: cacheSizeKey) as? Int ?? 10) * 1_000_000_000
+        Int64(UserDefaults.salem.object(forKey: cacheSizeKey) as? Int ?? 10) * 1_000_000_000
     }
 
     #if os(macOS)
         /// "Match Sample Rate" in Settings › Playback (plan D30), on unless turned off.
         static let matchSampleRateKey = "playback.matchSampleRate"
         static var matchesSampleRate: Bool {
-            UserDefaults.standard.object(forKey: matchSampleRateKey) as? Bool ?? true
+            UserDefaults.salem.object(forKey: matchSampleRateKey) as? Bool ?? true
         }
 
         static let outputDeviceKey = "playback.outputDevice"
@@ -824,7 +836,7 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
 
     /// "ReplayGain" in Settings (plan D12, D15), on unless turned off.
     static let replayGainKey = "playback.replayGain"
-    static var replayGain: Bool { UserDefaults.standard.object(forKey: replayGainKey) as? Bool ?? true }
+    static var replayGain: Bool { UserDefaults.salem.object(forKey: replayGainKey) as? Bool ?? true }
 
     /// Plays the playlist of `source` with what it holds now, per its rules (subfolders or not, plan D10): from
     /// `track`, or where its `onReturn` rule says.
@@ -951,4 +963,12 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
 enum Addition: Hashable {
     case tracks([TrackID])
     case playlist(PlaylistSource)
+}
+
+extension UserDefaults {
+    /// Salem's settings: a profile's own (`AppDelegate.profile`), else the app's. Views get it through
+    /// `.defaultAppStorage`, scenes and commands through `@AppStorage(store:)`.
+    nonisolated(unsafe) static let salem =  // UserDefaults is thread-safe, not marked Sendable
+        AppDelegate.profile.flatMap { UserDefaults(suiteName: "\(Bundle.main.bundleIdentifier ?? "salem").\($0)") }
+        ?? .standard
 }

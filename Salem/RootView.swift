@@ -93,7 +93,7 @@ struct RootView: View {
                 #else
                     guard shows else { return }
                     navigation.showsSyncSettings = false
-                    UserDefaults.standard.set(MacSettings.Tab.sync.rawValue, forKey: MacSettings.Tab.key)
+                    UserDefaults.salem.set(MacSettings.Tab.sync.rawValue, forKey: MacSettings.Tab.key)
                     openSettings()
                 #endif
             }
@@ -382,8 +382,8 @@ final class Navigation {
 extension Shelf {
     /// The shelf a new window's Library starts on: the last one picked in any.
     fileprivate static var remembered: Shelf {
-        get { UserDefaults.standard.string(forKey: key).flatMap(Shelf.init) ?? .playlists }
-        set { UserDefaults.standard.set(newValue.rawValue, forKey: key) }
+        get { UserDefaults.salem.string(forKey: key).flatMap(Shelf.init) ?? .playlists }
+        set { UserDefaults.salem.set(newValue.rawValue, forKey: key) }
     }
 }
 

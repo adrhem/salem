@@ -79,13 +79,15 @@ struct DownloadsView: View {
                 LabeledContent("Downloaded") {
                     HStack {
                         Text(keptBytes.formatted(.byteCount(style: .file)))
-                        removeAllButton.labelStyle(.iconOnly).buttonStyle(.borderless).help("Remove All Downloads")
+                        removeAllButton.labelStyle(.iconOnly).buttonStyle(.borderless).foregroundStyle(.red)
+                            .help("Remove All Downloads")
                     }
                 }
                 LabeledContent("In Cache") {
                     HStack {
                         Text(cacheUsed.formatted(.byteCount(style: .file)))
-                        clearCacheButton.labelStyle(.iconOnly).buttonStyle(.borderless).help("Clear Cache")
+                        clearCacheButton.labelStyle(.iconOnly).buttonStyle(.borderless).foregroundStyle(.red)
+                            .help("Clear Cache")
                     }
                 }
             #else

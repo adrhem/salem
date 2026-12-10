@@ -13,7 +13,7 @@ extension PlaybackRules {
     }
 
     static var appDefaults: PlaybackRules {
-        let defaults = UserDefaults.standard
+        let defaults = UserDefaults.salem
         let fallback = PlaybackRules()
         return PlaybackRules(
             shuffle: defaults.object(forKey: DefaultsKey.shuffle) as? Bool ?? fallback.shuffle,

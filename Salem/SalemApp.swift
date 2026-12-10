@@ -11,13 +11,13 @@ struct SalemApp: App {
     #endif
     @Environment(\.scenePhase) private var scenePhase
     #if os(macOS)
-        @AppStorage(MacWindow.floatsKey) private var miniPlayerFloats = true
-        @AppStorage(MacWindow.menuBarKey) private var showsInMenuBar = true
+        @AppStorage(MacWindow.floatsKey, store: .salem) private var miniPlayerFloats = true
+        @AppStorage(MacWindow.menuBarKey, store: .salem) private var showsInMenuBar = true
     #endif
 
     var body: some Scene {
         WindowGroup(id: "main") {  // `MacWindow.main`: Window › Salem finds it by this
-            RootView()
+            RootView().defaultAppStorage(.salem)
         }
         .commands {
             AppCommands(app: appDelegate)
@@ -43,24 +43,24 @@ struct SalemApp: App {
         }
         #if os(macOS)
             Settings {
-                MacSettings()
+                MacSettings().defaultAppStorage(.salem)
             }
             // Window › Mini Player (⇧⌘M) and Window › Visualizer (⌘T), as in Music (plan D30); ⌥⌘M is Minimize All.
             Window("Mini Player", id: MacWindow.miniPlayer) {
-                MiniPlayerWindow()
+                MiniPlayerWindow().defaultAppStorage(.salem)
             }
             .windowStyle(.hiddenTitleBar)
             .windowResizability(.contentSize)
             .windowLevel(miniPlayerFloats ? .floating : .normal)
             .keyboardShortcut("m", modifiers: [.shift, .command])
             Window("Visualizer", id: MacWindow.visualizer) {
-                VisualizerWindow()
+                VisualizerWindow().defaultAppStorage(.salem)
             }
             .defaultSize(width: 640, height: 480)
             .keyboardShortcut("t")
             Window("Changes", id: MacWindow.changes) {
                 if let changes = appDelegate.shownChanges {
-                    DevicesChangesView(changes: changes).frame(minWidth: 360, minHeight: 280)
+                    DevicesChangesView(changes: changes).frame(minWidth: 360, minHeight: 280).defaultAppStorage(.salem)
                 }
             }
             .defaultSize(width: 420, height: 440)
@@ -76,7 +76,7 @@ struct SalemApp: App {
                     if $0 != showsInMenuBar { showsInMenuBar = $0 }
                 }
             ) {
-                MiniPlayerWindow(pins: false)
+                MiniPlayerWindow(pins: false).defaultAppStorage(.salem)
             }
             .menuBarExtraStyle(.window)
         #endif
@@ -90,7 +90,7 @@ private struct AppCommands: Commands {
     /// The window in front: Search Library opens its search.
     @FocusedValue(Navigation.self) private var navigation
     #if os(macOS)
-        @AppStorage(GridZoom.key) private var gridCoverWidth = GridZoom.standard
+        @AppStorage(GridZoom.key, store: .salem) private var gridCoverWidth = GridZoom.standard
     #endif
 
     var body: some Commands {

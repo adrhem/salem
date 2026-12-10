@@ -63,6 +63,7 @@ make build                       # xcodegen + build for the simulator
 make run                         # build, install and launch on the simulator
 make run-synthetic               # like run, on a made-up 20,000-track library
 make run-mac                     # build and open the Mac app (`make mac` only builds it)
+make run-mac ARGS="--profile beta"  # the Mac app with a library and settings of its own, a badge on its Dock icon
 make device                      # build, install and launch on a connected iPhone or iPad (needs Config/Local.xcconfig)
 make fixtures                    # regenerate the test fixtures (needs ffmpeg and flac from Homebrew)
 make test-subsonic SUBSONIC=http://<user>:<password>@<host>:<port>  # the Subsonic backend against a running server
