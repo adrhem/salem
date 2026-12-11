@@ -397,7 +397,8 @@ public struct LibraryScanner: Sendable {
     }
 
     /// Points `file.path` at a provisional track (plan D25), its tags and cover read through `read`. A path read before
-    /// (its file changed since) gets its track again; one that was stored drops its blob, to the next sweep.
+    /// (its file changed since) gets its track again; one that was stored hands it its history (plays, playlists,
+    /// queues) and drops its blob, to the next sweep.
     private func addTags(
         _ file: File, sourceID: Int64, read: (Range<Int64>) async throws -> Data
     ) async throws {
@@ -408,20 +409,25 @@ public struct LibraryScanner: Sendable {
         let entry = SyncEntry(
             sourceID: sourceID, path: file.path, size: file.size, modified: file.modified, etag: file.etag, blobID: id)
         try await database.writer.write { db in
+            let previous = try SyncEntry.fetchOne(db, key: ["sourceID": sourceID, "path": file.path])?.blobID
             try Blob(id: id, size: file.size, fileExtension: fileExtension, stored: false).save(db)
             try Track(blobID: id, metadata: metadata, artworkID: artworkID).save(db)
             try entry.save(db)
+            if let previous { try LibraryDatabase.carry(from: previous, to: entry, db) }
         }
     }
 
-    /// Saves `entry`. A path whose track was provisional (plan D25) hands what refers to it to the stored one. A path
-    /// new here may be in a custom playlist from another device already, under the provisional ID it'd get (plan D31).
+    /// Saves `entry`. A path whose track was provisional (plan D25), or whose file changed (a retag, plan D8), hands
+    /// what refers to it to the stored one. A path new here may be in a custom playlist from another device already,
+    /// under the provisional ID it'd get (plan D31).
     static func point(_ entry: SyncEntry, _ db: Database) throws {
         let previous = try SyncEntry.fetchOne(db, key: ["sourceID": entry.sourceID, "path": entry.path])?.blobID
         try entry.save(db)
         if let previous, previous != entry.blobID, Blob.isProvisional(previous) {
             try LibraryDatabase.promote(previous, to: entry.blobID, db)
-        } else if previous == nil {
+        } else if let previous {
+            try LibraryDatabase.carry(from: previous, to: entry, db)
+        } else {
             let provisional = Blob.provisionalID(sourceID: entry.sourceID, path: entry.path)
             if provisional != entry.blobID {
                 try LibraryDatabase.rename(provisional, to: entry.blobID, inCustomPlaylists: db)

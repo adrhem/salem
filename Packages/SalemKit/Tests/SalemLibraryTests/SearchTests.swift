@@ -1,5 +1,6 @@
 import Foundation
 import GRDB
+import SalemCore
 import Testing
 
 @testable import SalemLibrary
@@ -17,12 +18,7 @@ struct SearchTests {
             Track(
                 blobID: "t4", title: "Dark Matter", artist: "Other", albumArtist: "Various", album: "Mix", duration: 1),
         ]
-        try library.writer.write { db in
-            for track in tracks {
-                try Blob(id: track.blobID, size: 1, fileExtension: "m4a").insert(db)
-                try track.insert(db)
-            }
-        }
+        try library.insertFiles(tracks)
     }
 
     private func titles(_ text: String) async throws -> [String?] {
@@ -90,12 +86,20 @@ struct SearchTests {
         #expect(!track.isFound(by: "coltrane"))
     }
 
+    /// The Artists shelf: album artists (else artists) by name, each with its albums; a compilation's own artists
+    /// aren't listed.
+    @Test func everyArtistIsListedByName() async throws {
+        let artists = try await library.artists()
+        #expect(artists.map(\.name) == ["Pink Floyd", "Santana", "Various"])
+        #expect(artists.map(\.albumCount) == [1, 1, 1])
+    }
+
     @Test func everyFolderIsListedOnce() async throws {
         try await library.writer.write { db in
-            var source = Source(kind: .documents, name: "Documents")
-            try source.insert(db)
+            _ = try SyncEntry.deleteAll(db)
+            let source = Folder.documents("").sourceID
             for (path, blob) in [("A/B/1.m4a", "t1"), ("A/B/2.m4a", "t2"), ("A/C/1.m4a", "t3"), ("Loose.m4a", "t4")] {
-                try SyncEntry(sourceID: source.id!, path: path, size: 1, modified: .now, blobID: blob).insert(db)
+                try SyncEntry(sourceID: source, path: path, size: 1, modified: .now, blobID: blob).insert(db)
             }
         }
         #expect(try await library.allFolders().map(\.path) == ["A", "A/B", "A/C"])
@@ -110,6 +114,7 @@ struct SearchTests {
 
     @Test func theIndexFollowsTheLibrary() async throws {
         try await library.writer.write { db in
+            _ = try SyncEntry.filter(Column("blobID") == "t1").deleteAll(db)
             _ = try Blob.deleteOne(db, id: "t1")  // the track goes with its blob
             try Track(blobID: "t2", title: "Us and Them", artist: "Pink Floyd", duration: 1).update(db)
         }

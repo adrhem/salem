@@ -50,33 +50,38 @@ extension AppDelegate {
     }
 }
 
-/// "Keep Downloaded" in a playlist's menus; checked and dimmed inside a folder kept downloaded. Given the app rather
-/// than reading it from the environment: a Play from the Mac sidebar's context menu updated this toggle where the
-/// environment no longer held the app, and Salem crashed.
-struct KeepDownloadedToggle: View {
-    let app: AppDelegate
+/// "Keep Downloaded" in a playlist's menus, or a folder's row in Downloads; checked and dimmed inside a folder kept
+/// downloaded.
+struct KeepDownloadedToggle<Title: View>: View {
     let source: PlaylistSource
+    @ViewBuilder var title: Title
+    private var app: AppDelegate { .shared }
 
     var body: some View {
         if app.canKeep(source) {
             let byFolder = app.isKeptByFolder(source)
             Toggle(
-                "Keep Downloaded", systemImage: "arrow.down.circle",
                 isOn: Binding {
                     byFolder || app.kept.contains(source)
                 } set: { on in
                     Task { await app.setKept(source, on) }
                 }
-            )
+            ) { title }
             .disabled(byFolder)  // kept with its folder: stopped from there
         }
+    }
+}
+
+extension KeepDownloadedToggle where Title == Label<Text, Image> {
+    init(source: PlaylistSource) {
+        self.init(source: source) { Label("Keep Downloaded", systemImage: "arrow.down.circle") }
     }
 }
 
 /// After the name of a playlist kept downloaded from the library.
 struct KeptMark: View {
     let source: PlaylistSource
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
 
     var body: some View {
         if app.kept.contains(source) {
@@ -91,7 +96,7 @@ struct KeptMark: View {
 /// On the screen of a playlist kept downloaded: how much of it is here.
 struct DownloadsLabel: View {
     let source: PlaylistSource
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
     @State private var downloads: LibraryDatabase.Downloads?
 
     var body: some View {

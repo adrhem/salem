@@ -330,6 +330,29 @@ extension PlaybackControllerTests {
         #expect(engine.playing == "c" && controller.isPlaying && controller.queue?.current == "c")
     }
 
+    /// A file that changed on its server (a retag, plan D8): the sync renamed its track in the saved queue, and the
+    /// track playing goes on under its new ID rather than being skipped.
+    @Test func aRescanThatChangedTheCurrentFileKeepsPlaying() throws {
+        controller.play(tracks, in: album, startingAt: "b")
+        let loads = engine.loads
+        let playlistID = try #require(controller.playlist?.id)
+        let queue = try #require(controller.queue)
+        try database.save(queue.renaming("b", to: "B"), of: playlistID, at: .now)  // as `LibraryDatabase.carry` does
+        controller.reconcile(with: ["a", "B", "c", "d"])
+        #expect(controller.queue?.current == "B" && controller.renamed["b"] == "B")
+        #expect(engine.playing == "b" && engine.loads == loads)
+    }
+
+    /// A saved queue in another order (another device's) pairs a removed track with one already queued: no rename.
+    @Test func aRemovedTrackIsntRenamedToOneAlreadyQueued() throws {
+        controller.play(tracks, in: album, startingAt: "a")
+        let playlistID = try #require(controller.playlist?.id)
+        let reordered = QueueState(trackIDs: ["a", "c", "b", "d"], order: [0, 1, 2, 3], position: 0, elapsed: 0)
+        try database.save(reordered, of: playlistID, at: .now)
+        controller.reconcile(with: ["a", "c", "d"])  // "b" is gone
+        #expect(controller.renamed["b"] == nil && controller.queue?.trackIDs.contains("b") == false)
+    }
+
     @Test func aNewPlaylistStartsFromTheAppDefaults() throws {
         controller.defaultRules = { PlaybackRules(repeatMode: .all) }
         controller.play(tracks, in: album, startingAt: "d")

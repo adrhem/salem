@@ -22,13 +22,14 @@ import SwiftUI
 ///
 /// iOS can launch Salem with only the CarPlay scene and never create the phone UI scene,
 /// so shared state (library, playlists, queue, player) is created and restored here, not in a scene.
-/// Views reach it through the environment (`SalemApp`).
+/// Views read it as `AppDelegate.shared`, not from the environment: a view torn down mid-update (a context menu's
+/// Play, a row a sync removed) could read an environment that no longer held it, and SwiftUI stopped the app.
 @MainActor
 @Observable
 final class AppDelegate: NSObject, PlatformAppDelegate {
-    /// The one instance, for the CarPlay scene: with `@UIApplicationDelegateAdaptor`, `UIApplication.shared.delegate`
-    /// is SwiftUI's own object, not this one.
-    private(set) static var shared: AppDelegate?
+    /// The one instance, set before any scene or window (`launch`): with `@UIApplicationDelegateAdaptor`,
+    /// `UIApplication.shared.delegate` is SwiftUI's own object, not this one.
+    private(set) static var shared: AppDelegate!
     /// Goes up after every scan or sync that changed the library, so views reload what they show from it.
     private(set) var libraryRevision = 0
     /// Goes up after a playlist's rules change, so its screen updates Play / Resume.
@@ -66,14 +67,23 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
         /// The Mac's output devices, for the toolbar's menu (plan D30).
         let outputDevices = OutputDevices()
         /// The output device picked in the toolbar (its UID), or nil for the system's output; remembered (D15).
-        var outputDevice = UserDefaults.standard.string(forKey: AppDelegate.outputDeviceKey) {
-            didSet { UserDefaults.standard.set(outputDevice, forKey: Self.outputDeviceKey) }
+        var outputDevice = UserDefaults.salem.string(forKey: AppDelegate.outputDeviceKey) {
+            didSet { UserDefaults.salem.set(outputDevice, forKey: Self.outputDeviceKey) }
         }
         /// Where music plays now: the device picked while it's connected, else the system's output (nil).
         var outputRoute: OutputDevice? { OutputDevice.route(outputDevice, among: outputDevices.all) }
     #endif
     @ObservationIgnored private let log = Logger(
         subsystem: Bundle.main.bundleIdentifier ?? "Salem", category: "library")
+    /// `--profile <name>` (the Mac's betas, `make run-mac ARGS="--profile beta"`): a library and settings of its own,
+    /// so a build in development never touches the everyday one. Documents (On This Mac) and the Keychain are shared,
+    /// and a profile never deletes a password.
+    nonisolated static let profile: String? = {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let flag = arguments.firstIndex(of: "--profile"), arguments.indices.contains(flag + 1) else { return nil }
+        return arguments[flag + 1]
+    }()
+
     /// `make run-synthetic` (debug builds only): a made-up 20,000-track library, rows without audio, for performance
     /// checks. It lives in its own folder, so the real library is never touched, and Documents isn't scanned: the
     /// scan would remove the made-up tracks (they aren't in Documents) and import the real ones.
@@ -116,6 +126,27 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
         }
     #else
         /// Before the first window, as on iOS: its views read the player.
+        /// A profile's name on a red tag over the Dock icon while it runs. Drawn, since the Dock's own badge didn't show.
+        func applicationDidFinishLaunching(_ notification: Notification) {
+            guard let profile = Self.profile else { return }
+            let icon = NSApp.applicationIconImage ?? NSImage()
+            let side = icon.size.height
+            let tag = NSAttributedString(
+                string: profile.uppercased(),
+                attributes: [.font: NSFont.boldSystemFont(ofSize: side * 0.16), .foregroundColor: NSColor.white])
+            NSApp.applicationIconImage = NSImage(size: icon.size, flipped: false) { rect in
+                icon.draw(in: rect)
+                let text = tag.size()
+                let capsule = NSRect(
+                    x: (rect.width - text.width) / 2 - side * 0.05, y: side * 0.04,
+                    width: text.width + side * 0.1, height: text.height + side * 0.02)
+                NSColor.systemRed.setFill()
+                NSBezierPath(roundedRect: capsule, xRadius: capsule.height / 2, yRadius: capsule.height / 2).fill()
+                tag.draw(at: NSPoint(x: capsule.minX + side * 0.05, y: capsule.minY + side * 0.01))
+                return true
+            }
+        }
+
         func applicationWillFinishLaunching(_ notification: Notification) {
             launch()
             watchMenuBarIcon()
@@ -209,7 +240,8 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
         Self.shared = self
         do {
             // Application Support/Library: library.sqlite, blobs/ (the audio) and artwork/.
-            let library = URL.applicationSupportDirectory.appending(path: isSynthetic ? "Library-synthetic" : "Library")
+            let library = URL.applicationSupportDirectory.appending(
+                path: isSynthetic ? "Library-synthetic" : Self.profile.map { "Library-\($0)" } ?? "Library")
             try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
             // Music doesn't belong in iCloud backups: it would eat the user's quota (plan D8). A failure here is
             // logged, not fatal: the library still opens.
@@ -249,6 +281,7 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
                 hiddenFromAlbums = (try? await database.foldersHiddenFromAlbums()) ?? []
                 notDownloaded = (try? await database.notDownloaded()) ?? []
                 await reloadPlaylists()
+                try? database.moveServersKeptFolders(rules: .appDefaults)  // Sources' toggles, before Downloads
                 await reloadKept()
             }
             if !isSynthetic { startSync(scanner, in: library) }
@@ -462,8 +495,10 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
         try? Keychain().deletePassword(for: url, user: user)
     }
 
-    /// Whether a saved server uses this address and user, and so the one Keychain item for them (plan D8.11).
+    /// Whether a saved server uses this address and user, and so the one Keychain item for them (plan D8.11). Always,
+    /// in a profile: the Keychain is shared with the everyday library, which may use it.
     private func isPasswordShared(url: URL, user: String) async -> Bool {
+        guard Self.profile == nil else { return true }
         let sources = (try? await scanner?.database.sources()) ?? []
         return sources.contains { $0.url?.absoluteString == url.absoluteString && $0.user == user }
     }
@@ -472,7 +507,8 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
     /// while the app was gone; the sync center; and the network monitor that resumes a sync once there's a connection.
     private func startSync(_ scanner: LibraryScanner, in library: URL) {
         let configuration = URLSessionConfiguration.background(
-            withIdentifier: "\(Bundle.main.bundleIdentifier ?? "Salem").downloads")
+            withIdentifier: "\(Bundle.main.bundleIdentifier ?? "Salem").downloads\(Self.profile.map { ".\($0)" } ?? "")"
+        )
         configuration.sessionSendsLaunchEvents = true
         configuration.isDiscretionary = false  // the user asked for it: don't wait for a charger
         let downloads = DownloadSession(configuration: configuration, staging: library.appending(path: "staging"))
@@ -489,7 +525,7 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
                     wifiOnly: Self.wifiOnly, downloads)
             }
         }
-        let paused = UserDefaults.standard.array(forKey: Self.pausedKey) as? [SourceID] ?? []
+        let paused = UserDefaults.salem.array(forKey: Self.pausedKey) as? [SourceID] ?? []
         let sync = SyncCenter(
             library: scanner, documents: .documentsDirectory, paused: Set(paused),
             makeRemote: remote(downloading: downloads))
@@ -503,7 +539,7 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
         sync.cacheLimit = Self.cacheLimit
         sync.keepInCache = { [weak self] in self?.player?.playingSoon ?? [] }
         sync.onAvailabilityChanged = { [weak self] in self?.player?.availabilityChanged() }
-        sync.onPausedChanged = { UserDefaults.standard.set(Array($0), forKey: Self.pausedKey) }
+        sync.onPausedChanged = { UserDefaults.salem.set(Array($0), forKey: Self.pausedKey) }
         sync.keepAlive = { cancel in
             let time = BackgroundTime("Library sync", onExpiry: cancel)
             return { time.end() }
@@ -729,6 +765,7 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
     /// Views reload, and the queue playing follows its folder or album.
     private func libraryChanged() async {
         notDownloaded = (try? await scanner?.database.notDownloaded()) ?? notDownloaded
+        await reloadPlaylists()  // a folder no longer synced leaves the sidebar
         await reloadKept()
         libraryRevision += 1
         if let playlist = player?.playlist {
@@ -739,7 +776,7 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
     /// The period Most Played shows, as last picked (plan D23, D15); the shelf and CarPlay show it too.
     static let mostPlayedPeriodKey = "mostPlayed.period"
     static var mostPlayedPeriod: PlayPeriod {
-        UserDefaults.standard.string(forKey: mostPlayedPeriodKey).flatMap(PlayPeriod.init) ?? .month
+        UserDefaults.salem.string(forKey: mostPlayedPeriodKey).flatMap(PlayPeriod.init) ?? .month
     }
 
     /// The ID the player knows `track` by: one just downloaded is renamed there before views reload (plan D25), so
@@ -771,20 +808,20 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
 
     /// "Wi-Fi only" in Settings (plan D8.7, D15), on unless turned off.
     static let wifiOnlyKey = "sync.wifiOnly"
-    static var wifiOnly: Bool { UserDefaults.standard.object(forKey: wifiOnlyKey) as? Bool ?? true }
+    static var wifiOnly: Bool { UserDefaults.salem.object(forKey: wifiOnlyKey) as? Bool ?? true }
 
     /// "Cache Size" in Settings, in GB (plan D25, D15).
     static let cacheSizeKey = "sync.cacheGB"
     static let cacheSizes = [1, 5, 10, 25, 50]
     static var cacheLimit: Int64 {
-        Int64(UserDefaults.standard.object(forKey: cacheSizeKey) as? Int ?? 10) * 1_000_000_000
+        Int64(UserDefaults.salem.object(forKey: cacheSizeKey) as? Int ?? 10) * 1_000_000_000
     }
 
     #if os(macOS)
         /// "Match Sample Rate" in Settings › Playback (plan D30), on unless turned off.
         static let matchSampleRateKey = "playback.matchSampleRate"
         static var matchesSampleRate: Bool {
-            UserDefaults.standard.object(forKey: matchSampleRateKey) as? Bool ?? true
+            UserDefaults.salem.object(forKey: matchSampleRateKey) as? Bool ?? true
         }
 
         static let outputDeviceKey = "playback.outputDevice"
@@ -822,7 +859,7 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
 
     /// "ReplayGain" in Settings (plan D12, D15), on unless turned off.
     static let replayGainKey = "playback.replayGain"
-    static var replayGain: Bool { UserDefaults.standard.object(forKey: replayGainKey) as? Bool ?? true }
+    static var replayGain: Bool { UserDefaults.salem.object(forKey: replayGainKey) as? Bool ?? true }
 
     /// Plays the playlist of `source` with what it holds now, per its rules (subfolders or not, plan D10): from
     /// `track`, or where its `onReturn` rule says.
@@ -949,4 +986,12 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
 enum Addition: Hashable {
     case tracks([TrackID])
     case playlist(PlaylistSource)
+}
+
+extension UserDefaults {
+    /// Salem's settings: a profile's own (`AppDelegate.profile`), else the app's. Views get it through
+    /// `.defaultAppStorage`, scenes and commands through `@AppStorage(store:)`.
+    nonisolated(unsafe) static let salem =  // UserDefaults is thread-safe, not marked Sendable
+        AppDelegate.profile.flatMap { UserDefaults(suiteName: "\(Bundle.main.bundleIdentifier ?? "salem").\($0)") }
+        ?? .standard
 }

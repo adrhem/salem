@@ -187,7 +187,7 @@ struct SpectrumAnalyzer: View {
 /// Settings → Visualizer: each visualizer lives over its own settings, so a change shows as it's made, even on a small
 /// screen scrolled down to the spectrum's.
 struct VisualizerSettings: View {
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(VisualizerStyle.glowKey) private var glow = VisualizerStyle.glow
     @AppStorage(VisualizerStyle.oscilloscopeScanlinesKey) private var oscilloscopeScanlines =

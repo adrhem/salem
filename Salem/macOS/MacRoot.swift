@@ -9,7 +9,7 @@ struct MacRoot: View {
     /// The Playlists shelf, in the order dragged here.
     let playlists: [PlaylistSummary]
     @Binding var namingPlaylist: Bool
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
     @Environment(Navigation.self) private var navigation
     @Environment(\.openWindow) private var openWindow
     /// Now Playing in the inspector: this window's, open unless closed.
@@ -22,6 +22,7 @@ struct MacRoot: View {
                 ForEach(Shelf.allCases, id: \.self) { shelf in
                     Label(shelf.title, systemImage: shelf.systemImage).tag(AppTab.shelf(shelf))
                 }
+                Label("Downloads", systemImage: "arrow.down.circle").tag(AppTab.downloads)
                 Label("Sources", systemImage: "externaldrive").tag(AppTab.sources)
                 Section {
                     // Always listed, unlike on the shelf, where it waits for a first play (plan D23).
@@ -95,6 +96,7 @@ struct MacRoot: View {
         case .shelf(let shelf): LibraryHome(fixed: shelf)
         case .mostPlayed: MostPlayedView()
         case .playlist(let source): PlaylistScreen(source: source)
+        case .downloads: DownloadsView()
         case .sources: SourcesView()
         // Not in the Mac's sidebar: `Navigation.adapt` turns the Library into its shelf; Settings is a window.
         case .library, .settings: LibraryHome()
@@ -106,7 +108,7 @@ struct MacRoot: View {
 /// the shelf, or renaming or deleting a custom playlist.
 private struct SidebarPlaylist: View {
     let playlist: PlaylistSummary
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
     @State private var renaming = false
     @State private var deleting = false
 
@@ -119,7 +121,7 @@ private struct SidebarPlaylist: View {
         .contextMenu {
             Button("Play", systemImage: "play.fill") { Task { await app.play(playlist.source) } }
             Button("Shuffle", systemImage: "shuffle") { Task { await app.shuffle(playlist.source) } }
-            KeepDownloadedToggle(app: app, source: playlist.source)
+            KeepDownloadedToggle(source: playlist.source)
             Divider()
             if case .custom = playlist.source {
                 Button("Rename…", systemImage: "pencil") { renaming = true }
@@ -138,7 +140,7 @@ private struct SidebarPlaylist: View {
 private struct PlayingMark: View {
     /// Whether the playlist playing is this row's.
     let isRow: (PlaylistSource) -> Bool
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
 
     var body: some View {
         if let player = app.player, let source = player.playlist?.source, isRow(source),

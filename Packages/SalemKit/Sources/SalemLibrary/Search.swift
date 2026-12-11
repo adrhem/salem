@@ -68,6 +68,21 @@ public struct Artist: Decodable, Identifiable, Hashable, Sendable, FetchableReco
 }
 
 extension LibraryDatabase {
+    /// Every artist with an album (plan D14), by name: the Artists shelf. Albums without an artist tag have none.
+    public func artists() async throws -> [Artist] {
+        try await writer.read { db in
+            try Artist.fetchAll(
+                db,
+                sql: """
+                    SELECT substr(albumKey, 1, instr(albumKey, char(31)) - 1) AS id,
+                      coalesce(min(albumArtist), min(artist)) AS name, count(DISTINCT albumKey) AS albumCount,
+                      min(artworkID) AS artworkID
+                    FROM track WHERE albumKey IS NOT NULL AND \(Track.formsAlbum)
+                    GROUP BY id HAVING id != '' ORDER BY name COLLATE swiftLocalizedStandardCompare
+                    """)
+        }
+    }
+
     /// An artist's albums, by title: those whose `Track.albumKey` starts with `artist`'s id.
     public func albums(by artist: Artist) async throws -> [Album] {
         // A range on the indexed key: every key of the artist sorts between "<id>\u{1F}" and "<id>\u{20}".

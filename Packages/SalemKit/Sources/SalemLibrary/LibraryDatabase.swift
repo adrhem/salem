@@ -256,11 +256,18 @@ public struct LibraryDatabase: Sendable {
 
 extension LibraryDatabase {
     /// Moves what refers to the provisional track `provisional` to `id`, its SHA-256, now that its file is stored
-    /// (plan D25): custom playlists and saved queues, then drops the provisional blob with its track. Run in the
-    /// transaction that points the path's `syncEntry` at `id`, after the blob and track of `id` exist. Plays need
-    /// nothing: a track plays only once downloaded.
+    /// (plan D25), then drops the provisional blob with its track. Run in the transaction that points the path's
+    /// `syncEntry` at `id`, after the blob and track of `id` exist.
     static func promote(_ provisional: TrackID, to id: TrackID, _ db: Database) throws {
-        try rename(provisional, to: id, inCustomPlaylists: db)
+        try carry(provisional, to: id, db)
+        _ = try Blob.deleteOne(db, id: provisional)  // its track goes with it (cascade)
+    }
+
+    /// Moves what refers to track `old` to `id`, the same path's track now (plan D8): its plays, its place in custom
+    /// playlists and in saved queues. A retagged file keeps its history. `id`'s blob must exist.
+    static func carry(_ old: TrackID, to id: TrackID, _ db: Database) throws {
+        guard old != id else { return }
+        try rename(old, to: id, inCustomPlaylists: db)
         // Only the queues that hold it are decoded: json_each finds it without decoding the rest in Swift.
         let states = try PlaylistState.fetchAll(
             db,
@@ -268,12 +275,28 @@ extension LibraryDatabase {
                 SELECT * FROM playlistState
                 WHERE EXISTS (SELECT 1 FROM json_each(queue, '$.trackIDs') WHERE value = ?)
                 """,
-            arguments: [provisional])
+            arguments: [old])
         for var state in states {
-            state.queue = state.queue.renaming(provisional, to: id)
+            state.queue = state.queue.renaming(old, to: id)
             try state.update(db)
         }
-        _ = try Blob.deleteOne(db, id: provisional)  // its track goes with it (cascade)
+        // Summed with `id`'s own: the same content may be at another path, played there.
+        try db.execute(
+            sql: """
+                INSERT INTO trackPlay (blobID, count, lastPlayedAt)
+                SELECT :id, count, lastPlayedAt FROM trackPlay WHERE blobID = :old  -- a WHERE, so SQLite reads ON CONFLICT as the upsert's
+                ON CONFLICT (blobID) DO UPDATE SET count = count + excluded.count,
+                  lastPlayedAt = max(lastPlayedAt, excluded.lastPlayedAt)
+                """, arguments: ["id": id, "old": old])
+        try db.execute(sql: "DELETE FROM trackPlay WHERE blobID = ?", arguments: [old])
+        try db.execute(sql: "UPDATE play SET blobID = ? WHERE blobID = ?", arguments: [id, old])
+    }
+
+    /// Carries the track `entry`'s path pointed at before (`previous`) to the one it points at now, once no other path
+    /// holds it (the same content stored twice stays with the other path). Run after saving `entry`.
+    static func carry(from previous: TrackID, to entry: SyncEntry, _ db: Database) throws {
+        guard previous != entry.blobID, try SyncEntry.filter(Column("blobID") == previous).isEmpty(db) else { return }
+        try carry(previous, to: entry.blobID, db)
     }
 
     /// Puts `id` in place of `old` in custom playlists. A custom playlist holding both (the same content at two paths)

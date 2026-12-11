@@ -135,6 +135,76 @@ struct LibraryScannerTests {
         #expect(after.count == 1 && after != before)  // the old blob was released and swept
     }
 
+    /// A retagged file (plan D8) keeps its history: its plays, its place in custom playlists and in saved queues.
+    @Test func aChangedFileKeepsItsHistory() async throws {
+        let database = scanner.database
+        try put("tagged.flac", at: "song.flac")
+        try put("tagged.m4a", at: "other.m4a")
+        _ = try await scanner.scan(documents)
+        let documentsID = try #require(try await database.documentsSource().id)
+        let old = try #require(try database.trackID(sourceID: documentsID, path: "song.flac"))
+        let other = try #require(try database.trackID(sourceID: documentsID, path: "other.m4a"))
+        try database.recordPlay(of: old, at: Date(timeIntervalSince1970: 100))
+        try database.recordPlay(of: old, at: Date(timeIntervalSince1970: 200))
+        let playlist = try database.createPlaylist(named: "Mix")
+        let playlistID = try #require(playlist.id)
+        try database.add([other, old], to: playlist.source)
+        var rng = SplitMix64(seed: 1)
+        let queue = QueueState(trackIDs: [old, other], rules: PlaybackRules(), using: &rng)
+        try database.save(queue, of: playlistID, at: .now)
+
+        try put("stereo24.flac", at: "song.flac")
+        _ = try await scanner.scan(documents)
+        let new = try #require(try database.trackID(sourceID: documentsID, path: "song.flac"))
+        #expect(new != old)
+        #expect(try database.plays(of: new) == 2)
+        #expect(try database.plays(of: old) == 0)
+        let dated = try await database.writer.read {
+            try Int.fetchOne($0, sql: "SELECT count(*) FROM play WHERE blobID = ?", arguments: [new])
+        }
+        #expect(dated == 2)
+        #expect(try await database.customTrackIDs(of: playlist.source) == [other, new])
+        #expect(try database.savedQueue(of: playlistID) == queue.renaming(old, to: new))
+    }
+
+    /// The old content still stored at another path keeps its history there.
+    @Test func aChangedFileLeavesTheHistoryOfContentStillElsewhere() async throws {
+        try put("tagged.flac", at: "A/song.flac")
+        try put("tagged.flac", at: "B/song.flac")
+        _ = try await scanner.scan(documents)
+        let old = try #require(try await contents().blobs.first?.id)
+        try scanner.database.recordPlay(of: old, at: .now)
+        try put("stereo24.flac", at: "A/song.flac")
+        _ = try await scanner.scan(documents)
+        #expect(try scanner.database.plays(of: old) == 1)
+    }
+
+    /// A file on demand (plan D25) that changed on its server, after it was downloaded: read again, its provisional
+    /// track takes the history, and passes it on at its next download.
+    @Test func aChangedFileOnDemandKeepsItsHistory() async throws {
+        let database = scanner.database
+        try put("tagged.flac", at: "song.flac")
+        _ = try await scanner.scan(documents)
+        let documentsID = try #require(try await database.documentsSource().id)
+        let old = try #require(try database.trackID(sourceID: documentsID, path: "song.flac"))
+        try database.recordPlay(of: old, at: .now)
+
+        let changed = try Data(contentsOf: fixture("stereo24.flac"))
+        let file = LibraryScanner.File(
+            url: nil, path: "song.flac", size: Int64(changed.count), modified: .distantFuture)
+        #expect(try await scanner.importTags(of: file, sourceID: documentsID) { changed[$0] } == nil)
+        let provisional = Blob.provisionalID(sourceID: documentsID, path: "song.flac")
+        #expect(try database.trackID(sourceID: documentsID, path: "song.flac") == provisional)
+        try await scanner.sweep()
+        #expect(try database.plays(of: provisional) == 1)
+
+        try put("stereo24.flac", at: "song.flac")
+        _ = try await scanner.scan(documents)
+        let new = try #require(try database.trackID(sourceID: documentsID, path: "song.flac"))
+        #expect(!Blob.isProvisional(new))
+        #expect(try database.plays(of: new) == 1)
+    }
+
     @Test func aBadFileIsReportedAndTheRestIsImported() async throws {
         var corrupt = try Data(contentsOf: fixture("tagged.flac"))
         corrupt[corrupt.count - 100] ^= 0x01  // inside the last frame: its CRC-16 fails
@@ -245,6 +315,32 @@ struct LibraryScannerTests {
             !FileManager.default.fileExists(
                 atPath: scanner.blobs.url(for: Blob(id: "old", size: 0, fileExtension: "m4a")).path))
         #expect(Set(try await scanner.cachedTracks().map(\.id)) == ["new", "heard", "Kept2"])
+    }
+
+    /// The folders a server kept downloaded move to Keep Downloaded from the library, once, unshared (plan D31).
+    @Test func aServersKeptFoldersMoveToTheLibrary() async throws {
+        let database = scanner.database
+        let server = try await database.writer.write { db in
+            var server = Source(kind: .webdav, name: "S", url: URL(string: "https://s"), folders: ["Live", "Kept"])
+            server.keptFolders = ["Kept"]
+            try server.insert(db)
+            return server.id!
+        }
+        try await database.writer.write { db in
+            for (id, path, stored) in [
+                ("k", "Kept/1.flac", true), ("c", "Live/1.flac", true), ("p", "Kept/2.flac", false),
+            ] {
+                try Blob(id: id, size: 100, fileExtension: "m4a", stored: stored).insert(db)
+                try SyncEntry(sourceID: server, path: path, size: 100, modified: .now, blobID: id).insert(db)
+            }
+        }
+        #expect(try await database.keptBytes() == 100)  // "c" is the cache's, "p" not downloaded
+        try database.moveServersKeptFolders(rules: PlaybackRules())
+        try database.moveServersKeptFolders(rules: PlaybackRules())
+        #expect(try await database.keptBytes() == 100)
+        #expect(try await database.keptSources() == [.folder(sourceID: server, path: "Kept")])
+        #expect(try await database.source(server)?.keptFolders == [])
+        #expect(try await database.kept(in: server).folders == ["Kept"])
     }
 
     /// Keep Downloaded from the library (plan D25): an album, a custom playlist and a folder inside a server's folder

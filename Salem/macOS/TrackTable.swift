@@ -29,7 +29,7 @@ struct TrackTable: View {
     var remove: (([TrackID]) -> Void)?
     /// A custom playlist's, in its own order: puts the tracks dragged before another one.
     var move: ((_ tracks: [TrackID], _ before: TrackID) -> Void)?
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
     @AppStorage(Accent.key) private var accent = Accent.red
     @AppStorage(AppDelegate.replayGainKey) private var replayGain = true
     @State private var selection: Set<TrackID> = []
@@ -51,10 +51,14 @@ struct TrackTable: View {
                 )
                 .foregroundStyle(style(row))
             }
+            // Readable by default; a narrow window scrolls sideways rather than cutting every name short.
+            .width(min: 150, ideal: 280)
             .customizationID("title")
             TableColumn("Artist") { row in Text(row.track?.artist ?? "").foregroundStyle(.secondary) }
+                .width(min: 110, ideal: 200)
                 .customizationID("artist")
             TableColumn("Album") { row in Text(row.track?.album ?? "").foregroundStyle(.secondary) }
+                .width(min: 110, ideal: 200)
                 .customizationID("album")
             if let detailTitle {
                 TableColumn(detailTitle) { row in Text(row.detail ?? "").foregroundStyle(.secondary) }

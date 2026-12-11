@@ -8,7 +8,7 @@ import SwiftUI
 /// instead: the shelves and each playlist of the Playlists shelf are tabs of their own (plan D30). The Mac's window is
 /// its own (`MacRoot`); what's presented over either lives here.
 struct RootView: View {
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
     @Environment(\.horizontalSizeClass) private var sizeClass
     #if os(macOS)
         @Environment(\.openSettings) private var openSettings
@@ -93,7 +93,7 @@ struct RootView: View {
                 #else
                     guard shows else { return }
                     navigation.showsSyncSettings = false
-                    UserDefaults.standard.set(MacSettings.Tab.sync.rawValue, forKey: MacSettings.Tab.key)
+                    UserDefaults.salem.set(MacSettings.Tab.sync.rawValue, forKey: MacSettings.Tab.key)
                     openSettings()
                 #endif
             }
@@ -205,6 +205,9 @@ struct RootView: View {
                     }
                 }
                 // In the sidebar, above the sections (iPadOS puts loose tabs first).
+                Tab("Downloads", systemImage: "arrow.down.circle", value: .downloads) {
+                    LibraryView(tab: .downloads) { DownloadsView() }
+                }
                 Tab("Sources", systemImage: "externaldrive", value: .sources) {
                     NavigationStack(path: navigation.path(of: .sources)) { SourcesView() }
                 }
@@ -280,13 +283,13 @@ enum AppTab: Hashable {
     case shelf(Shelf)
     case mostPlayed
     case playlist(PlaylistSource)
-    case sources, settings
+    case downloads, sources, settings
 
     /// Whether it shows the library, where an album or artist opens.
     var isLibrary: Bool {
         switch self {
         case .library, .shelf, .mostPlayed, .playlist: true
-        case .sources, .settings: false
+        case .downloads, .sources, .settings: false
         }
     }
 }
@@ -346,7 +349,7 @@ final class Navigation {
     func search() {
         switch tab {
         case .library, .shelf: break
-        case .mostPlayed, .playlist, .sources, .settings: tab = libraryTop
+        case .mostPlayed, .playlist, .downloads, .sources, .settings: tab = libraryTop
         }
         paths[tab] = nil
         pendingSearch = tab
@@ -360,7 +363,7 @@ final class Navigation {
         let from = libraryTop
         self.wide = wide
         switch tab {
-        case .library, .shelf, .sources, .settings:
+        case .library, .shelf, .downloads, .sources, .settings:
             paths[libraryTop] = paths.removeValue(forKey: from)
             if tab == from { tab = libraryTop }
         case .mostPlayed, .playlist:
@@ -379,8 +382,8 @@ final class Navigation {
 extension Shelf {
     /// The shelf a new window's Library starts on: the last one picked in any.
     fileprivate static var remembered: Shelf {
-        get { UserDefaults.standard.string(forKey: key).flatMap(Shelf.init) ?? .playlists }
-        set { UserDefaults.standard.set(newValue.rawValue, forKey: key) }
+        get { UserDefaults.salem.string(forKey: key).flatMap(Shelf.init) ?? .playlists }
+        set { UserDefaults.salem.set(newValue.rawValue, forKey: key) }
     }
 }
 
@@ -420,7 +423,7 @@ extension View {
 
 private struct NewPlaylistAlert: ViewModifier {
     let isActive: Bool
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
     /// This window's: with two windows, only the one asked shows it.
     @Environment(Navigation.self) private var navigation
     /// What it adds: kept here, since `addingToNewPlaylist` is cleared as the alert closes.
@@ -448,7 +451,7 @@ private struct NewPlaylistAlert: ViewModifier {
 private struct NoticeBanner: ViewModifier {
     let isActive: Bool
     @MainActor private static var announced: UUID?
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
     @Environment(Navigation.self) private var navigation
     @State private var shown: PlaybackController.Notice?
 

@@ -2,7 +2,7 @@
 
 Why each decision was made, and the phases still to do. The short version of each decision is the Decision log in [AGENTS.md](../AGENTS.md); what was built lives in the code and in each phase's pull request.
 
-**Status:** Phases 0–15 done; Salem's CarPlay screens wait for Apple's entitlement (D11). Next: 16 (Apple Watch), 17 (release, waiting for the app icon).
+**Status:** Phases 0–15 done; Salem's CarPlay screens wait for Apple's entitlement (D11). Next: 16 (release, waiting for the app icon).
 
 Reference toolchain: Xcode 27.2, Swift 6.4, iOS 27.2.
 
@@ -41,6 +41,7 @@ SwiftData has uneven performance on large data, a limited `#Predicate`, no full-
 ### D8. Sync: manifest diff, content-addressed storage
 - A recursive listing `(path, size, date, ETag)` is diffed against the local manifest (`syncEntry`) by a pure planner. A download is verified (size, SHA-256, D2's remux) and stored as `blobs/<sha256>.<ext>`; the hash is always the server file's, so a FLAC stored as `.m4a` keeps its identity. One transaction per file, so an interrupted sync resumes.
 - **Stored once:** byte-identical files are kept once even when selected folders overlap (different tags make different files). A blob's file goes when no path refers to it, after the commit; a sweep cleans up after a crash. A duplicate is still downloaded once before it's recognized: it saves disk, not bandwidth (a server-side hash would skip it).
+- **A changed file keeps its history:** a path whose file changed (a retag) hands the old track's plays, its places in custom playlists and saved queues, and the playing queue's, to the new one, unless the old content is still at another path. Retagging is expected (the library is curated on the server), and starting its plays over emptied Most Played after an rsgain pass. Until the sweep, the old track is listed nowhere: a track counts in albums, artists and search only while a path points to it.
 - **No deletes after a partial listing.** A selected folder that lists no audio while its files are stored counts as unlisted: a disk that didn't mount on the server looks like an emptied folder.
 - Errors: 3 tries per file with backoff; an auth error stops and asks; with no network it waits for `NWPathMonitor`. Wi-Fi only by default. A paused server stays paused across launches.
 - Music and Documents are excluded from iCloud backup. Files keep *complete until first user authentication*, so CarPlay and the locked screen can read them. Credentials in the Keychain.
@@ -73,7 +74,7 @@ Each backend is its own target that depends only on the `RemoteSource` contract 
 - **The mix's volume doesn't survive an output change** (seen on the Mac): after the output device changes while a track plays (picked in Control Center, or a per-app audio router taking a relaunched Salem), the track plays at full volume for ~20 s before the gain comes back. The audio tap keeps running through it (the visualizer moves) and sees the samples before the mix's volume. So the gain lives in the tap: it scales each block in place, from the first sample, whatever the output does, and a change of the setting is heard at once. The mix's volume is only the fallback when Media Toolbox refuses a tap.
 - Not over AirPlay: the receiver plays the file itself and skips the mix.
 - One app-wide setting, not a per-playlist rule: rules are copied when a playlist is created (D15), so turning it off later would mean editing every album.
-- Retagging changes a file's SHA-256: it's downloaded again and its plays restart (D17). Best done before the first sync.
+- Retagging changes a file's SHA-256: it's downloaded again (a whole library after a first rsgain pass), and keeps its plays and places (D8).
 
 ### D13. Tooling and tests
 Swift Testing, one test target per module, XcodeBuildMCP for agents. What needs iOS (the audio session, CarPlay) is verified on the simulator or a device.
@@ -88,7 +89,7 @@ The default rules for new playlists and view preferences are preferences, not li
 Only JPEG, PNG and HEIC in, with a pixel limit. Stored as two JPEGs, at most 1,500 px and a 600 px thumbnail (a grid cell is ~570 px at 3×), named by the embedded image's SHA-256 so an album converts once. Re-encoding drops EXIF (a location can hide there) and CMYK. The original stays in Documents or on the server. Cells decode their thumbnail off the main thread, only while on screen.
 
 ### D17. Play counts
-One play per listen: at the track's end, or once half has played (so a seek past half counts). Repeat one counts each time around. Albums and folders sum their tracks'. A retagged file is a new blob and starts at zero.
+One play per listen: at the track's end, or once half has played (so a seek past half counts). Repeat one counts each time around. Albums and folders sum their tracks'. A retagged file keeps its plays (D8).
 
 ### D19. Folders hidden from albums
 Playlists kept as folders would make a one-track album of each song. Any folder can be hidden from albums by hand ("Hide From Albums"), with its subfolders: no folder name to learn. A track forms no album only when every copy of it is under a hidden folder. Hidden tracks still play in their folders and show in search.
@@ -119,11 +120,12 @@ Playing a folder or an album makes it a playlist (rules, queue) but doesn't put 
 - Not over AirPlay: the receiver plays the file, so there are no samples and the cover shows. Sending the audio from the iPhone instead (`allowsExternalPlayback = false`) broke up on a Mac receiver. No more effort on AirPlay.
 
 ### D25. Listen without downloading: an on-play cache
-- Each selected folder is kept downloaded (D8) or on demand ("Keep Downloaded", off for new folders). A track on demand is in the library from its tags and cover, read through HTTP ranges; playing it downloads it whole and remuxes it (D2), and the next two download ahead. Seeks stay exact and albums gapless.
+- Each selected folder is on demand unless kept downloaded ("Keep Downloaded", off for new folders). A track on demand is in the library from its tags and cover, read through HTTP ranges; playing it downloads it whole and remuxes it (D2), and the next two download ahead. Seeks stay exact and albums gapless.
 - **No real streaming:** it would need a server that serves chunks, or a muxer writing fragmented MP4 as bytes arrive. Dropped.
-- The cache size is the user's (1 to 50 GB, Settings › Sync), and it always leaves 2 GB free. Evicted per track: never-listened first (oldest download first), then the least recently listened; never the track playing or the next two, nor what's kept downloaded. Keep Downloaded also from the library: a folder of a server at any depth, an album or a custom playlist, a flag on its playlist (each device's own, D31); a sync downloads their tracks with the folders its server keeps, and they leave the cache. Stopped, the files stay, as the cache's: nothing is deleted at once. A track new to a kept album downloads at the sync after the one that reads its tags (`ponytail:`).
+- The cache size is the user's (1 to 50 GB, in Downloads), and it always leaves 2 GB free. Evicted per track: never-listened first (oldest download first), then the least recently listened; never the track playing or the next two, nor what's kept downloaded. Keep Downloaded: a folder of a server at any depth, an album or a custom playlist, a flag on its playlist (each device's own, D31); a sync downloads their tracks, and they leave the cache. Stopped, the files stay, as the cache's: nothing is deleted at once. A track new to a kept album downloads at the sync after the one that reads its tags (`ponytail:`).
+- **Downloads** (a tab, beside Sources): the space taken (downloaded, in the cache, available) with Sync Now, Clear Cache, Remove All Downloads and the cache size; what's kept downloaded, with what's left of each; and every folder of every server, at any depth, by server with the folder it's in, each with its toggle, searchable. Sources only says where music comes from: its per-folder toggles kept only a server's top folders, so a folder of playlists couldn't keep some of them. They moved to the playlist flags at launch (`Source.keptFolders` is left empty, `ponytail:`).
 - Download on Wi-Fi Only covers playing too. Offline or out of reach, tracks not cached are dimmed and skipped, and come back when they're in reach.
-- **Identity:** D8 knows a file by its SHA-256, unknown until it's downloaded. A track not downloaded gets a provisional ID (`~<sourceID>/<path>`), renamed to its SHA-256 everywhere in one transaction at its first download (and in the playing queue through a pure rename). Plays need nothing: a track plays only once downloaded. Evicting deletes the file, never the row or its plays. A file renamed on the server in a folder on demand loses its plays (`ponytail:`). Rejected: a local track ID apart from the content (it splits D8's shared files) and an alias table (a join forever for a one-time event).
+- **Identity:** D8 knows a file by its SHA-256, unknown until it's downloaded. A track not downloaded gets a provisional ID (`~<sourceID>/<path>`), renamed to its SHA-256 everywhere in one transaction at its first download (and in the playing queue through a pure rename). Plays move with the rest, as for a changed file (D8). Evicting deletes the file, never the row or its plays. A file renamed on the server in a folder on demand loses its plays (`ponytail:`). Rejected: a local track ID apart from the content (it splits D8's shared files) and an alias table (a join forever for a one-time event).
 
 ### D26. Audio formats: one type per format (Phase 11)
 
@@ -172,10 +174,10 @@ Playing a folder or an album makes it a playlist (rules, queue) but doesn't put 
 - The background download session and the HTTP helpers aren't WebDAV's: they live in `SalemSourceHTTP`, which both backends depend on. The app keeps one session.
 - Several clouds behind one source (Google Drive, Dropbox, OneDrive, a disk): rclone's `union` remote served as WebDAV, documented in `docs/servers.md`. Each user's own credentials stay on their own server, so Salem needs no OAuth app review and no Google security assessment.
 
-### D30. iPad, Mac and Apple Watch (Phases 13, 14 and 16)
+### D30. iPad and Mac (Phases 13 and 14)
 
 - **iPad:** the same app (`TARGETED_DEVICE_FAMILY` 1,2). Layouts follow size classes, not the device: a sidebar where there's width, tabs where there isn't, so a foldable iPhone and iPad windows need nothing more. The iPad takes every orientation and window size (iPadOS 26 deprecated `UIRequiresFullScreen`); the iPhone stays portrait.
-- **The sidebar:** the shelves (Playlists, Albums, Folders), every playlist on the Playlists shelf (custom ones and the folders added to it), Sources and Settings. On the Mac the playlists reorder by dragging, an order kept on each device (D15); the rest, and the iPad's, by name. Where there's no width, the tabs and the iPhone's shelf picker stay as they are; search stays in the content, not a search tab, which would add a button to the iPhone's tab bar.
+- **The sidebar:** the shelves (Playlists, Artists, Albums, Folders), every playlist on the Playlists shelf (custom ones and the folders added to it), Downloads, Sources and Settings. An artist opens its albums, as a list or a grid. On the Mac the playlists reorder by dragging, an order kept on each device (D15); the rest, and the iPad's, by name. Where there's no width, the tabs and the iPhone's shelf picker stay as they are; search stays in the content, not a search tab, which would add a button to the iPhone's tab bar.
 - **Now Playing** opens full screen on the iPad (a button in its corner makes it a sheet, remembered, for whoever wants it discreet), in two columns where there's width: the cover or visualizer beside the controls, and Up Next or the lyrics as a panel, picked with the same bottom-bar buttons that open them as sheets on the iPhone (D27). No volume slider, no tab of file details (the format badge has them). Now Playing docked as a side column while browsing waits until the two-column sheet has been used on an iPad: it would keep the visualizer drawing, and an iPad in portrait is still regular width.
 - **Navigation per window:** iPadOS offers a new window (the scene manifest allows several, for CarPlay), so the tab and the screens open belong to each window, not to the app.
 - **Mac:** a native SwiftUI app from the same target (XcodeGen's `supportedDestinations`), not Mac Catalyst, which reads as a large iPad: menus, keyboard shortcuts and windows as a Mac app has them. macOS 27, so Apple silicon only. SalemKit already builds and tests on macOS; iOS-only code (`AVAudioSession`, CarPlay, UIKit) stays behind `#if os(iOS)`. Music comes from Sources as on the iPhone (D8 unchanged), not from a local folder read in place: the library lives on the user's server.
@@ -193,8 +195,8 @@ Playing a folder or an album makes it a playlist (rules, queue) but doesn't put 
   - **One playback menu:** Play or Pause, Next and Previous, in that order, in the Dock icon's menu and on a right click on the menu bar icon (under the track, and only while something is loaded), and in the visualizer's and the mini player's context menus.
   - **A menu bar extra** with the mini player, on unless Show in Menu Bar is turned off in Settings › Appearance.
   - **The output device, picked in Salem:** a menu beside AirPlay lists System Default and each output device, remembered; AVFoundation routes the player to it (`audioOutputDeviceUniqueID`), and Match Sample Rate sets that device's rate, not the system output's. Music then goes to a DAC while the system's sounds stay on the speakers, with no per-app audio router in between (which also changes the output under Salem at every launch, see D12). A device that's unplugged falls back to the system output until it returns; mid-track, the track pauses at its second instead of being skipped (Core Audio fails both the playing and the queued item), as iOS pauses when headphones are unplugged, so music doesn't burst from the speakers.
-- **Apple Watch:** a remote for the iPhone through WatchConnectivity: Now Playing (play/pause, previous, next, shuffle, repeat) and the Playlists shelf to start one. No playback or music on the watch. watchOS's own Now Playing already controls Salem with no code; the app adds shuffle, repeat and choosing what plays.
-- Minimum versions with D1: macOS 27, watchOS 27.
+- **No Apple Watch app, for now:** watchOS's own Now Playing already controls Salem with no code (play/pause, skip, volume). An app would add shuffle, repeat and choosing what plays, and needs a watch to test it on (Ideas).
+- Minimum versions with D1: macOS 27.
 
 ### D31. Sync between devices: one package, three ways to carry it (Phase 15)
 
@@ -233,8 +235,9 @@ Playing a folder or an album makes it a playlist (rules, queue) but doesn't put 
 
 ### D32. Distribution: Mac alphas on GitHub, then the App Store
 - Until the App Store approves the app (and Apple the CarPlay entitlement), every release is a GitHub pre-release with the Mac app only: a `.dmg` signed with Developer ID and notarized, so Gatekeeper opens it, and its SHA-256 beside it. Unsigned would need *Open Anyway* in System Settings on each install.
-- Built by CI when a release is published, after `make check`: the version comes from the tag (`v0.2.0-alpha.1` is 0.2.0), the build number from the run. `make dmg` does the same locally. The certificate and the notary's API key are repository secrets.
+- Built by CI when a `v*` tag is pushed (`gh release create` pushes one), after `make check`, and uploaded to the tag's release, created as a pre-release if it's missing: the version comes from the tag (`v0.2.0-alpha.1` is 0.2.0), the build number from the run. `make dmg` does the same locally. The certificate and the notary's API key are repository secrets.
 - No `.ipa`: outside the App Store it installs only on registered devices; iOS alphas go through TestFlight.
+- No update check in the app and no Homebrew cask: the Mac App Store updates the Mac app, and alphas are few. Both are worth it if many people use the alphas (a cask in a tap of our own; homebrew/cask takes only notable projects, and no pre-releases).
 
 ### D33. A file opened in Salem plays without joining the library
 - Salem is for a library curated on a server the user controls (D7, D29), not a folder of stray files. A file opened in place (a double click in Finder, Open With, the Dock, a tap in Files) only plays: copied into the library, a Mac would hold a second copy of a library it already syncs, in a folder that's awkward to tidy.
@@ -271,23 +274,17 @@ Ordered by dependency. Every step leaves something verifiable and a proposed com
 ### Waiting for Apple: CarPlay (D11)
 Once the entitlement is approved: see Salem's screens (tabs, covers, playing marks, Up Next; one tap on shuffle or repeat changes it once), launch the app only from CarPlay and check the queue and position, then drop the `[sdk=iphonesimulator*]` condition. In a car, check that previous on the steering wheel goes back a track (the log shows which command arrives).
 
-### Phase 16: Apple Watch (D30)
-- [ ] First, check that watchOS's Now Playing already controls Salem (play/pause, skip, volume).
-- [ ] A watchOS target; WatchConnectivity: the iPhone sends what plays and the Playlists shelf (names, small covers), the watch sends commands. Check that a message from the watch wakes the iPhone app in the background.
-- [ ] Now Playing with shuffle and repeat (active in the accent color, as on the iPhone), and the shelf to start a playlist.
-- **Verify:** with a paired Apple Watch, or the watch simulator paired to the iPhone's: start a playlist from the wrist with the iPhone locked, skip, toggle shuffle and repeat, and see the iPhone, the lock screen and CarPlay follow.
-
-### Phase 17: Release (D32; last, waiting for the app icon)
-- **Mac pre-releases first:** the hardened runtime; `make dmg` (archive, Developer ID export, `hdiutil`, `notarytool`, staple, `.sha256`); a CI job on `release: published` that needs `check` and uploads both with `gh release upload` (the only job with `contents: write`); the README says how to install an alpha and check its SHA-256. Needs a Developer ID Application certificate (only the account holder creates one) and an App Store Connect API key as secrets; with iCloud (Phase 15), a Developer ID provisioning profile too.
+### Phase 16: Release (D32; last, waiting for the app icon)
+- **Mac pre-releases first:** the hardened runtime; `make dmg` (archive, Developer ID export, `hdiutil`, `notarytool`, staple, `.sha256`); a CI job on a pushed `v*` tag that needs `check` and uploads both with `gh release upload` (the only job with `contents: write`); the README says how to install an alpha and check its SHA-256. Needs a Developer ID Application certificate (only the account holder creates one) and an App Store Connect API key as secrets; with iCloud (Phase 15), a Developer ID provisioning profile too.
 - The app icon, from an artist: an Icon Composer `.icon` file, built from separate layers (a background and one to three foreground layers, SVG or 1024 px PNG) so the Liquid Glass, dark, clear and tinted variants work.
-- One App Store record for iPhone, iPad, Mac and Apple Watch: the same bundle ID on every platform (universal purchase).
+- One App Store record for iPhone, iPad and Mac: the same bundle ID on every platform (universal purchase).
 - CloudKit's schema deployed to production in the CloudKit Console (Phase 15 made it in development, where it's created on first use), and `aps-environment` production, which the export sets.
 - Privacy manifest (`PrivacyInfo.xcprivacy`) listing the required-reason APIs in use when the phase starts (so far: `UserDefaults`, file dates in the scanner and the downloads, free disk space before a sync; GRDB ships its own), `THIRD_PARTY_NOTICES.md` checked against the dependencies.
 - `make archive` and `make upload`, with `Config/ExportOptions.plist` (`app-store-connect`, automatic signing, build number managed by App Store Connect). The export runs with a system-only `PATH`: Homebrew's rsync breaks it with "Copy failed".
 - `MARKETING_VERSION` 1.0.0, the same string as the App Store Connect version (a new record starts at "1.0").
 - `docs/app-store.md` with the listing and the App Review notes; `docs/privacy.md` (Phase 10) checked again against the code, and its URL given to App Store Connect.
-- App Review needs music to test with: a demo WebDAV server with public-domain recordings, or notes on copying files in through Files or Finder. Proposal first; it also shapes the Content Rights answer and guideline 5.2.3 (apps that download media).
-- Screenshots from a Release build, with public-domain recordings and generated covers, the status bar at 9:41, one set per language: the `iPhone 18 Pro` simulator (1206 × 2622, the size App Store Connect asks for), a 13-inch iPad, the Mac, the Apple Watch.
+- App Review needs music to test with: Navidrome's public demo server through Add Server › Subsonic, and copying files in through Finder without a network. No server of our own to keep up; Salem ships no music, so Content Rights is "no third-party content" (guideline 5.2.3: it downloads only from servers the user adds).
+- Screenshots from a Release build, with public-domain recordings and generated covers, the status bar at 9:41, one set per language: the `iPhone 18 Pro` simulator (1206 × 2622, the size App Store Connect asks for), a 13-inch iPad and the Mac.
 - TestFlight, then submission.
 
 ### Ideas (unscheduled)
@@ -299,6 +296,7 @@ Not commitments: each starts with a proposal before any code. Salem must stay li
 - **Duplicate as Playlist:** copy a folder's tracks, in order, into an editable custom playlist.
 - **Clear listening history** (last hour, today, all time), for privacy: a play takes ~170 bytes.
 - **The sync's progress in the Mac's menu bar extra.**
+- **Apple Watch:** a remote for the iPhone through WatchConnectivity (Now Playing with shuffle and repeat, the Playlists shelf to start one), no music on the watch. Needs a watch to test it on.
 - **Apple TV:** tvOS gives apps no persistent local storage, only caches the system may purge, so the library and its music (D8) would be a cache rebuilt from the server; the remote's focus needs screens of its own. Needs a device to test. Today Salem plays to an Apple TV through AirPlay.
 - **Sort names:** sort and index by `ALBUMARTISTSORT`, `ARTISTSORT`, `ALBUMSORT` (M4A `soaa`, `soar`, `soal`) so "The Beatles" goes under B.
 - **More sync sources,** after the release. All MIT-compatible: no SDKs, `URLSession` and system frameworks.

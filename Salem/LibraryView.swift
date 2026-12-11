@@ -100,6 +100,18 @@ enum GridZoom {
     #endif
 }
 
+/// How the artists shelf is sorted.
+enum ArtistOrder: String, CaseIterable, SortOrder {
+    case name, nameDescending
+
+    var label: String {
+        switch self {
+        case .name: String(localized: "Artist A–Z")
+        case .nameDescending: String(localized: "Artist Z–A")
+        }
+    }
+}
+
 /// How the folders shelf is sorted.
 enum FolderOrder: String, CaseIterable {
     case name, nameDescending
@@ -174,7 +186,7 @@ struct AddToPlaylistMenu: View {
     let addition: Addition
     /// Not offered: the playlist the tracks are in.
     var excluding: PlaylistSource?
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
     @Environment(Navigation.self) private var navigation
 
     var body: some View {
@@ -193,7 +205,7 @@ struct AddToPlaylistMenu: View {
 struct PlayNextButton: View {
     let source: PlaylistSource
     let track: TrackID
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
 
     var body: some View {
         if let player = app.player, player.playlist?.source == source, player.queue?.current != track {
@@ -207,7 +219,7 @@ struct GoToButtons: View {
     let track: TrackID
     /// The playlist it's listed in, if any.
     var source: PlaylistSource?
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
     @Environment(Navigation.self) private var navigation
 
     var body: some View {
@@ -233,7 +245,7 @@ struct GoToButtons: View {
 
 /// Creates a custom playlist, asking its name.
 struct NewPlaylistButton: View {
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
     @State private var naming = false
 
     var body: some View {
@@ -285,6 +297,7 @@ private struct NameAlert: ViewModifier {
 /// The library's three shelves.
 enum Shelf: String, CaseIterable {
     case playlists = "Playlists"
+    case artists = "Artists"
     case albums = "Albums"
     case folders = "Folders"
 
@@ -294,6 +307,7 @@ enum Shelf: String, CaseIterable {
     var title: LocalizedStringResource {
         switch self {
         case .playlists: "Playlists"
+        case .artists: "Artists"
         case .albums: "Albums"
         case .folders: "Folders"
         }
@@ -303,6 +317,7 @@ enum Shelf: String, CaseIterable {
     var systemImage: String {
         switch self {
         case .playlists: "music.note.list"
+        case .artists: "music.microphone"
         case .albums: "square.stack"
         case .folders: "folder"
         }
@@ -314,9 +329,11 @@ enum Shelf: String, CaseIterable {
 struct LibraryHome: View {
     var fixed: Shelf?
     @AppStorage("layout.playlists") private var playlistsLayout = Layout.grid
+    @AppStorage("layout.artists") private var artistsLayout = Layout.grid
     @AppStorage("layout.albums") private var albumsLayout = Layout.grid
     @AppStorage("layout.folders") private var foldersLayout = Layout.list
     @AppStorage("order.albums") private var albumOrder = AlbumOrder.artist
+    @AppStorage("order.artists") private var artistOrder = ArtistOrder.name
     @AppStorage("order.folders") private var folderOrder = FolderOrder.name
     @Environment(Navigation.self) private var navigation
     @State private var query = ""
@@ -334,6 +351,7 @@ struct LibraryHome: View {
                 // large title collapsed, which moved the content, which expanded the title: on a slow pull it shook.
                 switch shelf {
                 case .playlists: PlaylistShelf(layout: playlistsLayout) { header(controls: $0) }
+                case .artists: ArtistShelf(layout: artistsLayout, order: artistOrder) { header(controls: $0) }
                 case .albums: AlbumShelf(layout: albumsLayout, order: albumOrder) { header(controls: $0) }
                 case .folders: FolderShelf(layout: foldersLayout, order: folderOrder) { header(controls: $0) }
                 }
@@ -365,6 +383,7 @@ struct LibraryHome: View {
                 HStack {
                     switch shelf {
                     case .playlists: NewPlaylistButton()
+                    case .artists: SortMenu(order: $artistOrder)
                     case .albums: SortMenu(order: $albumOrder)
                     case .folders: SortMenu(order: $folderOrder)
                     }
@@ -379,6 +398,7 @@ struct LibraryHome: View {
     private var layout: Binding<Layout> {
         switch shelf {
         case .playlists: $playlistsLayout
+        case .artists: $artistsLayout
         case .albums: $albumsLayout
         case .folders: $foldersLayout
         }
@@ -503,7 +523,7 @@ struct PlaylistTile: View {
     var inList = false
     /// Where folders and custom playlists mix (the Playlists shelf, search): each one's kind under its title.
     var showsKind = false
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
     @State private var renaming = false
     @State private var deleting = false
 
@@ -519,7 +539,7 @@ struct PlaylistTile: View {
                 Button("Play", systemImage: "play.fill") { Task { await app.play(summary.source) } }
                 Button("Shuffle", systemImage: "shuffle") { Task { await app.shuffle(summary.source) } }
                 AddToPlaylistMenu(addition: .playlist(summary.source), excluding: summary.source)
-                KeepDownloadedToggle(app: app, source: summary.source)
+                KeepDownloadedToggle(source: summary.source)
                 if case .custom = summary.source {
                     Divider()
                     Button("Rename…", systemImage: "pencil") { renaming = true }
@@ -629,7 +649,7 @@ struct PlaylistCover: View {
     /// playlist's screen).
     let size: CGFloat?
     var placeholder = "music.note"
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
     @AppStorage(Accent.key) private var accent = Accent.red
 
     var body: some View {
@@ -680,7 +700,7 @@ struct PlayOrPlaying: View {
     let isCurrent: Bool
     let title: String
     let play: () async -> Void
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
 
     var body: some View {
         Group {
@@ -709,7 +729,7 @@ struct PlayOrPlaying: View {
 /// The accent is read directly, not from `.tint`: track rows are buttons tinted `.primary` so their text isn't all in
 /// the accent.
 struct PlayingIndicator: View {
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
     @AppStorage(Accent.key) private var accent = Accent.red
     @ScaledMetric private var side: CGFloat = 17
     @State private var spectrum = Spectrum(bands: 4)
@@ -758,7 +778,7 @@ struct PlaylistShelf<Header: View>: View {
     let layout: Layout
     /// Given whether there's anything to show (true until loaded).
     @ViewBuilder let header: (Bool) -> Header
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
     @AppStorage(AppDelegate.mostPlayedPeriodKey) private var period = PlayPeriod.month
     @State private var playlists: [PlaylistSummary]?
 
@@ -797,7 +817,7 @@ struct AlbumShelf<Header: View>: View {
     var artist: Artist?
     /// Given whether there's anything to show (true until loaded).
     @ViewBuilder let header: (Bool) -> Header
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
     /// Nil until loaded.
     @State private var albums: [Album]?
     @State private var index: [IndexSection: AlbumID]?
@@ -831,6 +851,76 @@ struct AlbumShelf<Header: View>: View {
     }
 }
 
+/// Every artist with an album (plan D14), opening its albums.
+struct ArtistShelf<Header: View>: View {
+    let layout: Layout
+    let order: ArtistOrder
+    /// Given whether there's anything to show (true until loaded).
+    @ViewBuilder let header: (Bool) -> Header
+    private var app: AppDelegate { .shared }
+    /// By name; nil until loaded.
+    @State private var artists: [Artist]?
+
+    var body: some View {
+        let sorted = order == .name ? artists ?? [] : (artists ?? []).reversed()
+        CoverCollection(
+            layout: layout, data: sorted,
+            index: sorted.count < LetterIndex.minimumItems ? nil : IndexSection.firsts(of: sorted, name: \.name),
+            descending: order == .nameDescending
+        ) {
+            ArtistTile(artist: $0, layout: layout)
+        } header: {
+            header(artists?.isEmpty != true)
+        } footer: {
+            if artists?.isEmpty == true {
+                ContentUnavailableView(
+                    "No artists yet", systemImage: "music.microphone",
+                    description: Text("Add a server or copy album folders into Salem (see Sources).")
+                )
+                .padding(.top, 60)
+            }
+        }
+        .refreshable { await app.refresh() }
+        .task(id: app.libraryRevision) {
+            guard let loaded = try? await app.scanner?.database.artists(), !Task.isCancelled else { return }
+            artists = loaded
+        }
+    }
+}
+
+/// An artist on its shelf: a round cover over its name in the grid, a row in the list.
+struct ArtistTile: View {
+    let artist: Artist
+    let layout: Layout
+    private var app: AppDelegate { .shared }
+
+    var body: some View {
+        NavigationLink(value: artist) {
+            switch layout {
+            case .list:
+                HStack {
+                    ArtistRow.label(artist)
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary)
+                }
+                .contentShape(.rect)
+            case .grid:
+                VStack(spacing: 2) {
+                    Cover(url: app.coverURL(artist.artworkID, thumbnail: true), thumbnail: 200, placeholder: "person")
+                        .clipShape(.circle)
+                        .padding(.bottom, 6)
+                    Text(artist.name).font(.subheadline.weight(.semibold))
+                    Text("\(artist.albumCount) albums").font(.footnote).foregroundStyle(.secondary)
+                }
+                .lineLimit(1)
+                .contentShape(.rect)
+            }
+        }
+        .buttonStyle(.plain)
+        .hoverHighlight()
+    }
+}
+
 /// An artist's albums, shown as the Albums shelf is (list or grid).
 struct ArtistView: View {
     let artist: Artist
@@ -854,7 +944,7 @@ struct FolderShelf<Header: View>: View {
     let order: FolderOrder
     /// Given whether there's anything to show (true until loaded).
     @ViewBuilder let header: (Bool) -> Header
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
     /// The folders shown, sorted by name; nil until loaded.
     @State private var folders: [NamedFolder]?
     /// The one source's top, whose loose files show below its folders; nil with several sources.
@@ -931,7 +1021,7 @@ struct FolderTile: View {
     let folder: Folder
     let layout: Layout
     var inList = false
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
     @State private var summary: PlaylistSummary?
 
     var body: some View {
@@ -954,7 +1044,7 @@ struct TrackList: View {
     let entries: [FolderContents.Entry]
     /// When shuffled: the cycle to list `entries` by, those played dimmed (`AppDelegate.shownQueue`).
     var queue: QueueState?
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
 
     var body: some View {
         let shown = queue.map { $0.inPlayOrder(entries) { app.playerID($0.track.blobID) } } ?? entries
@@ -1001,7 +1091,7 @@ extension FolderContents.Entry {
 struct SearchResultsList: View {
     let query: String
     let first: Shelf
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
     @State private var results: SearchResults?
     /// Loaded once per library change, then filtered per keystroke: neither is in the FTS index.
     @State private var playlists: [PlaylistSummary] = []
@@ -1078,6 +1168,7 @@ struct SearchResultsList: View {
         let top: Kind =
             switch first {
             case .playlists: .playlists
+            case .artists: .artists
             case .albums: .albums
             case .folders: .folders
             }
@@ -1087,21 +1178,26 @@ struct SearchResultsList: View {
 
 struct ArtistRow: View {
     let artist: Artist
-    @Environment(AppDelegate.self) private var app
 
     var body: some View {
-        NavigationLink(value: artist) {
-            HStack(spacing: 12) {
-                Cover(url: app.coverURL(artist.artworkID, thumbnail: true), thumbnail: 48, placeholder: "person")
-                    .frame(width: 48, height: 48)
-                    .clipShape(.circle)
-                VStack(alignment: .leading) {
-                    Text(artist.name)
-                    Text("\(artist.albumCount) albums")
-                        .font(.subheadline).foregroundStyle(.secondary)
-                }
-                .lineLimit(1)
+        NavigationLink(value: artist) { Self.label(artist) }
+    }
+
+    /// Its cover, name and number of albums: in search and on the Artists shelf.
+    @MainActor static func label(_ artist: Artist) -> some View {
+        HStack(spacing: 12) {
+            Cover(
+                url: AppDelegate.shared.coverURL(artist.artworkID, thumbnail: true), thumbnail: 48,
+                placeholder: "person"
+            )
+            .frame(width: 48, height: 48)
+            .clipShape(.circle)
+            VStack(alignment: .leading) {
+                Text(artist.name)
+                Text("\(artist.albumCount) albums")
+                    .font(.subheadline).foregroundStyle(.secondary)
             }
+            .lineLimit(1)
         }
     }
 }
@@ -1109,7 +1205,7 @@ struct ArtistRow: View {
 /// A song found by search: plays in its album, from it.
 struct SongRow: View {
     let track: Track
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
 
     var body: some View {
         Button {

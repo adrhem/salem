@@ -19,7 +19,7 @@ MAC_APP = build/Build/Products/Debug/Salem.app
 BUNDLE_ID = /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier'
 
 .DEFAULT_GOAL := help
-.PHONY: help metal generate test bench build test-sim run run-synthetic mac run-mac sim-music fixtures device device-synthetic device-music hooks format lint strings-export strings-import check lsp clean
+.PHONY: help metal generate test bench build test-sim run run-synthetic mac run-mac sim-music fixtures device device-synthetic device-music archive upload dmg hooks format lint strings-export strings-import check lsp clean
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-15s %s\n", $$1, $$2}'
@@ -143,6 +143,44 @@ device-music: ## Copy a folder into the app's Documents on the iPhone or iPad; n
 	xcrun devicectl device copy to --device '$(DEVICE)' --domain-type appDataContainer \
 		--domain-identifier "$$($(BUNDLE_ID) $(DEVICE_APP)/Info.plist)" \
 		--source "$$src" --destination "Documents/$$(basename "$$src")"
+
+# The App Store (plan D32): one record for iPhone, iPad and the Mac, so one archive per platform, each signed with the
+# Xcode account's team. App Store Connect must have the app before an upload.
+archive: generate ## Release archives for the App Store, iOS and the Mac
+	$(XCODEBUILD_BASE) -configuration Release -destination 'generic/platform=iOS' -archivePath build/Salem-iOS.xcarchive -allowProvisioningUpdates archive
+	$(XCODEBUILD_BASE) -configuration Release -destination 'generic/platform=macOS' -archivePath build/Salem-macOS.xcarchive -allowProvisioningUpdates archive
+
+upload: archive ## Archive, then upload both to App Store Connect for TestFlight
+# Xcode packs the app with /usr/bin/rsync, which starts its peer from PATH; Homebrew's rsync 3.x rejects Apple's
+# --extended-attributes and the export fails with "Copy failed". A system-only PATH keeps both ends Apple's.
+	for platform in iOS macOS; do \
+		env PATH=/usr/bin:/bin:/usr/sbin:/sbin xcodebuild -exportArchive -archivePath build/Salem-$$platform.xcarchive \
+			-exportOptionsPlist Config/ExportOptions.plist -exportPath build/export-$$platform -allowProvisioningUpdates || exit 1; \
+	done
+
+# Mac alphas outside the App Store (plan D32): signed for Developer ID (Config/Shared.xcconfig), notarized and stapled,
+# so Gatekeeper opens it offline. Needs the "Developer ID Application" certificate and the "Salem Developer ID"
+# profile installed, and notarytool's credentials: a keychain profile here (`xcrun notarytool store-credentials
+# salem`), an App Store Connect API key in CI (NOTARY_AUTH="--key <file> --key-id <id> --issuer <id>").
+NOTARY_AUTH ?= --keychain-profile salem
+DMG = build/Salem.dmg
+# CI passes the tag's version and the run's number; locally, Config/Shared.xcconfig's.
+VERSION ?=
+BUILD ?=
+
+dmg: generate ## Notarized Mac disk image and its SHA-256, for a GitHub release (build/Salem.dmg)
+	rm -rf build/Salem-DeveloperID.xcarchive build/dmg $(DMG) $(DMG).sha256
+	$(XCODEBUILD_BASE) -configuration Release -destination 'generic/platform=macOS' \
+		-archivePath build/Salem-DeveloperID.xcarchive SALEM_DEVELOPER_ID=YES \
+		$(if $(VERSION),MARKETING_VERSION=$(VERSION)) $(if $(BUILD),CURRENT_PROJECT_VERSION=$(BUILD)) archive
+	env PATH=/usr/bin:/bin:/usr/sbin:/sbin xcodebuild -exportArchive -archivePath build/Salem-DeveloperID.xcarchive \
+		-exportOptionsPlist Config/ExportOptions-DeveloperID.plist -exportPath build/dmg
+	rm -f build/dmg/*.plist build/dmg/*.log
+	ln -s /Applications build/dmg/Applications  # drag Salem onto it
+	hdiutil create -volname Salem -srcfolder build/dmg -format UDZO -fs APFS $(DMG)
+	xcrun notarytool submit $(DMG) $(NOTARY_AUTH) --wait
+	xcrun stapler staple $(DMG)
+	cd build && shasum -a 256 Salem.dmg > Salem.dmg.sha256 && cat Salem.dmg.sha256
 
 hooks: ## Use the repo's git hooks (.githooks: lint + test before every push)
 	git config core.hooksPath .githooks

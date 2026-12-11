@@ -75,7 +75,7 @@ struct MainWindowCommand: Commands {
 struct MiniPlayerWindow: View {
     /// Whether it offers Float on Top: not in the menu bar.
     var pins = true
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
     @Environment(\.openWindow) private var openWindow
     @AppStorage(MacWindow.floatsKey) private var floats = true
     @AppStorage(Accent.key) private var accent = Accent.red
@@ -148,7 +148,7 @@ struct MiniPlayerWindow: View {
 /// spectrum picked in its context menu, with the track at the bottom. Reduce Motion and AirPlay show the cover, as
 /// Now Playing does (plan D24). The controls show while the pointer moves, as a movie's do, and hide with it.
 struct VisualizerWindow: View {
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openWindow) private var openWindow
     @AppStorage("visualizer.window.page") private var page = NowPlayingArtwork.Page.oscilloscope

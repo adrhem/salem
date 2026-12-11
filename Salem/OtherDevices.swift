@@ -66,7 +66,7 @@ extension AppDelegate {
     /// The shared preferences as this device has them; those never set aren't shared.
     var sharedPreferences: [String: PreferenceValue] {
         Self.sharedPreferenceKeys.reduce(into: [:]) { values, key in
-            values[key] = PreferenceValue(UserDefaults.standard.object(forKey: key))
+            values[key] = PreferenceValue(UserDefaults.salem.object(forKey: key))
         }
     }
 
@@ -74,9 +74,9 @@ extension AppDelegate {
     func take(_ changes: LibraryDatabase.SharedChanges) async {
         for (key, value) in changes.preferences {
             switch value {
-            case .bool(let bool): UserDefaults.standard.set(bool, forKey: key)
-            case .number(let number): UserDefaults.standard.set(number, forKey: key)
-            case .string(let string): UserDefaults.standard.set(string, forKey: key)
+            case .bool(let bool): UserDefaults.salem.set(bool, forKey: key)
+            case .number(let number): UserDefaults.salem.set(number, forKey: key)
+            case .string(let string): UserDefaults.salem.set(string, forKey: key)
             }
         }
         if changes.changedAnything { await otherDevicesChanged(changes) }
@@ -100,7 +100,7 @@ extension AppDelegate {
 
     /// Where other devices sync through, if chosen: iCloud, or a server that's still a WebDAV server here.
     func devicesServer() async throws -> (any DevicePackages)? {
-        guard let shared = UserDefaults.standard.string(forKey: Self.devicesThroughKey), !shared.isEmpty else {
+        guard let shared = UserDefaults.salem.string(forKey: Self.devicesThroughKey), !shared.isEmpty else {
             return nil
         }
         if shared == Self.iCloud {
@@ -161,7 +161,7 @@ extension PreferenceValue {
 
 /// Export and Import, in Settings › Sync.
 struct OtherDevicesSection: View {
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
     @State private var exported: SalemPackageFile?
     @State private var importing = false
     @State private var failure: String?
@@ -335,7 +335,7 @@ extension SharedKind {
 
     /// The kinds this device syncs with others.
     static var synced: Set<SharedKind> {
-        Set(allCases.filter { UserDefaults.standard.object(forKey: $0.defaultsKey) as? Bool ?? $0.syncsByDefault })
+        Set(allCases.filter { UserDefaults.salem.object(forKey: $0.defaultsKey) as? Bool ?? $0.syncsByDefault })
     }
 
     var title: LocalizedStringKey {
@@ -369,7 +369,7 @@ struct SyncedKindsSection: View {
 private struct KindToggle: View {
     let kind: SharedKind
     @AppStorage private var isOn: Bool
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
 
     init(kind: SharedKind) {
         self.kind = kind

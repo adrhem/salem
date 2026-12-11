@@ -1,6 +1,16 @@
 # Salem
 
-A native, simple and stable music player for iPhone, iPad and Mac, built for large local libraries and organized around playlists.
+A music player for iPhone, iPad and Mac, for people who keep their own music: a big, well-tagged library on a server at home, played as playlists that each behave their own way.
+
+<p align="center">
+  <img src="docs/demo.gif" width="700" alt="Salem running on iPhone, iPad and Mac: the album library, Now Playing with cover art, a spectrum visualizer and synced lyrics, an artist's albums, and the Mac window with its sidebar, inspector and a Most Played track list.">
+</p>
+
+## Is it for you?
+
+You have a NAS or a homelab with years of carefully tagged FLACs. You run rsgain. You have opinions about gapless playback. And you own an iPhone, an iPad *and* a Mac, you little capitalist pig. Salem is for you.
+
+It plays the library you already curate on a server you control: any WebDAV or Subsonic server, Navidrome included. It doesn't organize files or edit tags; keep doing that where your music lives. No account, no analytics, no server of ours.
 
 ## Features
 
@@ -12,22 +22,21 @@ A native, simple and stable music player for iPhone, iPad and Mac, built for lar
 - **Sync from your WebDAV or Subsonic server:** choose folders, keep them downloaded or play them on demand into a cache of the size you set. Files in two folders are stored once; Wi-Fi only if you want.
 - **Now Playing:** format and quality, AirPlay, embedded lyrics (synced when they carry timestamps; a tap on a line jumps to it), an oscilloscope and a spectrum in sync with what you hear.
 - **iPad and Mac:** a sidebar of shelves and playlists where there's room. On the Mac, a native app: the player in the toolbar, Now Playing in the inspector, tracks in tables, a mini player, and the output following each track's sample rate for a DAC.
-- **Your devices in sync:** servers, playlists, rules and plays travel between your iPhone, iPad and Mac through a folder on your WebDAV server, or a `.salem` file you export and import. Never the music; never a server of ours.
+- **Your devices in sync:** servers, playlists, rules and plays travel between your iPhone, iPad and Mac through iCloud, a folder on your WebDAV server, or a `.salem` file you export and import. Never the music; never a server of ours.
 - **In English and Spanish.**
 - **CarPlay:** the car's Now Playing with shuffle and repeat. Salem's own CarPlay screens are built and wait for Apple's entitlement.
 
-## Who it's for
+## Install
 
-Salem plays a library you already curate on a server you control: a homelab, a NAS, any WebDAV or Subsonic server. It doesn't organize files or edit tags; keep doing that where your music lives.
+- **App Store:** coming, for iPhone, iPad and Mac.
+- **Mac alphas:** download `Salem.dmg` and `Salem.dmg.sha256` from [Releases](https://github.com/adrhem/salem/releases). Check the download in the folder that holds both: `shasum -a 256 -c Salem.dmg.sha256` prints `Salem.dmg: OK`. Then open the disk image and drag Salem onto Applications. It's signed with Developer ID and notarized by Apple, so it opens like any other app. It doesn't update itself: new alphas show up in Releases.
+- **From source:** [Building](#building).
+
+### Good to know
 
 - **Opening a single file** (a double click in Finder, Open With, a tap in Files) just plays it, without adding it to your library.
 - **Sharing a file to Salem** on iPhone or iPad (the share sheet, AirDrop) adds it to the library, in a folder named Received.
 - **On This iPhone / On This Mac** is for copying music in by hand when there's no server; on the Mac, its card in Sources shows the folder in Finder.
-
-## Coming soon
-
-- Sync between your devices through iCloud
-- Apple Watch
 
 See [docs/plan.md](docs/plan.md) for the plan and the reasoning behind each decision.
 
@@ -57,11 +66,12 @@ make run      # generate the project, build, and launch on the iPhone 18 Pro sim
 make run SIM="iPhone 18 Pro Max"   # another simulator
 make run-synthetic   # launch on a made-up 20,000-track library (no audio), to try the library at scale
 make run-mac   # build and open the Mac app
+make run-mac ARGS="--profile beta"   # with a library and settings of its own, so your everyday one isn't touched
 ```
 
 Each target's raw command is in the [Makefile](Makefile).
 
-CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs `make check` on every pull request to `main` and on every release; pull requests merge only when it passes.
+CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs `make check` on every pull request to `main`; pull requests merge only when it passes. A pushed `v*` tag also builds the Mac app's notarized `.dmg` ([.github/workflows/release.yml](.github/workflows/release.yml), [docs/app-store.md](docs/app-store.md)).
 
 ### Getting music in
 

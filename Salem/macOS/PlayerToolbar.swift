@@ -40,7 +40,7 @@ struct PlayerToolbar: ToolbarContent {
 /// Sync Other Devices (plan D31), at once: spinning while it syncs, its help saying when it last did or why it failed.
 /// Syncing the library from Sources stays ⌘R.
 private struct SyncDevicesButton: View {
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
 
     var body: some View {
         Button {
@@ -61,7 +61,7 @@ private struct SyncDevicesButton: View {
 
 /// The device the music plays on, apart from the system's sounds (plan D30): the system's output, or one picked here.
 private struct OutputDeviceMenu: View {
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
 
     var body: some View {
         Menu("Output Device", systemImage: "hifispeaker") {
@@ -84,7 +84,7 @@ private struct OutputDeviceMenu: View {
 /// What plays, beside the controls: the cover, the title and artist, the position and the format.
 private struct TrackDisplay: View {
     let player: PlaybackController
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
     @AppStorage(AppDelegate.replayGainKey) private var replayGain = true
 
     var body: some View {
@@ -123,7 +123,7 @@ private struct TrackDisplay: View {
 /// Now Playing in the window's inspector (plan D30): the cover or the visualizer, then Up Next or the lyrics. The
 /// toolbar holds the rest. Closed, nothing here draws.
 struct NowPlayingInspector: View {
-    @Environment(AppDelegate.self) private var app
+    private var app: AppDelegate { .shared }
     /// The iPad's panel setting: Up Next unless the lyrics were picked.
     @AppStorage("nowPlaying.panel") private var panel = NowPlayingView.Panel.upNext
 

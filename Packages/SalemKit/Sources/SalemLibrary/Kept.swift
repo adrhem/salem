@@ -12,6 +12,23 @@ extension LibraryDatabase {
         try writer.write { try $0.execute(sql: "UPDATE playlist SET kept = ? WHERE id = ?", arguments: [kept, id]) }
     }
 
+    /// Moves the folders each server kept downloaded (Sources' toggles, until Downloads replaced them) to Keep
+    /// Downloaded from the library, the one way left. Run at launch; a no-op once they're moved.
+    ///
+    /// ponytail: `Source.keptFolders` stays, always empty after this, so the sync and its tests didn't change. Drop it
+    /// with a migration once no device can have folders left there.
+    public func moveServersKeptFolders(rules: PlaybackRules) throws {
+        let servers = try writer.read { try Source.filter(sql: "keptFolders != '[]'").fetchAll($0) }
+        for server in servers {
+            guard let id = server.id else { continue }
+            for folder in server.keptFolders { try setKept(true, .folder(sourceID: id, path: folder), rules: rules) }
+            // Not `Source.update`: a device's own choice isn't a change to share (plan D31).
+            try writer.write {
+                try $0.execute(sql: "UPDATE source SET keptFolders = '[]' WHERE id = ?", arguments: [id])
+            }
+        }
+    }
+
     /// The playlists kept downloaded here.
     public func keptSources() async throws -> Set<PlaylistSource> {
         try await writer.read { db in
@@ -64,6 +81,21 @@ extension LibraryDatabase {
                         SELECT DISTINCT sourceID FROM syncEntry JOIN source ON source.id = sourceID
                         WHERE source.kind NOT IN ('documents', 'opened') AND blobID IN \(tracks)
                         """, arguments: [json]))
+        }
+    }
+
+    /// The bytes of what's kept downloaded here: stored tracks of servers that the cache doesn't hold (plan D25).
+    public func keptBytes() async throws -> Int64 {
+        try await writer.read { db in
+            try Int64.fetchOne(
+                db,
+                sql: """
+                    SELECT coalesce(sum(size), 0) FROM blob WHERE stored
+                      AND NOT EXISTS (SELECT 1 FROM syncEntry JOIN source ON source.id = syncEntry.sourceID
+                        WHERE syncEntry.blobID = blob.id AND source.kind IN ('documents', 'opened'))
+                      AND (EXISTS (SELECT 1 FROM syncEntry WHERE syncEntry.blobID = blob.id AND \(Self.inKeptFolder))
+                        OR blob.id IN \(Self.keptTracks))
+                    """) ?? 0
         }
     }
 

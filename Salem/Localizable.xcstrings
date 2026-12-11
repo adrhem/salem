@@ -524,6 +524,16 @@
         }
       }
     },
+    "Add one in Sources, then keep its folders here." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agrega uno en Fuentes y mantén aquí sus carpetas."
+          }
+        }
+      }
+    },
     "Add Server" : {
       "localizations" : {
         "es" : {
@@ -700,6 +710,16 @@
         }
       }
     },
+    "Always Downloaded" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siempre descargado"
+          }
+        }
+      }
+    },
     "And %lld more." : {
       "localizations" : {
         "es" : {
@@ -766,6 +786,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Artistas"
+          }
+        }
+      }
+    },
+    "Available" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disponible"
           }
         }
       }
@@ -1200,6 +1230,16 @@
         }
       }
     },
+    "Downloaded as they play, or kept in Downloads." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se descargan al sonar, o se mantienen en Descargas."
+          }
+        }
+      }
+    },
     "Downloading %lld of %@ · %@ of %@" : {
       "localizations" : {
         "en" : {
@@ -1228,6 +1268,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Descargando %1$lld de %2$lld"
+          }
+        }
+      }
+    },
+    "Downloads" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Descargas"
           }
         }
       }
@@ -1288,6 +1338,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Entrar en pantalla completa"
+          }
+        }
+      }
+    },
+    "Everything plays from its server again, downloaded as it plays." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todo vuelve a sonar desde su servidor y se descarga al sonar."
           }
         }
       }
@@ -1358,16 +1418,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Carpetas"
-          }
-        }
-      }
-    },
-    "Folders kept downloaded don't count." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Las carpetas que se mantienen descargadas no cuentan."
           }
         }
       }
@@ -1640,16 +1690,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sus canciones se quedan en tu biblioteca."
-          }
-        }
-      }
-    },
-    "Keep %@ Downloaded" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mantener %@ descargada"
           }
         }
       }
@@ -1994,6 +2034,16 @@
         }
       }
     },
+    "No artists yet" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aún no hay artistas"
+          }
+        }
+      }
+    },
     "No folders chosen" : {
       "localizations" : {
         "es" : {
@@ -2050,6 +2100,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Aún no hay playlists"
+          }
+        }
+      }
+    },
+    "No servers yet" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aún no hay servidores"
           }
         }
       }
@@ -2282,16 +2342,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Desactivado con Reducir movimiento."
-          }
-        }
-      }
-    },
-    "Off: downloaded when played." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No: se descargan al reproducir."
           }
         }
       }
@@ -2784,6 +2834,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "¿Quitar %@?"
+          }
+        }
+      }
+    },
+    "Remove All Downloads" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quitar todas las descargas"
+          }
+        }
+      }
+    },
+    "Remove Download" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quitar descarga"
           }
         }
       }
@@ -3497,6 +3567,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "La app se detuvo dos veces al importarlo."
+          }
+        }
+      }
+    },
+    "The cache holds what played from a server; downloads don't count." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La caché guarda lo que sonó desde un servidor; las descargas no cuentan."
           }
         }
       }

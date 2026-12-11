@@ -36,6 +36,8 @@ targets:
       # Shown in Settings › About › Acknowledgements.
       - path: THIRD_PARTY_NOTICES.md
         buildPhase: resources
+      - path: Config/PrivacyInfo.xcprivacy
+        buildPhase: resources
     # Bundle ID and versions live here; Local.xcconfig (optional) adds the team.
     configFiles:
       Debug: Config/Shared.xcconfig
@@ -52,6 +54,8 @@ targets:
       CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]: Salem/Salem-CarPlay.entitlements
       # The Mac's sandbox: outgoing connections to the user's servers.
       CODE_SIGN_ENTITLEMENTS[sdk=macosx*]: Salem/Salem-macOS.entitlements
+      # Developer ID for `make dmg`, else XcodeGen's default (Config/Shared.xcconfig).
+      CODE_SIGN_IDENTITY[sdk=macosx*]: $(SALEM_SIGN_IDENTITY_$(SALEM_DEVELOPER_ID):default=Apple Development)
     # XcodeGen writes this Info.plist on every run (gitignored); edit the keys here.
     info:
       path: Salem/Info.plist
