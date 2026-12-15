@@ -23,7 +23,7 @@ Music is synced from a server the user controls (WebDAV; Subsonic next) and alwa
 
 - macOS with Xcode 27 or later, plus its Metal Toolchain for the visualizer's shader (`make metal`, once)
 - [XcodeGen](https://github.com/yonaskolb/XcodeGen): `brew install xcodegen`
-- Editor setup (VS Code, xcode-build-server): README.
+- Editor setup (any SourceKit-LSP editor, xcode-build-server): README.
 
 ## Agent tooling
 

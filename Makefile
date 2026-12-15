@@ -206,7 +206,7 @@ strings-import: generate ## Read translations into the String Catalogs (XLIFF=<.
 
 check: lint test test-sim mac ## Everything a step must pass before a commit
 
-lsp: build ## Point SourceKit-LSP at the app build (then: Swift: Restart LSP Server)
+lsp: build ## Point SourceKit-LSP at the app build (then restart the language server in your editor)
 	xcode-build-server config -project Salem.xcodeproj -scheme Salem --build_root '$(CURDIR)/build'
 	mv buildServer.json Salem/
 
