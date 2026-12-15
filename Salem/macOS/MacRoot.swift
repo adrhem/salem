@@ -23,6 +23,7 @@ struct MacRoot: View {
                     Label(shelf.title, systemImage: shelf.systemImage).tag(AppTab.shelf(shelf))
                 }
                 Label("Downloads", systemImage: "arrow.down.circle").tag(AppTab.downloads)
+                    .badge(app.sync?.pendingDownloads ?? 0)
                 Label("Sources", systemImage: "externaldrive").tag(AppTab.sources)
                 Section {
                     // Always listed, unlike on the shelf, where it waits for a first play (plan D23).

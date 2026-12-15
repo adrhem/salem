@@ -208,6 +208,7 @@ struct RootView: View {
                 Tab("Downloads", systemImage: "arrow.down.circle", value: .downloads) {
                     LibraryView(tab: .downloads) { DownloadsView() }
                 }
+                .badge(app.sync?.pendingDownloads ?? 0)
                 Tab("Sources", systemImage: "externaldrive", value: .sources) {
                     NavigationStack(path: navigation.path(of: .sources)) { SourcesView() }
                 }

@@ -62,6 +62,9 @@ public struct SyncRunner: Sendable {
         public var totalBytes: Int64 = 0
         public var readingTags = false
 
+        /// The files still to download; none while reading tags, which downloads nothing.
+        public var filesLeft: Int { readingTags ? 0 : totalFiles - files }
+
         /// 0 to 1, by bytes; by files while reading tags.
         public var fraction: Double {
             readingTags
