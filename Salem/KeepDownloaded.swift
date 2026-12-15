@@ -10,7 +10,7 @@ extension AppDelegate {
     func reloadKept() async {
         guard let database = scanner?.database else { return }
         kept = (try? await database.keptSources()) ?? kept
-        keptByFolder = (try? await database.keptByFolder()) ?? keptByFolder
+        keptIndirectly = (try? await database.keptIndirectly()) ?? keptIndirectly
         let servers = (try? await database.sources().filter { $0.kind != .documents }) ?? []
         serversKeptFolders = Dictionary(servers.compactMap { s in s.id.map { ($0, s.keptFolders) } }) { a, _ in a }
     }
@@ -24,10 +24,11 @@ extension AppDelegate {
         }
     }
 
-    /// Whether `source` is a folder inside one kept downloaded, by its server or from the library, or an album or
-    /// custom playlist all inside such folders: kept with them.
-    func isKeptByFolder(_ source: PlaylistSource) -> Bool {
-        guard case .folder(let sourceID, let path) = source else { return keptByFolder.contains(source) }
+    /// Whether `source` is kept with other playlists kept downloaded: a folder inside one kept by its server or from the
+    /// library, or anything in `keptIndirectly`.
+    func isKeptIndirectly(_ source: PlaylistSource) -> Bool {
+        if keptIndirectly.contains(source) { return true }
+        guard case .folder(let sourceID, let path) = source else { return false }
         let fromLibrary = kept.compactMap { kept -> RemotePath? in
             guard case .folder(sourceID, let folder) = kept, folder != path else { return nil }
             return folder
@@ -52,8 +53,8 @@ extension AppDelegate {
     }
 }
 
-/// "Keep Downloaded" in a playlist's menus, or a folder's row in Downloads; checked and dimmed inside a folder kept
-/// downloaded.
+/// "Keep Downloaded" in a playlist's menus, or a folder's row in Downloads; checked and dimmed when kept with others,
+/// unless also kept itself, so that can still be stopped.
 struct KeepDownloadedToggle<Title: View>: View {
     let source: PlaylistSource
     @ViewBuilder var title: Title
@@ -61,15 +62,16 @@ struct KeepDownloadedToggle<Title: View>: View {
 
     var body: some View {
         if app.canKeep(source) {
-            let byFolder = app.isKeptByFolder(source)
+            let isKept = app.kept.contains(source)
+            let indirectly = app.isKeptIndirectly(source)
             Toggle(
                 isOn: Binding {
-                    byFolder || app.kept.contains(source)
+                    indirectly || isKept
                 } set: { on in
                     Task { await app.setKept(source, on) }
                 }
             ) { title }
-            .disabled(byFolder)  // kept with its folder: stopped from there
+            .disabled(indirectly && !isKept)  // kept with others: stopped from there
         }
     }
 }
@@ -86,7 +88,7 @@ struct KeptMark: View {
     private var app: AppDelegate { .shared }
 
     var body: some View {
-        if app.kept.contains(source) || app.isKeptByFolder(source) {
+        if app.kept.contains(source) || app.isKeptIndirectly(source) {
             Image(systemName: "arrow.down.circle.fill")
                 .imageScale(.small)
                 .foregroundStyle(.secondary)
@@ -102,7 +104,7 @@ struct DownloadsLabel: View {
     @State private var downloads: LibraryDatabase.Downloads?
 
     var body: some View {
-        let isKept = app.kept.contains(source) || app.isKeptByFolder(source)
+        let isKept = app.kept.contains(source) || app.isKeptIndirectly(source)
         Group {
             if isKept, let downloads, downloads.total > 0 {
                 Label(

@@ -36,9 +36,9 @@ extension LibraryDatabase {
         }
     }
 
-    /// The albums and custom playlists whose every track is in a folder kept downloaded: kept with it, as a subfolder
-    /// is, though they're kept from Downloads by their folder rather than from the library.
-    public func keptByFolder() async throws -> Set<PlaylistSource> {
+    /// What's kept with other playlists kept downloaded, though not itself: an album or custom playlist all inside
+    /// kept folders, and a server's folder all in kept albums and custom playlists. Shown kept, as a subfolder is.
+    public func keptIndirectly() async throws -> Set<PlaylistSource> {
         let inKeptFolder = { (blobID: String) in
             "EXISTS (SELECT 1 FROM syncEntry WHERE syncEntry.blobID = \(blobID) AND \(Self.inKeptFolder))"
         }
@@ -50,10 +50,25 @@ extension LibraryDatabase {
             SELECT playlist.* FROM playlist JOIN playlistTrack ON playlistTrack.playlistID = playlist.id
             GROUP BY playlist.id HAVING min(\(inKeptFolder("playlistTrack.blobID")))
             """
+        let entries = """
+            SELECT syncEntry.sourceID, syncEntry.path, syncEntry.blobID IN \(Self.keptTracks) AS kept
+            FROM syncEntry JOIN source ON source.id = syncEntry.sourceID WHERE source.kind NOT IN ('documents', 'opened')
+            """
         return try await writer.read { db in
             let albums = try String.fetchAll(db, sql: albums)
             let custom = try Playlist.fetchAll(db, sql: custom)
-            return Set(albums.map { .album(id: $0) } + custom.map(\.source))
+            // Each folder a file is in, at any depth: kept while every file under it is.
+            var folders: [PlaylistSource: Bool] = [:]
+            for row in try Row.fetchAll(db, sql: entries) {
+                let (sourceID, path, kept): (SourceID, String, Bool) = (row["sourceID"], row["path"], row["kept"])
+                var folder = path[...]
+                while let slash = folder.lastIndex(of: "/") {
+                    folder = folder[..<slash]
+                    let key = PlaylistSource.folder(sourceID: sourceID, path: String(folder))
+                    folders[key] = kept && folders[key, default: true]
+                }
+            }
+            return Set(albums.map { .album(id: $0) } + custom.map(\.source) + folders.filter(\.value).keys)
         }
     }
 

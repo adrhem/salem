@@ -391,8 +391,9 @@ struct LibraryScannerTests {
         #expect(Set(try await scanner.cachedTracks().map(\.id)) == ["alb", "loose"])
     }
 
-    /// An album or custom playlist all inside a folder kept from Downloads is kept with it; one partly outside isn't.
-    @Test func albumsAndPlaylistsInAKeptFolderAreKeptWithIt() async throws {
+    /// Keep Downloaded both ways: an album or custom playlist all inside a kept folder is kept with it, and a folder
+    /// all in kept albums is kept with them; one partly outside isn't, and nothing is kept by itself.
+    @Test func whatsKeptWithOthersIsKeptIndirectly() async throws {
         let database = scanner.database
         let server = try await database.writer.write { db in
             var server = Source(kind: .webdav, name: "S", url: URL(string: "https://s"), folders: ["Live"])
@@ -408,19 +409,24 @@ struct LibraryScannerTests {
                 try SyncEntry(sourceID: server, path: path, size: 100, modified: .now, blobID: id).insert(db)
             }
         }
-        let albumKey = { (id: String) in
-            try await database.writer.read {
-                try String.fetchOne($0, sql: "SELECT albumKey FROM track WHERE blobID = ?", arguments: [id])
-            }
-        }
+        let album = PlaylistSource.album(
+            id: try #require(
+                try await database.writer.read {
+                    try String.fetchOne($0, sql: "SELECT albumKey FROM track WHERE blobID = 'a1'")
+                }))
         let inside = try database.createPlaylist(named: "Inside").source
         try database.add(["a1", "a2"], to: inside)
         let across = try database.createPlaylist(named: "Across").source
         try database.add(["a1", "b"], to: across)
-        #expect(try await database.keptByFolder() == [])
+        #expect(try await database.keptIndirectly() == [])
 
-        try database.setKept(true, .folder(sourceID: server, path: "Live/A"))
-        #expect(try await database.keptByFolder() == [.album(id: try #require(try await albumKey("a1"))), inside])
+        let folder = PlaylistSource.folder(sourceID: server, path: "Live/A")
+        try database.setKept(true, folder)
+        #expect(try await database.keptIndirectly() == [album, inside])
+
+        try database.setKept(false, folder)
+        try database.setKept(true, album)
+        #expect(try await database.keptIndirectly() == [folder])  // not "Live", which holds "b" too
     }
 
     @Test func removingASourceRemovesItsMusic() async throws {
