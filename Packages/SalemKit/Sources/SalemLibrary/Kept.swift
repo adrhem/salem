@@ -36,6 +36,27 @@ extension LibraryDatabase {
         }
     }
 
+    /// The albums and custom playlists whose every track is in a folder kept downloaded: kept with it, as a subfolder
+    /// is, though they're kept from Downloads by their folder rather than from the library.
+    public func keptByFolder() async throws -> Set<PlaylistSource> {
+        let inKeptFolder = { (blobID: String) in
+            "EXISTS (SELECT 1 FROM syncEntry WHERE syncEntry.blobID = \(blobID) AND \(Self.inKeptFolder))"
+        }
+        let albums = """
+            SELECT albumKey FROM track WHERE albumKey IS NOT NULL AND \(Track.formsAlbum)
+            GROUP BY albumKey HAVING min(\(inKeptFolder("track.blobID")))
+            """
+        let custom = """
+            SELECT playlist.* FROM playlist JOIN playlistTrack ON playlistTrack.playlistID = playlist.id
+            GROUP BY playlist.id HAVING min(\(inKeptFolder("playlistTrack.blobID")))
+            """
+        return try await writer.read { db in
+            let albums = try String.fetchAll(db, sql: albums)
+            let custom = try Playlist.fetchAll(db, sql: custom)
+            return Set(albums.map { .album(id: $0) } + custom.map(\.source))
+        }
+    }
+
     /// What a sync of `sourceID` keeps downloaded besides its own kept folders: the folders kept from the library, and
     /// the paths of the tracks of kept albums and custom playlists, on demand or evicted.
     ///

@@ -10,6 +10,7 @@ extension AppDelegate {
     func reloadKept() async {
         guard let database = scanner?.database else { return }
         kept = (try? await database.keptSources()) ?? kept
+        keptByFolder = (try? await database.keptByFolder()) ?? keptByFolder
         let servers = (try? await database.sources().filter { $0.kind != .documents }) ?? []
         serversKeptFolders = Dictionary(servers.compactMap { s in s.id.map { ($0, s.keptFolders) } }) { a, _ in a }
     }
@@ -23,9 +24,10 @@ extension AppDelegate {
         }
     }
 
-    /// Whether `source` is a folder inside one kept downloaded, by its server or from the library: kept with it.
+    /// Whether `source` is a folder inside one kept downloaded, by its server or from the library, or an album or
+    /// custom playlist all inside such folders: kept with them.
     func isKeptByFolder(_ source: PlaylistSource) -> Bool {
-        guard case .folder(let sourceID, let path) = source else { return false }
+        guard case .folder(let sourceID, let path) = source else { return keptByFolder.contains(source) }
         let fromLibrary = kept.compactMap { kept -> RemotePath? in
             guard case .folder(sourceID, let folder) = kept, folder != path else { return nil }
             return folder
@@ -78,13 +80,13 @@ extension KeepDownloadedToggle where Title == Label<Text, Image> {
     }
 }
 
-/// After the name of a playlist kept downloaded from the library.
+/// After the name of a playlist kept downloaded, from the library or with its folder.
 struct KeptMark: View {
     let source: PlaylistSource
     private var app: AppDelegate { .shared }
 
     var body: some View {
-        if app.kept.contains(source) {
+        if app.kept.contains(source) || app.isKeptByFolder(source) {
             Image(systemName: "arrow.down.circle.fill")
                 .imageScale(.small)
                 .foregroundStyle(.secondary)

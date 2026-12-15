@@ -391,6 +391,38 @@ struct LibraryScannerTests {
         #expect(Set(try await scanner.cachedTracks().map(\.id)) == ["alb", "loose"])
     }
 
+    /// An album or custom playlist all inside a folder kept from Downloads is kept with it; one partly outside isn't.
+    @Test func albumsAndPlaylistsInAKeptFolderAreKeptWithIt() async throws {
+        let database = scanner.database
+        let server = try await database.writer.write { db in
+            var server = Source(kind: .webdav, name: "S", url: URL(string: "https://s"), folders: ["Live"])
+            try server.insert(db)
+            return server.id!
+        }
+        try await database.writer.write { db in
+            for (id, path, album) in [
+                ("a1", "Live/A/1.flac", "A"), ("a2", "Live/A/2.flac", "A"), ("b", "Live/b.flac", "B"),
+            ] {
+                try Blob(id: id, size: 100, fileExtension: "m4a").insert(db)
+                try Track(blobID: id, album: album, duration: 1).insert(db)
+                try SyncEntry(sourceID: server, path: path, size: 100, modified: .now, blobID: id).insert(db)
+            }
+        }
+        let albumKey = { (id: String) in
+            try await database.writer.read {
+                try String.fetchOne($0, sql: "SELECT albumKey FROM track WHERE blobID = ?", arguments: [id])
+            }
+        }
+        let inside = try database.createPlaylist(named: "Inside").source
+        try database.add(["a1", "a2"], to: inside)
+        let across = try database.createPlaylist(named: "Across").source
+        try database.add(["a1", "b"], to: across)
+        #expect(try await database.keptByFolder() == [])
+
+        try database.setKept(true, .folder(sourceID: server, path: "Live/A"))
+        #expect(try await database.keptByFolder() == [.album(id: try #require(try await albumKey("a1"))), inside])
+    }
+
     @Test func removingASourceRemovesItsMusic() async throws {
         try put("tagged.flac", at: "a.flac")
         try put("tagged.m4a", at: "b.m4a")

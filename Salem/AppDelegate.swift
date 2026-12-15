@@ -43,6 +43,8 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
     /// The folders, albums and custom playlists kept downloaded from the library (plan D25), and the folders each
     /// server keeps (Sources): what menus and lists show as kept.
     var kept: Set<PlaylistSource> = []
+    /// The albums and custom playlists kept with the folders they're in (Downloads), though not from the library.
+    var keptByFolder: Set<PlaylistSource> = []
     var serversKeptFolders: [SourceID: [RemotePath]] = [:]
     /// The Playlists shelf: custom playlists and the folders added to it, the latest played first.
     private(set) var shelfPlaylists: [PlaylistSummary] = []
