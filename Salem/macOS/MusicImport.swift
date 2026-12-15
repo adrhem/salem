@@ -19,7 +19,8 @@ extension AppDelegate {
         guard let sync, let database = scanner?.database, let documents = try? await database.documentsSource(),
             let sourceID = documents.id
         else { return MusicImportIssues() }
-        var (playlists, issues) = await Self.place(urls, in: URL.documentsDirectory, moving: moving)
+        let known = (try? await database.syncEntries(of: sourceID))?.map(\.path) ?? []
+        var (playlists, issues) = await Self.place(urls, in: URL.documentsDirectory, moving: moving, known: known)
         // Twice: a scan already running, which this one joins, may have listed Documents before the files arrived.
         await sync.sync(documents)
         await sync.sync(documents)
@@ -38,14 +39,16 @@ extension AppDelegate {
         return issues
     }
 
-    /// Copies or moves each of `urls` (a file or a folder) into `documents`, numbered if its name is taken there; a
-    /// file already there unchanged stays as it is. Returns the playlist files among them, read before the move: a
-    /// playlist file on its own is only read, as there's nothing in it to play. Off the main actor: a copy can be long.
-    @concurrent nonisolated private static func place(_ urls: [URL], in documents: URL, moving: Bool) async -> (
-        playlists: [(name: String, entries: [String])], issues: MusicImportIssues
-    ) {
+    /// Copies or moves each of `urls` (a file or a folder) into `documents`. Returns the playlist files among them, read
+    /// before the move: a playlist file on its own is only read, as there's nothing in it to play. What a playlist lists
+    /// that's neither in Documents (`known`) nor among `urls` comes from where it points, if Salem may read it there
+    /// (Music and Downloads, D34), into a folder named after the playlist: always copied, as it may be Music's.
+    /// Off the main actor: a copy can be long.
+    @concurrent nonisolated private static func place(
+        _ urls: [URL], in documents: URL, moving: Bool, known: [String]
+    ) async -> (playlists: [(name: String, entries: [String])], issues: MusicImportIssues) {
         let files = FileManager.default
-        var playlists: [(name: String, entries: [String])] = []
+        var playlists: [(name: String, entries: [String], folder: URL)] = []
         var issues = MusicImportIssues()
         for url in urls {
             let accessing = url.startAccessingSecurityScopedResource()
@@ -53,29 +56,55 @@ extension AppDelegate {
             let tree = files.enumerator(at: url, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []
             for file in [url] + tree where M3U.fileExtensions.contains(file.pathExtension.lowercased()) {
                 if let data = try? Data(contentsOf: file) {
-                    playlists.append((file.deletingPathExtension().lastPathComponent, M3U.entries(in: data)))
+                    playlists.append(
+                        (
+                            file.deletingPathExtension().lastPathComponent, M3U.entries(in: data),
+                            file.deletingLastPathComponent()
+                        ))
                 }
             }
             if M3U.fileExtensions.contains(url.pathExtension.lowercased()) { continue }
             do {
-                var destination = documents.appending(path: url.lastPathComponent)
-                var number = 1
-                while files.fileExists(atPath: destination.path) {
-                    if files.contentsEqual(atPath: destination.path, andPath: url.path) { break }
-                    number += 1
-                    let name = url.deletingPathExtension().lastPathComponent
-                    destination = documents.appending(
-                        path: url.pathExtension.isEmpty ? "\(name) \(number)" : "\(name) \(number).\(url.pathExtension)"
-                    )
-                }
-                if files.fileExists(atPath: destination.path) { continue }  // the same, already here
-                // A copy on the same APFS volume is a clone: it takes no space until one of them is edited.
-                try moving ? files.moveItem(at: url, to: destination) : files.copyItem(at: url, to: destination)
+                try put(url, in: documents, moving: moving)
             } catch {
                 issues.failed.append((url.lastPathComponent, error.localizedDescription))
             }
         }
-        return (playlists, issues)
+        let dropped = urls.map(\.standardizedFileURL.path)
+        for playlist in playlists {
+            for (entry, match) in zip(playlist.entries, M3U.match(playlist.entries, among: known)) where match == nil {
+                let file = (entry.hasPrefix("/") ? URL(filePath: entry) : playlist.folder.appending(path: entry))
+                    .standardizedFileURL
+                guard audioFileExtensions.contains(file.pathExtension.lowercased()),
+                    files.isReadableFile(atPath: file.path),
+                    !dropped.contains(where: { file.path == $0 || file.path.hasPrefix($0 + "/") })
+                else { continue }
+                do {
+                    try put(file, in: documents.appending(path: playlist.name), moving: false)
+                } catch {
+                    issues.failed.append((file.lastPathComponent, error.localizedDescription))
+                }
+            }
+        }
+        return (playlists.map { ($0.name, $0.entries) }, issues)
+    }
+
+    /// Copies or moves `url` into `folder`, numbered if its name is taken there; a file already there unchanged stays
+    /// as it is.
+    nonisolated private static func put(_ url: URL, in folder: URL, moving: Bool) throws {
+        let files = FileManager.default
+        try files.createDirectory(at: folder, withIntermediateDirectories: true)
+        var destination = folder.appending(path: url.lastPathComponent)
+        var number = 1
+        while files.fileExists(atPath: destination.path) {
+            if files.contentsEqual(atPath: destination.path, andPath: url.path) { return }  // the same, already here
+            number += 1
+            let name = url.deletingPathExtension().lastPathComponent
+            destination = folder.appending(
+                path: url.pathExtension.isEmpty ? "\(name) \(number)" : "\(name) \(number).\(url.pathExtension)")
+        }
+        // A copy on the same APFS volume is a clone: it takes no space until one of them is edited.
+        try moving ? files.moveItem(at: url, to: destination) : files.copyItem(at: url, to: destination)
     }
 }
 

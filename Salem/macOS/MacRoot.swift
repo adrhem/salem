@@ -22,8 +22,9 @@ struct MacRoot: View {
                 ForEach(Shelf.allCases, id: \.self) { shelf in
                     Label(shelf.title, systemImage: shelf.systemImage).tag(AppTab.shelf(shelf))
                 }
-                Label("Downloads", systemImage: "arrow.down.circle").tag(AppTab.downloads)
+                Label("Downloads", systemImage: "arrow.down.circle")
                     .badge(app.sync?.pendingDownloads ?? 0)
+                    .tag(AppTab.downloads)  // last: after it, the badge hid the tag from the selection
                 Label("Sources", systemImage: "externaldrive").tag(AppTab.sources)
                 Section {
                     // Always listed, unlike on the shelf, where it waits for a first play (plan D23).
