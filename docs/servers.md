@@ -2,13 +2,13 @@
 
 Salem syncs the folders you choose from a server you run, and plays them from the iPhone. Two kinds of servers:
 
-- **WebDAV** serves your music folder as it is (plan D7). Two ways to get one:
+- **WebDAV** serves your music folder as it is. Two ways to get one:
   - **Quick, at home:** [rclone](https://rclone.org) serves a folder from a computer on your network with one command,
     without a certificate. It can also join several clouds and disks into one folder (below).
   - **Encrypted, at home or anywhere:** [hacdias/webdav](https://github.com/hacdias/webdav) in Docker, read-only,
     behind [Caddy](https://caddyserver.com) for HTTPS.
 - **Subsonic**, if you already run [Navidrome](https://www.navidrome.org), [Gonic](https://github.com/sentriz/gonic)
-  or another Subsonic-compatible server (plan D29).
+  or another Subsonic-compatible server.
 
 Any WebDAV server works if it meets the requirements below; these are tested with Salem, as are Navidrome 0.65 and
 Gonic 0.23.

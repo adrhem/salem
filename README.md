@@ -2,6 +2,8 @@
 
 A music player for iPhone, iPad and Mac, for people who keep their own music: a big, well-tagged library on a server at home, played as playlists that each behave their own way.
 
+**Website, guide and FAQ:** [adrhem.github.io/salem](https://adrhem.github.io/salem/) ([en español](https://adrhem.github.io/salem/es/)).
+
 <p align="center">
   <img src="docs/demo.gif" width="700" alt="Salem running on iPhone, iPad and Mac: the album library, Now Playing with cover art, a spectrum visualizer and synced lyrics, an artist's albums, and the Mac window with its sidebar, inspector and a Most Played track list.">
 </p>

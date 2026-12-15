@@ -1,5 +1,6 @@
 # A Mac alpha for every pushed `v*` tag (plan D32): `make check`, then a notarized .dmg and its SHA-256 on the tag's
-# GitHub release, created as a pre-release if the tag doesn't have one yet (`gh release create` makes both at once).
+# GitHub release, created as a pre-release if the tag doesn't have one yet (`gh release create` makes both at once);
+# then the website, as docs/ is at that tag (plan D37).
 name: Release
 
 on:
@@ -82,3 +83,11 @@ jobs:
             gh release create "$TAG" --verify-tag --generate-notes --prerelease
           fi
           gh release upload "$TAG" build/Salem.dmg build/Salem.dmg.sha256 --clobber
+
+  site:
+    needs: dmg
+    uses: ./.github/workflows/pages.yml
+    permissions:
+      contents: read
+      pages: write
+      id-token: write

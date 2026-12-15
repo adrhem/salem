@@ -36,3 +36,8 @@ TestMedia/
 *.m4a
 !Packages/SalemKit/Tests/**/Fixtures/*.flac
 !Packages/SalemKit/Tests/**/Fixtures/*.m4a
+
+# The website (docs/, VitePress)
+docs/node_modules/
+docs/.vitepress/cache/
+docs/.vitepress/dist/

@@ -19,7 +19,7 @@ MAC_APP = build/Build/Products/Debug/Salem.app
 BUNDLE_ID = /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier'
 
 .DEFAULT_GOAL := help
-.PHONY: help metal icons generate test bench build test-sim run run-synthetic mac run-mac sim-music fixtures device device-synthetic device-music archive upload dmg hooks format lint strings-export strings-import check lsp clean
+.PHONY: help metal icons generate test bench build test-sim run run-synthetic mac run-mac sim-music fixtures device device-synthetic device-music archive upload dmg hooks format lint site site-build strings-export strings-import check lsp clean
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-15s %s\n", $$1, $$2}'
@@ -214,6 +214,16 @@ strings-import: generate ## Read translations into the String Catalogs (XLIFF=<.
 	done
 
 check: lint test test-sim mac ## Everything a step must pass before a commit
+
+# The website (plan D37): docs/ with VitePress, published on GitHub Pages with every release. Needs Node.
+docs/node_modules: docs/package-lock.json
+	cd docs && npm ci --no-audit --no-fund
+
+site: docs/node_modules ## Preview the website as you edit docs/ (http://localhost:5173/salem/)
+	cd docs && npx vitepress dev
+
+site-build: docs/node_modules ## Build the website into docs/.vitepress/dist, as GitHub Pages serves it
+	cd docs && npx vitepress build
 
 lsp: build ## Point SourceKit-LSP at the app build (then restart the language server in your editor)
 	xcode-build-server config -project Salem.xcodeproj -scheme Salem --build_root '$(CURDIR)/build'

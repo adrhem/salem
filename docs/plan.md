@@ -265,6 +265,13 @@ Playing a folder or an album makes it a playlist (rules, queue) but doesn't put 
 - `make icons` draws them from the SVGs in `Art/Icons` into an asset catalog under build/, with AppKit, so neither the repo nor CI holds the PNGs or a converter; the colors live in one Swift file that the app and the drawing code share. Every build makes them first, again only when a drawing or a color changed.
 - The Mac has no alternate icons (changing the bundle's would break its signature): the Dock shows the one picked while Salem runs, drawn there with the profile's tag.
 
+### D37. Website
+- People who aren't developers need a place to learn what Salem is, install it and set up a server, in their language, without reading the repo. A website on GitHub Pages: no host of our own, free for a public repo.
+- VitePress builds it from the Markdown in `docs/`, so the guides stay plain files the repo reads too: its default theme in the icon's teal, English at the root and Spanish under `/es/`, and its local search (an index built with the site, no outside service). The privacy policy keeps its URL: the app links to it. The plan and the App Store notes stay in the repo only.
+- Published by the release workflow, after the Mac's `.dmg`, so the site describes the version out; or by hand from the Actions tab. The Pages environment takes `main` and `v*` tags only.
+- VitePress is a Node dependency of the site, pinned exactly in `docs/package.json`; it isn't in the app, so not in `THIRD_PARTY_NOTICES.md`.
+- Rejected: a static site generator that needs its own language toolchain (Hugo, Jekyll), and an outside search service (Algolia).
+
 ## 2. Phases
 
 Ordered by dependency. Every step leaves something verifiable and a proposed commit message.

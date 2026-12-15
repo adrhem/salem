@@ -1,0 +1,14 @@
+/* The default theme, in the app icon's teal (Salem/AppIconStyle.swift). */
+:root {
+  --vp-c-brand-1: #2f8574;
+  --vp-c-brand-2: #3a9a86;
+  --vp-c-brand-3: #45a792;
+  --vp-c-brand-soft: rgba(69, 167, 146, 0.14);
+}
+
+.dark {
+  --vp-c-brand-1: #5cc2ab;
+  --vp-c-brand-2: #45a792;
+  --vp-c-brand-3: #2f8574;
+  --vp-c-brand-soft: rgba(69, 167, 146, 0.16);
+}
