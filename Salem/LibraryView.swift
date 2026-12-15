@@ -338,6 +338,7 @@ struct LibraryHome: View {
     @Environment(Navigation.self) private var navigation
     @State private var query = ""
     @State private var searching = false
+    private var app: AppDelegate { .shared }
 
     private var shelf: Shelf { fixed ?? navigation.shelf }
 
@@ -366,6 +367,13 @@ struct LibraryHome: View {
             // Only the one asked: the other shelves' tabs stay alive behind it. Also as this one is first built.
             if pending == fixed.map(AppTab.shelf) ?? .library { (searching, navigation.pendingSearch) = (true, nil) }
         }
+        #if os(iOS)  // the Mac has it in View
+            .toolbar {
+                Menu("More", systemImage: "ellipsis") {
+                    Toggle("Downloaded Only", systemImage: "arrow.down.circle", isOn: Bindable(app).downloadedOnly)
+                }
+            }
+        #endif
     }
 
     /// The shelf picker, and under it the shelf's sort order (Playlists have one: latest played first) and layout,
@@ -802,7 +810,7 @@ struct PlaylistShelf<Header: View>: View {
         .task(id: [AnyHashable(app.libraryRevision), app.listed, period]) {
             let mostPlayed = try? await app.scanner?.database.summary(
                 of: .mostPlayed(period: app.shelfPeriod(picked: period)))
-            let loaded = (try? await app.scanner?.database.listedPlaylists()) ?? []
+            let loaded = (try? await app.scanner?.database.listedPlaylists(downloadedOnly: app.downloadedOnly)) ?? []
             guard !Task.isCancelled else { return }  // a newer load replaces this one: keep what's shown
             playlists = (mostPlayed.map { [$0] } ?? []) + loaded
         }
@@ -841,8 +849,10 @@ struct AlbumShelf<Header: View>: View {
         .task(id: "\(app.libraryRevision) \(order) \(order == .plays ? app.player?.queue?.current ?? "" : "")") {
             guard let database = app.scanner?.database else { return }
             let loaded =
-                if let artist { (try? await database.albums(by: artist)) ?? [] } else {
-                    (try? await database.albums(order)) ?? []
+                if let artist {
+                    (try? await database.albums(by: artist, downloadedOnly: app.downloadedOnly)) ?? []
+                } else {
+                    (try? await database.albums(order, downloadedOnly: app.downloadedOnly)) ?? []
                 }
             guard !Task.isCancelled else { return }
             albums = loaded
@@ -882,7 +892,9 @@ struct ArtistShelf<Header: View>: View {
         }
         .refreshable { await app.refresh() }
         .task(id: app.libraryRevision) {
-            guard let loaded = try? await app.scanner?.database.artists(), !Task.isCancelled else { return }
+            guard let loaded = try? await app.scanner?.database.artists(downloadedOnly: app.downloadedOnly),
+                !Task.isCancelled
+            else { return }
             artists = loaded
         }
     }
@@ -976,11 +988,12 @@ struct FolderShelf<Header: View>: View {
         // By plays, again at each track change: a play is counted by then.
         .task(id: "\(app.libraryRevision) \(order) \(order == .plays ? app.player?.queue?.current ?? "" : "")") {
             guard let database = app.scanner?.database else { return }
-            let sources = (try? await database.sourcesWithFiles()) ?? []
+            let sources = (try? await database.sourcesWithFiles(downloadedOnly: app.downloadedOnly)) ?? []
             var (top, loose, named, counted): (Folder?, [FolderContents.Entry], [NamedFolder], [String: Int])
             if sources.count == 1, let id = sources[0].id {
                 let folder = Folder(sourceID: id, path: "")
-                let contents = (try? await database.contents(of: folder)) ?? FolderContents()
+                let contents =
+                    (try? await database.contents(of: folder, downloadedOnly: app.downloadedOnly)) ?? FolderContents()
                 top = folder
                 loose = contents.tracks
                 named = contents.folders.map { NamedFolder(id: folder.appending($0), name: $0) }
@@ -1148,15 +1161,17 @@ struct SearchResultsList: View {
             if results != nil, !found { ContentUnavailableView.search(text: query) }
         }
         // A new search per keystroke cancels the last one's task: each is a few milliseconds (`make bench`).
-        .task(id: query) {
-            let found = try? await app.scanner?.database.search(query, limit: Self.limit)
+        .task(id: [query, "\(app.downloadedOnly)"]) {
+            let found = try? await app.scanner?.database.search(
+                query, limit: Self.limit, downloadedOnly: app.downloadedOnly)
             guard !Task.isCancelled else { return }  // the next keystroke's search replaces this one
             results = found
         }
         .task(id: [AnyHashable(app.libraryRevision), app.listed]) {
             guard let database = app.scanner?.database else { return }
             let (shelf, all) = (
-                (try? await database.listedPlaylists()) ?? [], (try? await database.allFolders()) ?? []
+                (try? await database.listedPlaylists(downloadedOnly: app.downloadedOnly)) ?? [],
+                (try? await database.allFolders(downloadedOnly: app.downloadedOnly)) ?? []
             )
             guard !Task.isCancelled else { return }
             (playlists, folders) = (shelf, all)

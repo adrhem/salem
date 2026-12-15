@@ -85,11 +85,7 @@ extension AppDelegate {
 
     /// What another device played later than anything here: the player takes it if nothing plays (plan D31).
     private func take(_ queue: LibraryDatabase.TakenQueue) async {
-        guard let player, let database = scanner?.database else { return }
-        let rules = (try? database.savedPlaylist(for: queue.source))?.rules ?? .appDefaults
-        guard
-            let trackIDs = try? await database.trackIDs(of: queue.source, includeSubfolders: rules.includeSubfolders)
-        else { return }
+        guard let player, let trackIDs = await playableTrackIDs(of: queue.source) else { return }
         player.take(queue.state, of: queue.source, playedAt: queue.playedAt, trackIDs: trackIDs)
     }
 

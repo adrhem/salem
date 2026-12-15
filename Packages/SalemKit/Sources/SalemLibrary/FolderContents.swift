@@ -40,8 +40,10 @@ extension LibraryDatabase {
     ///
     /// Everything under the folder is read as paths and blob IDs only; whole tracks only for the folder's own files.
     /// Decoding a `Track` (its tags JSON included) for each of 20,000 paths took the top folder ~0.5 s (`make bench`).
-    public func contents(of folder: Folder) async throws -> FolderContents {
+    /// With `downloadedOnly`, only what's on this device, and the folders holding any of it (plan D35).
+    public func contents(of folder: Folder, downloadedOnly: Bool = false) async throws -> FolderContents {
         let (low, high) = Self.pathRange(under: folder.path)
+        let downloaded = Track.downloaded(downloadedOnly, in: "syncEntry")
         let prefix = folder.path.isEmpty ? "" : folder.path + "/"
         let sourceID = folder.sourceID
         return try await writer.read { db in
@@ -51,7 +53,8 @@ extension LibraryDatabase {
             let entries = try Row.fetchCursor(
                 db,
                 sql: """
-                    SELECT path, blobID FROM syncEntry WHERE sourceID = ? AND path >= ? AND path < ? ORDER BY path
+                    SELECT path, blobID FROM syncEntry WHERE sourceID = ? AND path >= ? AND path < ? AND \(downloaded)
+                    ORDER BY path
                     """, arguments: [sourceID, low, high])
             while let row = try entries.next() {
                 let (path, blobID): (String, TrackID) = (row[0], row[1])
@@ -65,7 +68,7 @@ extension LibraryDatabase {
                 db,
                 sql: """
                     SELECT syncEntry.path, track.* FROM syncEntry JOIN track ON track.blobID = syncEntry.blobID
-                    WHERE sourceID = ? AND path >= ? AND path < ? AND instr(substr(path, ?), '/') = 0
+                    WHERE sourceID = ? AND path >= ? AND path < ? AND instr(substr(path, ?), '/') = 0 AND \(downloaded)
                     ORDER BY path
                     """, arguments: [sourceID, low, high, prefix.unicodeScalars.count + 1]
             ).map { FolderContents.Entry(path: $0["path"], track: try Track(row: $0)) }

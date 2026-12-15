@@ -1300,6 +1300,16 @@
         }
       }
     },
+    "Downloaded Only" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo descargadas"
+          }
+        }
+      }
+    },
     "Downloading %lld of %@ · %@ of %@" : {
       "localizations" : {
         "en" : {

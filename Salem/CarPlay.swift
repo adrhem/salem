@@ -27,6 +27,8 @@ final class CarPlayScene: UIResponder, CPTemplateApplicationSceneDelegate,
     private weak var upNext: CPListTemplate?
 
     private var database: LibraryDatabase? { AppDelegate.shared?.scanner?.database }
+    /// Downloaded Only, as the iPhone has it (plan D35).
+    private var downloadedOnly: Bool { AppDelegate.shared?.downloadedOnly ?? false }
 
     func templateApplicationScene(
         _ scene: CPTemplateApplicationScene, didConnect interfaceController: CPInterfaceController
@@ -131,20 +133,22 @@ final class CarPlayScene: UIResponder, CPTemplateApplicationSceneDelegate,
     private func showPlaylists() async {
         let period = AppDelegate.shared?.shelfPeriod() ?? AppDelegate.mostPlayedPeriod
         let mostPlayed = try? await database?.summary(of: .mostPlayed(period: period))
-        let listed = (try? await database?.listedPlaylists()) ?? []
+        let listed = (try? await database?.listedPlaylists(downloadedOnly: downloadedOnly)) ?? []
         fill(playlists, [((mostPlayed.map { [$0] } ?? []) + listed, nil, nil)])
     }
 
     /// What was played last, albums and folders off the shelf included.
     private func showRecent() async {
-        let played = (try? await database?.recentlyPlayed(limit: CPListTemplate.maximumItemCount)) ?? []
+        let played =
+            (try? await database?.recentlyPlayed(limit: CPListTemplate.maximumItemCount, downloadedOnly: downloadedOnly))
+            ?? []
         fill(recent, [(played, nil, nil)])
     }
 
     /// Albums by artist, A–Z, in sections with an index, as on the iPhone. When they don't fit in one list, the letters
     /// come first, each opening its albums.
     private func showAlbums() async {
-        let all = (try? await database?.albums()) ?? []
+        let all = (try? await database?.albums(downloadedOnly: downloadedOnly)) ?? []
         let groups = IndexSection.grouped(all) { $0.artist ?? "" }
         if all.count <= CPListTemplate.maximumItemCount, groups.count <= CPListTemplate.maximumSectionCount {
             return fill(

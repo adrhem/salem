@@ -423,14 +423,16 @@ extension LibraryDatabase {
         }
     }
 
-    /// The sources that have files in the library, by name.
-    public func sourcesWithFiles() async throws -> [Source] {
+    /// The sources that have files in the library, by name; with `downloadedOnly`, files on this device (plan D35).
+    public func sourcesWithFiles(downloadedOnly: Bool = false) async throws -> [Source] {
         try await writer.read { db in
             try Source.fetchAll(
                 db,
                 sql: """
                     SELECT * FROM source WHERE kind != 'opened'
-                    AND EXISTS (SELECT 1 FROM syncEntry WHERE sourceID = source.id) ORDER BY name
+                    AND EXISTS (SELECT 1 FROM syncEntry WHERE sourceID = source.id
+                      AND \(Track.downloaded(downloadedOnly, in: "syncEntry")))
+                    ORDER BY name
                     """
             )
         }

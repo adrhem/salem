@@ -17,8 +17,10 @@ public struct SearchResults: Sendable {
 extension LibraryDatabase {
     /// Searches as the user types: every word of `text` is a word prefix ("dark si" finds "The Dark Side"), in any
     /// field, ignoring case and accents. At most `limit` of each kind: a one-letter search matches most of the
-    /// library, and decoding every match would stall it (`make bench`).
-    public func search(_ text: String, limit: Int = 100) async throws -> SearchResults {
+    /// library, and decoding every match would stall it (`make bench`). With `downloadedOnly`, only what's on this
+    /// device (plan D35).
+    public func search(_ text: String, limit: Int = 100, downloadedOnly: Bool = false) async throws -> SearchResults {
+        let downloaded = Track.downloaded(downloadedOnly)
         // Built from the words SQLite finds in `text`, so quotes, "*" or "AND" typed by the user are only words.
         guard let pattern = FTS5Pattern(matchingAllPrefixesIn: text)?.rawPattern else { return SearchResults() }
         return try await writer.read { db in
@@ -29,7 +31,7 @@ extension LibraryDatabase {
                 sql: Album.sql(
                     where: """
                         albumKey IN (SELECT albumKey FROM track JOIN trackFTS ON trackFTS.rowid = track.rowid
-                          WHERE trackFTS MATCH '{album albumArtist artist} : (' || ? || ')')
+                          WHERE trackFTS MATCH '{album albumArtist artist} : (' || ? || ')') AND \(downloaded)
                         """) + " LIMIT ?", arguments: [pattern, limit])
             // Grouped as albums are (plan D14), so an artist is the one on the album. A track's own artist can match
             // on a compilation ("Various"): the name check drops those groups.
@@ -39,7 +41,7 @@ extension LibraryDatabase {
                     SELECT substr(albumKey, 1, instr(albumKey, char(31)) - 1) AS id,
                       coalesce(min(albumArtist), min(artist)) AS name, count(DISTINCT albumKey) AS albumCount,
                       min(artworkID) AS artworkID
-                    FROM track WHERE albumKey IS NOT NULL AND \(Track.formsAlbum) AND rowid IN (
+                    FROM track WHERE albumKey IS NOT NULL AND \(Track.formsAlbum) AND \(downloaded) AND rowid IN (
                       SELECT rowid FROM trackFTS WHERE trackFTS MATCH '{albumArtist artist} : (' || ? || ')')
                     GROUP BY id
                     """, arguments: [pattern]
@@ -50,7 +52,7 @@ extension LibraryDatabase {
                 db,
                 sql: """
                     SELECT track.* FROM track JOIN trackFTS ON trackFTS.rowid = track.rowid
-                    WHERE trackFTS MATCH ? AND \(Track.inLibrary) ORDER BY trackFTS.rank LIMIT ?
+                    WHERE trackFTS MATCH ? AND \(Track.inLibrary) AND \(downloaded) ORDER BY trackFTS.rank LIMIT ?
                     """, arguments: [pattern, limit])
             return results
         }
@@ -69,7 +71,8 @@ public struct Artist: Decodable, Identifiable, Hashable, Sendable, FetchableReco
 
 extension LibraryDatabase {
     /// Every artist with an album (plan D14), by name: the Artists shelf. Albums without an artist tag have none.
-    public func artists() async throws -> [Artist] {
+    /// With `downloadedOnly`, of the tracks on this device (plan D35).
+    public func artists(downloadedOnly: Bool = false) async throws -> [Artist] {
         try await writer.read { db in
             try Artist.fetchAll(
                 db,
@@ -77,18 +80,19 @@ extension LibraryDatabase {
                     SELECT substr(albumKey, 1, instr(albumKey, char(31)) - 1) AS id,
                       coalesce(min(albumArtist), min(artist)) AS name, count(DISTINCT albumKey) AS albumCount,
                       min(artworkID) AS artworkID
-                    FROM track WHERE albumKey IS NOT NULL AND \(Track.formsAlbum)
+                    FROM track WHERE albumKey IS NOT NULL AND \(Track.formsAlbum) AND \(Track.downloaded(downloadedOnly))
                     GROUP BY id HAVING id != '' ORDER BY name COLLATE swiftLocalizedStandardCompare
                     """)
         }
     }
 
-    /// An artist's albums, by title: those whose `Track.albumKey` starts with `artist`'s id.
-    public func albums(by artist: Artist) async throws -> [Album] {
+    /// An artist's albums, by title: those whose `Track.albumKey` starts with `artist`'s id. With `downloadedOnly`, of
+    /// the tracks on this device (plan D35).
+    public func albums(by artist: Artist, downloadedOnly: Bool = false) async throws -> [Album] {
         // A range on the indexed key: every key of the artist sorts between "<id>\u{1F}" and "<id>\u{20}".
         try await writer.read { db in
             try Album.fetchAll(
-                db, sql: Album.sql(where: "albumKey >= ? AND albumKey < ?"),
+                db, sql: Album.sql(where: "albumKey >= ? AND albumKey < ? AND \(Track.downloaded(downloadedOnly))"),
                 arguments: [artist.id + "\u{1F}", artist.id + "\u{20}"])
         }
     }
@@ -109,12 +113,17 @@ extension LibraryDatabase {
     }
 
     /// Every folder of every source ("Artist", "Artist/Album"), by path, then source: what search matches folder names
-    /// against. One pass over the paths; the app keeps the result until the library changes.
-    public func allFolders() async throws -> [Folder] {
+    /// against. One pass over the paths; the app keeps the result until the library changes. With `downloadedOnly`,
+    /// those holding a track on this device (plan D35).
+    public func allFolders(downloadedOnly: Bool = false) async throws -> [Folder] {
         try await writer.read { db in
             var folders = Set<Folder>()
             let rows = try Row.fetchCursor(
-                db, sql: "SELECT sourceID, path FROM syncEntry WHERE sourceID NOT IN \(Source.openedIDs)")
+                db,
+                sql: """
+                    SELECT sourceID, path FROM syncEntry
+                    WHERE sourceID NOT IN \(Source.openedIDs) AND \(Track.downloaded(downloadedOnly, in: "syncEntry"))
+                    """)
             while let row = try rows.next() {
                 let (sourceID, path): (SourceID, String) = (row[0], row[1])
                 var end = path.lastIndex(of: "/")

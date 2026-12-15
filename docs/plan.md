@@ -252,6 +252,13 @@ Playing a folder or an album makes it a playlist (rules, queue) but doesn't put 
 - An `.m3u`/`.m3u8` becomes a custom playlist: its entries, absolute or relative to where it was made (Music's exports, Windows paths), are matched to Documents by the end of their paths, the most folders in common winning, case and Unicode form aside. A song it lists that isn't in Documents nor imported with it is copied in from where the playlist points, into a folder named after it: the sandbox lets Salem read Music and Downloads (read-only entitlements, in the privacy policy), where Music's exports and loose downloads are; never moved, as it may be Music's library. Elsewhere, and songs still not found, are counted, not guessed. Music's library XML is left out.
 - Rejected: reading a folder in place (D30), and copying files opened in place (D33).
 
+### D35. Downloaded Only
+- With listen without downloading (D25), most of a server's library may not be on the device; offline (a car without signal, a flight) the dimmed rows are clutter. One app-wide switch, as Apple Music's: in Library's ··· menu on the iPhone and iPad, in View on the Mac; CarPlay follows it. Saved per device (D15), not synced (D31).
+- On, albums, artists, folders and sources with nothing on the device are hidden, and the songs not on it everywhere, search included; an album counts only what's here. What's on the device is any stored file, the cache's included: it plays offline as well.
+- Custom playlists stay listed even with nothing here, so they can still be edited; their songs are filtered like the rest. Most Played keeps its ranks.
+- What plays is filtered too: the playing queue is reconciled as after a sync, so an edited cycle (D21) keeps its order and only loses or regains songs. Adding an album or folder to a playlist still adds all of it.
+- Rejected: a Downloaded tab or shelf of its own (a second copy of every view), and a filter per view (one more control on every screen for the same need).
+
 ## 2. Phases
 
 Ordered by dependency. Every step leaves something verifiable and a proposed commit message.

@@ -87,8 +87,9 @@ extension LibraryDatabase {
         }
     }
 
-    /// The playlists played, the latest first, at most `limit`, leaving out those whose folder or album is gone.
-    public func recentlyPlayed(limit: Int = .max) async throws -> [PlaylistSummary] {
+    /// The playlists played, the latest first, at most `limit`, leaving out those whose folder or album is gone; with
+    /// `downloadedOnly`, also those with nothing on this device (plan D35).
+    public func recentlyPlayed(limit: Int = .max, downloadedOnly: Bool = false) async throws -> [PlaylistSummary] {
         try await writer.read { db in
             let playlists = try Playlist.fetchCursor(
                 db,
@@ -99,7 +100,9 @@ extension LibraryDatabase {
             let opened = try Self.openedSourceIDs(db)
             var summaries: [PlaylistSummary] = []
             while summaries.count < limit, let playlist = try playlists.next() {
-                if !Self.isOpened(playlist.source, opened), let summary = try Self.summary(of: playlist.source, db) {
+                if !Self.isOpened(playlist.source, opened),
+                    let summary = try Self.summary(of: playlist.source, downloadedOnly: downloadedOnly, db)
+                {
                     summaries.append(summary)
                 }
             }
@@ -108,8 +111,8 @@ extension LibraryDatabase {
     }
 
     /// The playlists on the Playlists shelf (plan D20), the latest played first, then those never played; those whose
-    /// folder or album is gone are left out.
-    public func listedPlaylists() async throws -> [PlaylistSummary] {
+    /// folder or album is gone are left out; with `downloadedOnly`, also folders with nothing on this device (plan D35).
+    public func listedPlaylists(downloadedOnly: Bool = false) async throws -> [PlaylistSummary] {
         try await writer.read { db in
             let opened = try Self.openedSourceIDs(db)
             return try Playlist.fetchAll(
@@ -118,7 +121,10 @@ extension LibraryDatabase {
                     SELECT playlist.* FROM playlist LEFT JOIN playlistState ON playlistState.playlistID = playlist.id
                     WHERE playlist.listed ORDER BY playlistState.playedAt DESC NULLS LAST, playlist.id DESC
                     """
-            ).compactMap { Self.isOpened($0.source, opened) ? nil : try Self.summary(of: $0.source, db) }
+            ).compactMap {
+                Self.isOpened($0.source, opened)
+                    ? nil : try Self.summary(of: $0.source, downloadedOnly: downloadedOnly, db)
+            }
         }
     }
 
@@ -138,9 +144,10 @@ extension LibraryDatabase {
         }
     }
 
-    /// How lists show `source`; nil when its folder or album is gone.
-    public func summary(of source: PlaylistSource) async throws -> PlaylistSummary? {
-        try await writer.read { try Self.summary(of: source, $0) }
+    /// How lists show `source`; nil when its folder or album is gone, or with `downloadedOnly` has nothing on this
+    /// device (plan D35; a custom playlist is always there).
+    public func summary(of source: PlaylistSource, downloadedOnly: Bool = false) async throws -> PlaylistSummary? {
+        try await writer.read { try Self.summary(of: source, downloadedOnly: downloadedOnly, $0) }
     }
 
     /// The folder a track is in (the first, by source and path, when it's in several); nil if it's in none.
@@ -174,12 +181,17 @@ extension LibraryDatabase {
         }
     }
 
-    /// The album `id`, nil when no track has it anymore.
-    public func album(_ id: AlbumID) async throws -> Album? {
-        try await writer.read { try Album.fetchOne($0, sql: Album.sql(where: "albumKey = ?"), arguments: [id]) }
+    /// The album `id`, nil when no track has it anymore; with `downloadedOnly`, its tracks on this device (plan D35).
+    public func album(_ id: AlbumID, downloadedOnly: Bool = false) async throws -> Album? {
+        try await writer.read {
+            try Album.fetchOne(
+                $0, sql: Album.sql(where: "albumKey = ? AND \(Track.downloaded(downloadedOnly))"), arguments: [id])
+        }
     }
 
-    private static func summary(of source: PlaylistSource, _ db: Database) throws -> PlaylistSummary? {
+    private static func summary(of source: PlaylistSource, downloadedOnly: Bool, _ db: Database) throws
+        -> PlaylistSummary?
+    {
         switch source {
         case .folder(let sourceID, let path):
             // Two lookups that stop at the first row in path order, both on the (sourceID, path) index.
@@ -187,7 +199,11 @@ extension LibraryDatabase {
             let range = "sourceID = ? AND path >= ? AND path < ?"
             guard
                 try Bool.fetchOne(
-                    db, sql: "SELECT EXISTS (SELECT 1 FROM syncEntry WHERE \(range))",
+                    db,
+                    sql: """
+                        SELECT EXISTS (SELECT 1 FROM syncEntry WHERE \(range)
+                          AND \(Track.downloaded(downloadedOnly, in: "syncEntry")))
+                        """,
                     arguments: [sourceID, low, high]) == true
             else { return nil }
             let artworkIDs =
@@ -207,9 +223,10 @@ extension LibraryDatabase {
                 source: source, title: title, subtitle: components.dropLast().last.map(String.init),
                 artworkIDs: artworkIDs)
         case .album(let id):
-            guard let album = try Album.fetchOne(db, sql: Album.sql(where: "albumKey = ?"), arguments: [id]) else {
-                return nil
-            }
+            guard
+                let album = try Album.fetchOne(
+                    db, sql: Album.sql(where: "albumKey = ? AND \(Track.downloaded(downloadedOnly))"), arguments: [id])
+            else { return nil }
             return PlaylistSummary(album)
         case .custom:
             guard

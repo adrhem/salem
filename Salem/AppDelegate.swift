@@ -38,6 +38,14 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
     private(set) var hiddenFromAlbums: Set<Folder> = []
     /// The tracks only on their server (plan D25), loaded with the library: views dim those out of reach.
     private(set) var notDownloaded: Set<TrackID> = []
+    /// Downloaded Only (plan D35): lists and what plays leave out what isn't on this device. This device's (D15).
+    var downloadedOnly = UserDefaults.salem.bool(forKey: AppDelegate.downloadedOnlyKey) {
+        didSet {
+            UserDefaults.salem.set(downloadedOnly, forKey: Self.downloadedOnlyKey)
+            Task { await libraryChanged() }  // views reload, and the queue playing follows
+        }
+    }
+    static let downloadedOnlyKey = "library.downloadedOnly"
     /// The playlists on the Playlists shelf (plan D20), loaded at launch.
     private(set) var listed: Set<PlaylistSource> = []
     /// The folders, albums and custom playlists kept downloaded from the library (plan D25), and the folders each
@@ -623,22 +631,37 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
     }
 
     /// The tracks of `addition`: a folder's as it plays (with its subfolders or not), an album's in disc order, a
-    /// custom playlist's all of them, even those not on this iPhone, unless `playable`.
+    /// custom playlist's all of them, even those not on this iPhone; whatever Downloaded Only hides. With `playable`,
+    /// what it plays.
     private func trackIDs(of addition: Addition, playable: Bool = false) async -> [TrackID] {
         switch addition {
         case .tracks(let ids): return ids
         case .playlist(let source):
             guard let database = scanner?.database else { return [] }
-            if case .custom = source, !playable { return (try? await database.customTrackIDs(of: source)) ?? [] }
+            if playable { return await playableTrackIDs(of: source) ?? [] }
+            if case .custom = source { return (try? await database.customTrackIDs(of: source)) ?? [] }
             let rules = (try? database.savedPlaylist(for: source))?.rules ?? .appDefaults
             return (try? await database.trackIDs(of: source, includeSubfolders: rules.includeSubfolders)) ?? []
         }
     }
 
+    /// What the playlist of `source` plays now, per its rules (subfolders or not, plan D10), and with Downloaded Only
+    /// only what's on this device (plan D35); nil if it's gone.
+    func playableTrackIDs(of source: PlaylistSource, _ rules: PlaybackRules? = nil) async -> [TrackID]? {
+        guard let database = scanner?.database else { return nil }
+        let rules = rules ?? (try? database.savedPlaylist(for: source))?.rules ?? .appDefaults
+        return try? await database.trackIDs(of: source, includeSubfolders: rules.includeSubfolders)?.filter(lists)
+    }
+
+    /// Whether views list `track`: every one, or with Downloaded Only those on this device (plan D35).
+    func lists(_ track: TrackID) -> Bool {
+        !downloadedOnly || !notDownloaded.contains(track)
+    }
+
     private func reloadPlaylists() async {
         guard let database = scanner?.database else { return }
         listed = (try? await database.listedSources()) ?? []
-        shelfPlaylists = (try? await database.listedPlaylists()) ?? []
+        shelfPlaylists = (try? await database.listedPlaylists(downloadedOnly: downloadedOnly)) ?? []
     }
 
     func renamePlaylist(_ source: PlaylistSource, to name: String) async {
@@ -902,8 +925,7 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
 
     /// Hands the playing queue its playlist's tracks as they are now, if `source` is what's playing.
     private func reconcilePlayer(with source: PlaylistSource, _ rules: PlaybackRules) async {
-        guard let player, player.playlist?.source == source,
-            let trackIDs = try? await scanner?.database.trackIDs(of: source, includeSubfolders: rules.includeSubfolders)
+        guard let player, player.playlist?.source == source, let trackIDs = await playableTrackIDs(of: source, rules)
         else { return }
         player.reconcile(with: trackIDs)
     }
