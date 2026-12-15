@@ -25,8 +25,7 @@ struct AppIconSection: View {
     @AppStorage(IconChoice.artKey) private var art = IconArt.standard
     @AppStorage(IconChoice.backgroundKey) private var background = IconBackground.standard
     @AppStorage(IconChoice.allArtKey) private var allArt = false
-    @State private var touches = InputSequence<PreviewInput>(
-        [.up, .up, .down, .down, .left, .right, .left, .right, .hold, .tap])
+    @State private var taps = InputSequence<PreviewInput>(Array(repeating: .tap, count: 10))
     @State private var keys = InputSequence<PreviewInput>(
         [.up, .up, .down, .down, .left, .right, .left, .right, .b, .a])
     @FocusState private var focused: Bool
@@ -39,10 +38,7 @@ struct AppIconSection: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 8)
                 .contentShape(Rectangle())
-                // Over the form's scrolling: a vertical swipe here is the preview's.
-                .highPriorityGesture(DragGesture(minimumDistance: 20).onEnded { take(.swipe($0.translation)) })
                 .onTapGesture { take(.tap) }
-                .onLongPressGesture(minimumDuration: 0.5) { take(.hold) }
                 .focusable()
                 .focusEffectDisabled()
                 .focused($focused)
@@ -101,27 +97,17 @@ struct AppIconSection: View {
         .onChange(of: choice) { AppDelegate.shared.showIcon() }
     }
 
-    private func take(_ input: PreviewInput?) {
-        guard let input else { return }
-        // Both, each time: the swipes start either one.
-        let touched = touches.take(input)
+    private func take(_ input: PreviewInput) {
+        // Both, each time: a key between taps starts them over.
+        let tapped = taps.take(input)
         let typed = keys.take(input)
-        if touched || typed, !allArt { withAnimation { allArt = true } }
+        if tapped || typed, !allArt { withAnimation { allArt = true } }
     }
 }
 
-/// What the preview takes: swipes, a hold and a tap, or keys.
+/// What the preview takes: taps, or keys.
 enum PreviewInput: Equatable, Sendable {
-    case up, down, left, right, hold, tap, a, b
-
-    /// A swipe by `translation`, along its longer side.
-    static func swipe(_ translation: CGSize) -> Self {
-        if abs(translation.width) > abs(translation.height) {
-            translation.width < 0 ? .left : .right
-        } else {
-            translation.height < 0 ? .up : .down
-        }
-    }
+    case up, down, left, right, tap, a, b
 
     static func key(_ press: KeyPress) -> Self? {
         switch press.key {
