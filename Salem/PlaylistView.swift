@@ -15,6 +15,8 @@ struct FolderView: View {
     @State private var allEntries: [FolderContents.Entry]?
     @State private var savedQueue: QueueState?
     @State private var query = ""
+    /// In Documents, "On This Mac": the Mac shows it in Finder.
+    @State private var isOnThisDevice = false
 
     private var playingHere: Bool { app.player?.playlist?.source == .folder(folder) }
 
@@ -72,6 +74,13 @@ struct FolderView: View {
                 Menu("More", systemImage: "ellipsis") {
                     AddToPlaylistMenu(addition: .playlist(.folder(folder)))
                     KeepDownloadedToggle(source: .folder(folder))
+                    #if os(macOS)
+                        if isOnThisDevice {
+                            Button("Show in Finder", systemImage: "folder") {
+                                NSWorkspace.shared.open(URL.documentsDirectory.appending(path: folder.path))
+                            }
+                        }
+                    #endif
                 }
             }
         }
@@ -83,8 +92,9 @@ struct FolderView: View {
             let found = try? await database.summary(of: .folder(folder))
             let rules = (try? database.savedPlaylist(for: .folder(folder)))?.rules ?? .appDefaults
             let saved = await app.savedShuffledQueue(of: .folder(folder))
+            let local = (try? await database.source(folder.sourceID))?.kind == .documents
             guard !Task.isCancelled else { return }  // a newer load replaces this one: keep what's shown
-            (contents, summary, self.rules, savedQueue) = (loaded, found, rules, saved)
+            (contents, summary, self.rules, savedQueue, isOnThisDevice) = (loaded, found, rules, saved, local)
         }
         // Shuffled (also from Now Playing) or searched, with subfolders: every track it plays. Kept once loaded, so
         // ending a search or shuffle doesn't load them again; a library change while unused reloads them when needed.
