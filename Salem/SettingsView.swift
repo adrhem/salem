@@ -1,10 +1,9 @@
 import SalemCore
 import SwiftUI
 
-/// Settings (AGENTS.md, UI copy & Settings): Playback, Sync and Visualizer each open their own screen; Appearance is
-/// inline; About last.
+/// Settings (AGENTS.md, UI copy & Settings): Playback, Sync, Visualizer and Appearance each open their own screen;
+/// About last.
 struct SettingsView: View {
-    @AppStorage(Accent.key) private var accent = Accent.red
     @Environment(Navigation.self) private var navigation
 
     var body: some View {
@@ -13,12 +12,7 @@ struct SettingsView: View {
                 NavigationLink("Playback") { PlaybackSettings() }
                 NavigationLink("Sync") { SyncSettings() }
                 NavigationLink("Visualizer") { VisualizerSettings() }
-            }
-            Section("Appearance") {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Accent Color")
-                    AccentPicker(accent: $accent)
-                }
+                NavigationLink("Appearance") { AppearanceSettings() }
             }
             Section("About") {
                 LabeledContent("Version", value: Self.version)

@@ -114,6 +114,17 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
             return true
         }
 
+        /// The Home Screen's icon, as picked in Appearance (plan D36); the system confirms the change in an alert.
+        func showIcon() {
+            let name = IconChoice.current.alternateName
+            guard UIApplication.shared.alternateIconName != name else { return }
+            Task {
+                do { try await UIApplication.shared.setAlternateIconName(name) } catch {
+                    log.error("App icon: \(error)")
+                }
+            }
+        }
+
         /// Another device synced through iCloud (plan D31): this one syncs, woken in the background if needed.
         func application(
             _ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any]
@@ -136,8 +147,16 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
         }
     #else
         /// Before the first window, as on iOS: its views read the player.
-        /// A profile's name on a red tag over the Dock icon while it runs. Drawn, since the Dock's own badge didn't show.
         func applicationDidFinishLaunching(_ notification: Notification) {
+            showIcon()
+        }
+
+        /// The Dock's icon while Salem runs (the app's own once it quits): the one picked in Appearance (plan D36), and
+        /// a profile's name on a red tag over it. Drawn, since the Dock's own badge didn't show.
+        func showIcon() {
+            let choice = IconChoice.current
+            NSApp.applicationIconImage = nil  // the app's own
+            if choice != .standard { NSApp.applicationIconImage = Self.icon(choice) }
             guard let profile = Self.profile else { return }
             let icon = NSApp.applicationIconImage ?? NSImage()
             let side = icon.size.height
@@ -153,6 +172,21 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
                 NSColor.systemRed.setFill()
                 NSBezierPath(roundedRect: capsule, xRadius: capsule.height / 2, yRadius: capsule.height / 2).fill()
                 tag.draw(at: NSPoint(x: capsule.minX + side * 0.05, y: capsule.minY + side * 0.01))
+                return true
+            }
+        }
+
+        /// `choice` as a Mac icon: on macOS's icon grid, a rounded square 824 of 1024 points wide in the middle.
+        private static func icon(_ choice: IconChoice) -> NSImage {
+            NSImage(size: NSSize(width: 512, height: 512), flipped: false) { rect in
+                let square = rect.insetBy(dx: rect.width * 100 / 1024, dy: rect.height * 100 / 1024)
+                let radius = square.width * 0.225
+                let (top, bottom) = choice.background.gradient
+                let colors = [bottom, top].map { NSColor(srgbRed: $0.red, green: $0.green, blue: $0.blue, alpha: 1) }
+                NSGradient(starting: colors[0], ending: colors[1])?.draw(
+                    in: NSBezierPath(roundedRect: square, xRadius: radius, yRadius: radius), angle: 90)
+                let margin = square.width * (1 - IconChoice.artScale) / 2
+                NSImage(named: "IconArt/\(choice.art.rawValue)")?.draw(in: square.insetBy(dx: margin, dy: margin))
                 return true
             }
         }

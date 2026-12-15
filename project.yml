@@ -33,6 +33,8 @@ targets:
         destinationFilters: [iOS]
       - path: Salem/macOS
         destinationFilters: [macOS]
+      # The app icons Appearance offers (plan D36): `make icons` draws them from Art/Icons.
+      - path: build/AppIcons.xcassets
       # Shown in Settings › About › Acknowledgements.
       - path: THIRD_PARTY_NOTICES.md
         buildPhase: resources
@@ -47,6 +49,8 @@ targets:
       # The compiler collects Text("..."), String(localized:) and the like into Localizable.xcstrings; the
       # Info.plist's texts go in InfoPlist.xcstrings (plan D28).
       SWIFT_EMIT_LOC_STRINGS: YES
+      # Every icon in the catalogs as an alternate icon the iPhone and iPad can switch to (plan D36).
+      ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS[sdk=iphone*]: YES
       LOCALIZATION_PREFERS_STRING_CATALOGS: YES
       # iCloud (CloudKit) and its pushes to sync devices everywhere (plan D31). CarPlay in the Simulator only: device
       # signing fails with that entitlement until Apple approves it (plan D11).

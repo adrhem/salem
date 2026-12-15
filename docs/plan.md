@@ -259,6 +259,12 @@ Playing a folder or an album makes it a playlist (rules, queue) but doesn't put 
 - What plays is filtered too: the playing queue is reconciled as after a sync, so an edited cycle (D21) keeps its order and only loses or regains songs. Adding an album or folder to a playlist still adds all of it.
 - Rejected: a Downloaded tab or shelf of its own (a second copy of every view), and a filter per view (one more control on every screen for the same need).
 
+### D36. App icon
+- Several drawings of the icon's cat (and its record), each on a background picked apart from the accent color: Settings › Appearance, a screen of its own now, with the accent color. Each device's own (D15), not synced (D31): the iPhone confirms every change in an alert.
+- The iPhone and iPad switch between alternate icons that ship in the app, one for every drawing and background. As `.icon` files each weighed ~7 MB (the system's renditions for every appearance), ~400 MB for all of them; as flat 1,024 px PNGs ~330 KB, ~20 MB in all, less once the App Store thins the app for a device. So the app's own icon stays an `.icon`, with Liquid Glass, and the others are PNGs: the system tints them for dark and tinted Home Screens, without the glass.
+- `make icons` draws them from the SVGs in `Art/Icons` into an asset catalog under build/, with AppKit, so neither the repo nor CI holds the PNGs or a converter; the colors live in one Swift file that the app and the drawing code share. Every build makes them first, again only when a drawing or a color changed.
+- The Mac has no alternate icons (changing the bundle's would break its signature): the Dock shows the one picked while Salem runs, drawn there with the profile's tag.
+
 ## 2. Phases
 
 Ordered by dependency. Every step leaves something verifiable and a proposed commit message.

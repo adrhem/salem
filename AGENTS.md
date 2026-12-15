@@ -47,6 +47,7 @@ Packages/SalemKit/       # local SPM package, one module per concern
   Sources/SalemSourceHTTP  # the background download session and HTTP helpers every backend shares
   Sources/SalemSource*   # one module per sync backend (WebDAV, Subsonic)
   Tests/<Module>Tests    # one test target per module
+Art/Icons/               # the app icons' drawings (SVG); `make icons` draws them into build/ for every build
 docs/                    # served by GitHub Pages from main; privacy.md is the privacy policy the app links to: keep its path
 ```
 
@@ -96,7 +97,7 @@ Adding a module: create `Sources/<Name>/` and `Tests/<Name>Tests/` with at least
 - Binary options are toggles. Three or more: a menu picker on one row, value on the right; a segmented control only when seeing every option at once matters.
 - iOS and Apple Music conventions aren't explained (Shuffle, Repeat Off/All/One).
 - Don't describe the UI ("tap the Rules button"); name the destination: "in Rules".
-- Settings order: Playback, Sync and Visualizer, each a row to its own screen; then Appearance inline; About last.
+- Settings order: Playback, Sync, Visualizer and Appearance, each a row to its own screen; About last.
 
 ## Now Playing layout
 
@@ -147,3 +148,4 @@ Reasons in [docs/plan.md](docs/plan.md), under the same number.
 | D33 | A file opened in place plays without joining the library (a hidden `opened` source, left out of every list, plays, the cache and sync; only the last opened kept); a copy handed over (share sheet, AirDrop) joins it in `Received`. |
 | D34 | Mac import: music dropped on the window or chosen in File › Import Music… goes into Documents in its folders, copied or moved as the user picks; an `.m3u`/`.m3u8` becomes a custom playlist of what it lists, matched in Documents by the end of its paths; what it lists elsewhere is copied in from Music and Downloads (read-only entitlements). |
 | D35 | Downloaded Only: one app-wide switch (Library's ··· on the iPhone and iPad, View on the Mac, CarPlay follows) hides what isn't on the device, the cache's files counting as on it; custom playlists stay listed; what plays is filtered too. |
+| D36 | App icon: a drawing on a background, picked apart in Settings › Appearance, each device's own; the app's own icon an `.icon`, the others flat PNGs that `make icons` draws from `Art/Icons` into build/; on the Mac, the Dock's while Salem runs. |
