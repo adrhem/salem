@@ -155,6 +155,11 @@ private struct AppCommands: Commands {
         CommandGroup(after: .newItem) {
             Button("Sync Library") { Task { await app.refresh() } }
                 .keyboardShortcut("r")
+            #if os(macOS)
+                Button("Import Music\u{2026}") { navigation?.choosingMusic = true }
+                    .keyboardShortcut("o")
+                    .disabled(navigation == nil)
+            #endif
         }
     }
 }

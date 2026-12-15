@@ -20,6 +20,46 @@
         }
       }
     },
+    "“%@”: %lld songs not found" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "“%1$@”: %2$lld song not found"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "“%1$@”: %2$lld songs not found"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "“%1$@”: %2$lld canción no encontrada"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "“%1$@”: %2$lld canciones no encontradas"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "#" : {
       "shouldTranslate" : false
     },
@@ -1010,6 +1050,16 @@
         }
       }
     },
+    "Copying keeps the originals and may double the space your music takes." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copiar conserva los originales y puede duplicar el espacio que ocupa tu música."
+          }
+        }
+      }
+    },
     "Couldn't be stored without changing the audio." : {
       "localizations" : {
         "es" : {
@@ -1026,6 +1076,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No se pudo importar"
+          }
+        }
+      }
+    },
+    "Couldn’t Import Everything" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo importar todo"
           }
         }
       }
@@ -1552,12 +1612,32 @@
         }
       }
     },
+    "Import %lld Items?" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Importar %lld elementos?"
+          }
+        }
+      }
+    },
     "Import Library…" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Importar biblioteca…"
+          }
+        }
+      }
+    },
+    "Import Music…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importar música…"
           }
         }
       }
@@ -1920,6 +2000,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Más escuchadas · %@"
+          }
+        }
+      }
+    },
+    "Move" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mover"
           }
         }
       }

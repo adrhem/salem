@@ -79,6 +79,7 @@ struct MacRoot: View {
         }
         .toolbar(removing: .title)  // the sidebar says where you are; the toolbar holds the player
         .frame(minWidth: 960, minHeight: 600)  // the toolbar's player and the inspector beside the content
+        .modifier(ImportsMusic())  // music dropped anywhere in the window, or File › Import Music…
         .onAppear { app.openWindow = openWindow }  // for the menu bar icon's menu
     }
 

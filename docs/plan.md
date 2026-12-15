@@ -246,6 +246,12 @@ Playing a folder or an album makes it a playlist (rules, queue) but doesn't put 
 - Played through the library's own machinery, so gapless, ReplayGain, Now Playing, the lock screen and CarPlay all work: the files are imported into a hidden `opened` source and played as its folder. That source is left out of every list (Sources, Albums, Search, folders, Recent, the shelf), of plays, of the cache and of sync between devices; a track also in the library keeps its place there. Only what was opened last is kept: opening others replaces it, and the next sweep deletes what nothing else uses.
 - Rejected: a player beside the library's for stray files (a second Now Playing, lock screen and queue to keep in step); leaving it to Quick Look (the Mac would never open music in Salem).
 
+### D34. Importing music on the Mac
+- A Mac user whose music sits in a folder, not on a server, needs a way in that isn't finding Documents in Finder (D30 keeps the Mac on Sources, and Documents is one). Dropping files or folders anywhere on the window, or File › Import Music… (⌘O), puts them in Documents with their folders, which become folder playlists, and scans it.
+- Copy or move is asked each time. Copying keeps the originals, so the music may take twice the space (on the same APFS volume a copy is a clone and takes none until edited); moving leaves it only in Salem's container.
+- An `.m3u`/`.m3u8` becomes a custom playlist: its entries, absolute or relative to where it was made (Music's exports, Windows paths), are matched to Documents by the end of their paths, the most folders in common winning, case and Unicode form aside. Songs not found are counted, not guessed. Music's library XML is left out.
+- Rejected: reading a folder in place (D30), and copying files opened in place (D33).
+
 ## 2. Phases
 
 Ordered by dependency. Every step leaves something verifiable and a proposed commit message.
