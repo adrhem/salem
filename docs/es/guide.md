@@ -37,7 +37,7 @@ música.
   cuenta como datos celulares.
 
 Sin conexión, las canciones que no están en el dispositivo se ven atenuadas y se saltan. Para ver solo lo que está
-aquí, activa **Solo descargadas** en el menú **···** de Biblioteca (en el Mac, en el menú View): los álbumes, las
+aquí, activa **Solo descargadas** en el menú **···** de Biblioteca (en el Mac, en el menú Visualización): los álbumes, las
 carpetas, la búsqueda y lo que suena dejan fuera todo lo demás. Las canciones en caché cuentan, porque también suenan
 sin conexión.
 

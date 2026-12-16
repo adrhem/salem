@@ -21,7 +21,7 @@ jobs:
     needs: check
     runs-on: xcode-27
     timeout-minutes: 45
-    # The only job that writes: it uploads to the release.
+    # Writes to the release; `site` writes to Pages.
     permissions:
       contents: write
     env:

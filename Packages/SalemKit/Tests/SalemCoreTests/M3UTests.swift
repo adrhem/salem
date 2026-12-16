@@ -36,4 +36,12 @@ struct M3UTests {
                     "/Users/a/Music/Missing.flac",
                 ], among: paths) == ["Albums/B/01 Intro.flac", "Albums/B/02 Song.flac", "Caf\u{E9}/x.m4a", nil])
     }
+
+    /// Two paths as close to an entry are a guess, not a match; and a match can need more than the file's name.
+    @Test func aTieOrTooLittleInCommonIsNoMatch() {
+        let paths = ["A/CD1/01.flac", "B/CD1/01.flac", "Rock/Intro.mp3"]
+        #expect(
+            M3U.match(["X/CD1/01.flac", "/Users/a/Music/Jazz/Intro.mp3"], among: paths) == [nil, "Rock/Intro.mp3"])
+        #expect(M3U.match(["/Users/a/Music/Jazz/Intro.mp3"], among: paths, minimum: 2) == [nil])
+    }
 }

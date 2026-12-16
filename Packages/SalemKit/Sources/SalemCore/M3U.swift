@@ -18,19 +18,24 @@ public enum M3U {
         }
     }
 
-    /// For each entry, the one of `paths` it names, or nil: the path with the most trailing folders in common, its
-    /// file's name at least, case and Unicode form aside. Only the end is compared: an entry is absolute, or relative
-    /// to where the playlist was, never to where its music is now.
-    public static func match(_ entries: [String], among paths: [String]) -> [String?] {
+    /// For each entry, the one of `paths` it names, or nil: the path with the most trailing components in common, at
+    /// least `minimum` (1, the file's name), case and Unicode form aside; nil when two paths tie for it, rather than a
+    /// guess. Only the end is compared: an entry is absolute, or relative to where the playlist was, never to where its
+    /// music is now.
+    public static func match(_ entries: [String], among paths: [String], minimum: Int = 1) -> [String?] {
         let byName = Dictionary(grouping: paths) { components($0).last ?? "" }
         return entries.map { entry in
             let wanted = components(entry)
-            var best: (path: String, common: Int)?
+            var best: (path: String?, common: Int) = (nil, minimum - 1)
             for path in byName[wanted.last ?? ""] ?? [] {
                 let common = zip(wanted.reversed(), components(path).reversed()).prefix { $0 == $1 }.count
-                if common > best?.common ?? 0 { best = (path, common) }
+                if common > best.common {
+                    best = (path, common)
+                } else if common == best.common {
+                    best.path = nil  // a tie
+                }
             }
-            return best?.path
+            return best.path
         }
     }
 

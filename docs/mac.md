@@ -9,8 +9,9 @@ Drag songs or folders onto Salem's window, or use **File › Import Music…** (
 (the originals stay, so your music may take twice the space) or **move** them into its own folder. Folders keep their
 names and become folder playlists.
 
-A playlist file (`.m3u` or `.m3u8`, as Music exports them) becomes one of your playlists. Its songs are found in what
-you imported, by the end of their paths; one it lists in your Music or Downloads folder is copied in with it.
+A playlist file (`.m3u` or `.m3u8`, as Music exports them) becomes one of your playlists, of the songs imported with it
+or already in Salem under the same folder and name; one it lists in your Music or Downloads folder is copied in with
+it. Importing a folder that's already there adds what's new to it.
 
 Everything imported shows up as **On This Mac**. Its **···** menu opens any of its folders in Finder.
 

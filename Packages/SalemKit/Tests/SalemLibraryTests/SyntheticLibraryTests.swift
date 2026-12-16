@@ -60,6 +60,9 @@ struct LibraryBenchmark {
         let albums = try await library.albums()
         await time("album list (\(albums.count) albums)") { _ = try? await library.albums() }
         await time("album tracks") { _ = try? await library.tracks(of: albums[albums.count / 2].id) }
+        await time("album list, Downloaded Only") { _ = try? await library.albums(downloadedOnly: true) }
+        // After every library change, a download on demand included (plan D25).
+        await time("kept indirectly") { _ = try? await library.keptIndirectly() }
         // As typed: one letter matches most of the library; then narrower, accent-free and two-word searches.
         for text in ["c", "cora", "corazon", "corazon amb", "zzz"] {
             let found = try await library.search(text)

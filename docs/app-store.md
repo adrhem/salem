@@ -54,7 +54,7 @@ Código abierto con licencia MIT.
 - **Category:** Music.
 - **Platforms:** iPhone, iPad and Mac, one record with the same bundle ID (universal purchase).
 - **Support URL:** https://github.com/adrhem/salem/issues
-- **Privacy policy URL:** https://adrhem.github.io/salem/privacy (GitHub Pages serves `docs/` from `main`)
+- **Privacy policy URL:** https://adrhem.github.io/salem/privacy (the website, published from `docs/` with each release, plan D37)
 - **Copyright:** 2026 Adrián Hernández
 - **Age rating:** every questionnaire answer is No or None.
 - **Content rights:** no third-party content: Salem ships no music, and plays only what the user syncs from servers they control.

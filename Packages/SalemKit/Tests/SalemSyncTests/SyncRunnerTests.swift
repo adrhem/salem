@@ -7,13 +7,13 @@ import Testing
 
 @testable import SalemSync
 
-/// The runner against an in-memory server and database, with real blob and artwork stores in a temporary folder.
 /// Downloads' badge counts the files left to download, never those whose tags are being read.
 @Test func filesLeftCountsDownloadsOnly() {
     #expect(SyncRunner.Progress(files: 2, totalFiles: 5).filesLeft == 3)
     #expect(SyncRunner.Progress(files: 2, totalFiles: 5, readingTags: true).filesLeft == 0)
 }
 
+/// The runner against an in-memory server and database, with real blob and artwork stores in a temporary folder.
 struct SyncRunnerTests {
     let server = FakeRemote()
     let library: LibraryScanner

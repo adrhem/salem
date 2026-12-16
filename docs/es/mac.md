@@ -6,13 +6,13 @@ propia ventana.
 
 ## Importar música
 
-Arrastra canciones o carpetas a la ventana de Salem, o usa **File › Import Music…** (⌘O). Salem pregunta si
+Arrastra canciones o carpetas a la ventana de Salem, o usa **Archivo › Importar música…** (⌘O). Salem pregunta si
 **copiarlas** (los originales se quedan, así que tu música puede ocupar el doble) o **moverlas** a su propia carpeta.
 Las carpetas conservan su nombre y se vuelven playlists de carpeta.
 
-Un archivo de playlist (`.m3u` o `.m3u8`, como los exporta Música) se vuelve una de tus playlists. Sus canciones se
-buscan en lo que importaste, por el final de sus rutas; una que esté en tu carpeta Música o Descargas se copia con
-ella.
+Un archivo de playlist (`.m3u` o `.m3u8`, como los exporta Música) se vuelve una de tus playlists, con las canciones
+importadas con él o que ya están en Salem con la misma carpeta y nombre; una que esté en tu carpeta Música o Descargas
+se copia con ella. Importar una carpeta que ya está agrega lo nuevo a ella.
 
 Todo lo importado aparece en **En esta Mac**. Su menú **···** abre cualquiera de sus carpetas en el Finder.
 
