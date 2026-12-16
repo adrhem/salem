@@ -187,6 +187,7 @@ dmg: generate ## Notarized Mac disk image and its SHA-256, for a GitHub release 
 	rm -f build/dmg/*.plist build/dmg/*.log
 	ln -s /Applications build/dmg/Applications  # drag Salem onto it
 	hdiutil create -volname Salem -srcfolder build/dmg -format UDZO -fs APFS $(DMG)
+	codesign --sign "Developer ID Application" --timestamp $(DMG)  # Gatekeeper assesses the downloaded image too
 	xcrun notarytool submit $(DMG) $(NOTARY_AUTH) --wait
 	xcrun stapler staple $(DMG)
 	cd build && shasum -a 256 Salem.dmg > Salem.dmg.sha256 && cat Salem.dmg.sha256
