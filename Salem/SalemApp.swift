@@ -131,7 +131,7 @@ private struct AppCommands: Commands {
                 .disabled(idle)
             }
         }
-        // View: Back, and the grid's zoom on the Mac.
+        // View: Back, and the grid's zoom and Downloaded Only on the Mac.
         CommandGroup(before: .toolbar) {
             Button("Back") { navigation?.back() }
                 .keyboardShortcut("[")
@@ -143,6 +143,8 @@ private struct AppCommands: Commands {
                 Button("Zoom Out") { gridCoverWidth = GridZoom.zoom(gridCoverWidth, by: -1) }
                     .keyboardShortcut("-")
                     .disabled(!GridZoom.canZoom(gridCoverWidth, by: -1))
+                Divider()
+                Toggle("Downloaded Only", isOn: Bindable(app).downloadedOnly)
             #endif
             Divider()
         }
@@ -155,6 +157,11 @@ private struct AppCommands: Commands {
         CommandGroup(after: .newItem) {
             Button("Sync Library") { Task { await app.refresh() } }
                 .keyboardShortcut("r")
+            #if os(macOS)
+                Button("Import Music\u{2026}") { navigation?.choosingMusic = true }
+                    .keyboardShortcut("o")
+                    .disabled(navigation == nil)
+            #endif
         }
     }
 }

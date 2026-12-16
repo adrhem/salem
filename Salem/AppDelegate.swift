@@ -38,11 +38,21 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
     private(set) var hiddenFromAlbums: Set<Folder> = []
     /// The tracks only on their server (plan D25), loaded with the library: views dim those out of reach.
     private(set) var notDownloaded: Set<TrackID> = []
+    /// Downloaded Only (plan D35): lists and what plays leave out what isn't on this device. This device's (D15).
+    var downloadedOnly = UserDefaults.salem.bool(forKey: AppDelegate.downloadedOnlyKey) {
+        didSet {
+            UserDefaults.salem.set(downloadedOnly, forKey: Self.downloadedOnlyKey)
+            Task { await libraryChanged() }  // views reload, and the queue playing follows
+        }
+    }
+    static let downloadedOnlyKey = "library.downloadedOnly"
     /// The playlists on the Playlists shelf (plan D20), loaded at launch.
     private(set) var listed: Set<PlaylistSource> = []
     /// The folders, albums and custom playlists kept downloaded from the library (plan D25), and the folders each
     /// server keeps (Sources): what menus and lists show as kept.
     var kept: Set<PlaylistSource> = []
+    /// What's kept with other playlists kept, though not itself: an album in a kept folder, a folder of kept albums.
+    var keptIndirectly: Set<PlaylistSource> = []
     var serversKeptFolders: [SourceID: [RemotePath]] = [:]
     /// The Playlists shelf: custom playlists and the folders added to it, the latest played first.
     private(set) var shelfPlaylists: [PlaylistSummary] = []
@@ -104,6 +114,17 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
             return true
         }
 
+        /// The Home Screen's icon, as picked in Appearance (plan D36); the system confirms the change in an alert.
+        func showIcon() {
+            let name = IconChoice.current.alternateName
+            guard UIApplication.shared.alternateIconName != name else { return }
+            Task {
+                do { try await UIApplication.shared.setAlternateIconName(name) } catch {
+                    log.error("App icon: \(error)")
+                }
+            }
+        }
+
         /// Another device synced through iCloud (plan D31): this one syncs, woken in the background if needed.
         func application(
             _ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any]
@@ -126,8 +147,16 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
         }
     #else
         /// Before the first window, as on iOS: its views read the player.
-        /// A profile's name on a red tag over the Dock icon while it runs. Drawn, since the Dock's own badge didn't show.
         func applicationDidFinishLaunching(_ notification: Notification) {
+            showIcon()
+        }
+
+        /// The Dock's icon while Salem runs (the app's own once it quits): the one picked in Appearance (plan D36), and
+        /// a profile's name on a red tag over it. Drawn, since the Dock's own badge didn't show.
+        func showIcon() {
+            let choice = IconChoice.current
+            NSApp.applicationIconImage = nil  // the app's own
+            if choice != .standard { NSApp.applicationIconImage = Self.icon(choice) }
             guard let profile = Self.profile else { return }
             let icon = NSApp.applicationIconImage ?? NSImage()
             let side = icon.size.height
@@ -143,6 +172,21 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
                 NSColor.systemRed.setFill()
                 NSBezierPath(roundedRect: capsule, xRadius: capsule.height / 2, yRadius: capsule.height / 2).fill()
                 tag.draw(at: NSPoint(x: capsule.minX + side * 0.05, y: capsule.minY + side * 0.01))
+                return true
+            }
+        }
+
+        /// `choice` as a Mac icon: on macOS's icon grid, a rounded square 824 of 1024 points wide in the middle.
+        private static func icon(_ choice: IconChoice) -> NSImage {
+            NSImage(size: NSSize(width: 512, height: 512), flipped: false) { rect in
+                let square = rect.insetBy(dx: rect.width * 100 / 1024, dy: rect.height * 100 / 1024)
+                let radius = square.width * 0.225
+                let (top, bottom) = choice.background.gradient
+                let colors = [bottom, top].map { NSColor(srgbRed: $0.red, green: $0.green, blue: $0.blue, alpha: 1) }
+                NSGradient(starting: colors[0], ending: colors[1])?.draw(
+                    in: NSBezierPath(roundedRect: square, xRadius: radius, yRadius: radius), angle: 90)
+                let margin = square.width * (1 - IconChoice.artScale) / 2
+                NSImage(named: "IconArt/\(choice.art.rawValue)")?.draw(in: square.insetBy(dx: margin, dy: margin))
                 return true
             }
         }
@@ -621,22 +665,37 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
     }
 
     /// The tracks of `addition`: a folder's as it plays (with its subfolders or not), an album's in disc order, a
-    /// custom playlist's all of them, even those not on this iPhone, unless `playable`.
+    /// custom playlist's all of them, even those not on this iPhone; whatever Downloaded Only hides. With `playable`,
+    /// what it plays.
     private func trackIDs(of addition: Addition, playable: Bool = false) async -> [TrackID] {
         switch addition {
         case .tracks(let ids): return ids
         case .playlist(let source):
             guard let database = scanner?.database else { return [] }
-            if case .custom = source, !playable { return (try? await database.customTrackIDs(of: source)) ?? [] }
+            if playable { return await playableTrackIDs(of: source) ?? [] }
+            if case .custom = source { return (try? await database.customTrackIDs(of: source)) ?? [] }
             let rules = (try? database.savedPlaylist(for: source))?.rules ?? .appDefaults
             return (try? await database.trackIDs(of: source, includeSubfolders: rules.includeSubfolders)) ?? []
         }
     }
 
+    /// What the playlist of `source` plays now, per its rules (subfolders or not, plan D10), and with Downloaded Only
+    /// only what's on this device (plan D35); nil if it's gone.
+    func playableTrackIDs(of source: PlaylistSource, _ rules: PlaybackRules? = nil) async -> [TrackID]? {
+        guard let database = scanner?.database else { return nil }
+        let rules = rules ?? (try? database.savedPlaylist(for: source))?.rules ?? .appDefaults
+        return try? await database.trackIDs(of: source, includeSubfolders: rules.includeSubfolders)?.filter(lists)
+    }
+
+    /// Whether views list `track`: every one, or with Downloaded Only those on this device (plan D35).
+    func lists(_ track: TrackID) -> Bool {
+        !downloadedOnly || !notDownloaded.contains(track)
+    }
+
     private func reloadPlaylists() async {
         guard let database = scanner?.database else { return }
         listed = (try? await database.listedSources()) ?? []
-        shelfPlaylists = (try? await database.listedPlaylists()) ?? []
+        shelfPlaylists = (try? await database.listedPlaylists(downloadedOnly: downloadedOnly)) ?? []
     }
 
     func renamePlaylist(_ source: PlaylistSource, to name: String) async {
@@ -900,8 +959,7 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
 
     /// Hands the playing queue its playlist's tracks as they are now, if `source` is what's playing.
     private func reconcilePlayer(with source: PlaylistSource, _ rules: PlaybackRules) async {
-        guard let player, player.playlist?.source == source,
-            let trackIDs = try? await scanner?.database.trackIDs(of: source, includeSubfolders: rules.includeSubfolders)
+        guard let player, player.playlist?.source == source, let trackIDs = await playableTrackIDs(of: source, rules)
         else { return }
         player.reconcile(with: trackIDs)
     }

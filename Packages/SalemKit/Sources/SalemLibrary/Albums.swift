@@ -80,6 +80,12 @@ extension Track {
     /// SQL over `track`: whether it's in the library, not only a file opened to play (plan D33).
     static let inLibrary =
         "EXISTS (SELECT 1 FROM syncEntry e WHERE e.blobID = track.blobID AND e.sourceID NOT IN \(Source.openedIDs))"
+
+    /// SQL over `table`, which has a `blobID`: with Downloaded Only, whether its file is on this device (plan D35);
+    /// cached ones count, as they play offline too. Always true without it.
+    static func downloaded(_ only: Bool, in table: String = "track") -> String {
+        only ? "EXISTS (SELECT 1 FROM blob WHERE blob.id = \(table).blobID AND blob.stored)" : "TRUE"
+    }
 }
 
 extension LibraryDatabase {
@@ -120,9 +126,12 @@ extension LibraryDatabase {
         }
     }
 
-    /// Every album, by artist then title unless `order` says otherwise.
-    public func albums(_ order: AlbumOrder = .artist) async throws -> [Album] {
-        try await writer.read { try Album.fetchAll($0, sql: Album.sql(order: order)) }
+    /// Every album, by artist then title unless `order` says otherwise; with `downloadedOnly`, of the tracks on this
+    /// device (plan D35).
+    public func albums(_ order: AlbumOrder = .artist, downloadedOnly: Bool = false) async throws -> [Album] {
+        try await writer.read {
+            try Album.fetchAll($0, sql: Album.sql(where: Track.downloaded(downloadedOnly), order: order))
+        }
     }
 
     /// An album's tracks in disc and track order, tracks without a number last: its playlist, `.album(id:)`

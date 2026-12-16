@@ -22,7 +22,9 @@ struct MacRoot: View {
                 ForEach(Shelf.allCases, id: \.self) { shelf in
                     Label(shelf.title, systemImage: shelf.systemImage).tag(AppTab.shelf(shelf))
                 }
-                Label("Downloads", systemImage: "arrow.down.circle").tag(AppTab.downloads)
+                Label("Downloads", systemImage: "arrow.down.circle")
+                    .badge(app.sync?.pendingDownloads ?? 0)
+                    .tag(AppTab.downloads)  // last: after it, the badge hid the tag from the selection
                 Label("Sources", systemImage: "externaldrive").tag(AppTab.sources)
                 Section {
                     // Always listed, unlike on the shelf, where it waits for a first play (plan D23).
@@ -78,6 +80,7 @@ struct MacRoot: View {
         }
         .toolbar(removing: .title)  // the sidebar says where you are; the toolbar holds the player
         .frame(minWidth: 960, minHeight: 600)  // the toolbar's player and the inspector beside the content
+        .modifier(ImportsMusic())  // music dropped anywhere in the window, or File › Import Music…
         .onAppear { app.openWindow = openWindow }  // for the menu bar icon's menu
     }
 

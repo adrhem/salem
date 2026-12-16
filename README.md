@@ -2,6 +2,8 @@
 
 A music player for iPhone, iPad and Mac, for people who keep their own music: a big, well-tagged library on a server at home, played as playlists that each behave their own way.
 
+**Website, guide and FAQ:** [adrhem.github.io/salem](https://adrhem.github.io/salem/) ([en español](https://adrhem.github.io/salem/es/)).
+
 <p align="center">
   <img src="docs/demo.gif" width="700" alt="Salem running on iPhone, iPad and Mac: the album library, Now Playing with cover art, a spectrum visualizer and synced lyrics, an artist's albums, and the Mac window with its sidebar, inspector and a Most Played track list.">
 </p>
@@ -108,9 +110,9 @@ Then, once:
 
 `make device` builds, installs and launches the app on the first connected iPhone or iPad (`DEVICE=<UDID>` picks another; `xcrun devicectl list devices` lists them). The first run registers the device on the team and creates the development certificate and profile. After that the device can also be reached over Wi-Fi. `make mac` signs the same way, with a profile it makes and registering the Mac on its first run.
 
-### Editor setup (VS Code)
+### Editor setup
 
-Install the recommended Swift extension. SourceKit-LSP understands `Packages/SalemKit` on its own; for the app target it needs xcode-build-server. Run `make lsp` once (it builds, then writes `Salem/buildServer.json`), then *Swift: Restart LSP Server*. The file must live in `Salem/`: at the repo root it would also claim the package's files, and `Package.swift` and the tests would show "No such module" errors. Completions for the app come from the last build, so build again after adding files or modules. That build's platform wins: the Mac's own files (`Salem/macOS/`) resolve after `make mac`, iOS-only ones such as `CarPlay.swift` after `make build`.
+Any editor that speaks SourceKit-LSP works: Zed (its Swift extension), VS Code (the recommended Swift extension), Neovim and others. SourceKit-LSP understands `Packages/SalemKit` on its own; for the app target it needs xcode-build-server. Run `make lsp` once (it builds, then writes `Salem/buildServer.json`), then restart the language server (Zed: *editor: restart language server*; VS Code: *Swift: Restart LSP Server*). The file must live in `Salem/`: at the repo root it would also claim the package's files, and `Package.swift` and the tests would show "No such module" errors. Completions for the app come from the last build, so build again after adding files or modules. That build's platform wins: the Mac's own files (`Salem/macOS/`) resolve after `make mac`, iOS-only ones such as `CarPlay.swift` after `make build`.
 
 ### Adding a language
 

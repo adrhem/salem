@@ -29,6 +29,14 @@ public final class SyncCenter {
     /// What each source is doing; a source that's idle isn't in it.
     public private(set) var states: [SourceID: State] = [:]
     public private(set) var outcomes: [SourceID: Outcome] = [:]
+    /// The files the syncs running still have to download: the badge on Downloads. A server waiting its turn, or still
+    /// listing, adds its files once its downloads are planned.
+    public var pendingDownloads: Int {
+        states.values.reduce(0) { sum, state in
+            guard case .syncing(let progress?) = state else { return sum }
+            return sum + progress.filesLeft
+        }
+    }
     /// The only connection is cellular data or a hotspot: with `wifiOnly`, servers wait for Wi-Fi.
     public private(set) var isOnlyExpensiveNetwork = false {
         didSet { if isOnlyExpensiveNetwork != oldValue { onAvailabilityChanged?() } }

@@ -23,7 +23,7 @@ Music is synced from a server the user controls (WebDAV; Subsonic next) and alwa
 
 - macOS with Xcode 27 or later, plus its Metal Toolchain for the visualizer's shader (`make metal`, once)
 - [XcodeGen](https://github.com/yonaskolb/XcodeGen): `brew install xcodegen`
-- Editor setup (VS Code, xcode-build-server): README.
+- Editor setup (any SourceKit-LSP editor, xcode-build-server): README.
 
 ## Agent tooling
 
@@ -47,7 +47,8 @@ Packages/SalemKit/       # local SPM package, one module per concern
   Sources/SalemSourceHTTP  # the background download session and HTTP helpers every backend shares
   Sources/SalemSource*   # one module per sync backend (WebDAV, Subsonic)
   Tests/<Module>Tests    # one test target per module
-docs/                    # served by GitHub Pages from main; privacy.md is the privacy policy the app links to: keep its path
+Art/Icons/               # the app icons' drawings (SVG); `make icons` draws them into build/ for every build
+docs/                    # the website (VitePress, plan D37), published with each release; privacy.md is the privacy policy the app links to: keep its path
 ```
 
 Dependency direction: `Core` ← `Library` ← `Playback` and `Sync`; `Core` ← `SourceHTTP` ← `Source*`. A backend sees only the `RemoteSource` contract in `Core`. Logic that matters belongs in `SalemKit`, never in the app target.
@@ -70,6 +71,7 @@ make test-subsonic SUBSONIC=http://<user>:<password>@<host>:<port>  # the Subson
 make format                      # swift format in place
 make strings-export LANG=es      # sync the String Catalogs with the code; an XLIFF for translators (make strings-import reads it back)
 make check                       # lint + test + test-sim + mac: run before proposing a commit (CI runs the same)
+make site                        # preview the website (docs/) as you edit it; needs Node
 ```
 
 Simulator targets accept `SIM="<device name or UDID>"` (default `iPhone 18 Pro`).
@@ -96,7 +98,7 @@ Adding a module: create `Sources/<Name>/` and `Tests/<Name>Tests/` with at least
 - Binary options are toggles. Three or more: a menu picker on one row, value on the right; a segmented control only when seeing every option at once matters.
 - iOS and Apple Music conventions aren't explained (Shuffle, Repeat Off/All/One).
 - Don't describe the UI ("tap the Rules button"); name the destination: "in Rules".
-- Settings order: Playback, Sync and Visualizer, each a row to its own screen; then Appearance inline; About last.
+- Settings order: Playback, Sync, Visualizer and Appearance, each a row to its own screen; About last.
 
 ## Now Playing layout
 
@@ -145,3 +147,7 @@ Reasons in [docs/plan.md](docs/plan.md), under the same number.
 | D31 | Sync between devices: a `.salem` package (a zip of JSON parts) by file, a WebDAV folder or iCloud (CloudKit, one record per device holding its package); each device writes only its own and picks what it syncs: servers, playlists, plays, playback state (off by default), settings; Export and Import carry everything; never music, passwords or per-device settings (Keep Downloaded among them); latest change wins (stamped where it's written), deletions included, a custom playlist as a whole; plays summed per device. |
 | D32 | Distribution: Mac alphas as a notarized `.dmg` (Developer ID) and its SHA-256 on GitHub pre-releases, built by CI when a `v*` tag is pushed; full releases once the App Store approves the app and Apple the CarPlay entitlement. |
 | D33 | A file opened in place plays without joining the library (a hidden `opened` source, left out of every list, plays, the cache and sync; only the last opened kept); a copy handed over (share sheet, AirDrop) joins it in `Received`. |
+| D34 | Mac import: music dropped on the window or chosen in File › Import Music… goes into Documents in its folders (merged into one already there), copied or moved as the user picks; an `.m3u`/`.m3u8` becomes a custom playlist of what it lists: what came with it, where it went, else Documents by the end of its paths, never a tie; what it lists elsewhere is copied in from Music and Downloads (read-only entitlements). |
+| D35 | Downloaded Only: one app-wide switch (Library's ··· on the iPhone and iPad, View on the Mac, CarPlay follows) hides what isn't on the device, the cache's files counting as on it; custom playlists stay listed; what plays is filtered too. |
+| D36 | App icon: a drawing on a background, picked apart in Settings › Appearance, each device's own; the app's own icon an `.icon`, the others flat PNGs that `make icons` draws from `Art/Icons` into build/; on the Mac, the Dock's while Salem runs. |
+| D37 | Website: `docs/` built with VitePress (MIT, pinned in `docs/package.json`; site tooling, not in the app), English and Spanish, local search; GitHub Pages publishes it with each release; the plan and the App Store notes stay out of it. |

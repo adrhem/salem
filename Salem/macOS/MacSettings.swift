@@ -24,6 +24,7 @@ struct MacSettings: View {
                 Form {
                     LabeledContent("Accent Color") { AccentPicker(accent: $accent).frame(width: 320) }
                     Toggle("Show in Menu Bar", isOn: $showsInMenuBar)
+                    AppIconSection()
                 }
             }
         }

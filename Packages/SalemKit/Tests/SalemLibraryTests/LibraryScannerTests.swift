@@ -391,6 +391,80 @@ struct LibraryScannerTests {
         #expect(Set(try await scanner.cachedTracks().map(\.id)) == ["alb", "loose"])
     }
 
+    /// Keep Downloaded both ways: an album or custom playlist all inside a kept folder is kept with it, and a folder
+    /// all in kept albums is kept with them; one partly outside isn't, and nothing is kept by itself.
+    @Test func whatsKeptWithOthersIsKeptIndirectly() async throws {
+        let database = scanner.database
+        let server = try await database.writer.write { db in
+            var server = Source(kind: .webdav, name: "S", url: URL(string: "https://s"), folders: ["Live"])
+            try server.insert(db)
+            return server.id!
+        }
+        try await database.writer.write { db in
+            for (id, path, album) in [
+                ("a1", "Live/A/1.flac", "A"), ("a2", "Live/A/2.flac", "A"), ("b", "Live/b.flac", "B"),
+            ] {
+                try Blob(id: id, size: 100, fileExtension: "m4a").insert(db)
+                try Track(blobID: id, album: album, duration: 1).insert(db)
+                try SyncEntry(sourceID: server, path: path, size: 100, modified: .now, blobID: id).insert(db)
+            }
+        }
+        let album = PlaylistSource.album(
+            id: try #require(
+                try await database.writer.read {
+                    try String.fetchOne($0, sql: "SELECT albumKey FROM track WHERE blobID = 'a1'")
+                }))
+        let inside = try database.createPlaylist(named: "Inside").source
+        try database.add(["a1", "a2"], to: inside)
+        let across = try database.createPlaylist(named: "Across").source
+        try database.add(["a1", "b"], to: across)
+        #expect(try await database.keptIndirectly() == [])
+
+        let folder = PlaylistSource.folder(sourceID: server, path: "Live/A")
+        try database.setKept(true, folder)
+        #expect(try await database.keptIndirectly() == [album, inside])
+
+        try database.setKept(false, folder)
+        try database.setKept(true, album)
+        #expect(try await database.keptIndirectly() == [folder])  // not "Live", which holds "b" too
+    }
+
+    /// Downloaded Only (plan D35): an album, artist, folder or source with nothing on this device is left out, and one
+    /// partly here lists and counts only what is; search finds only that.
+    @Test func downloadedOnlyLeavesOutWhatIsntHere() async throws {
+        let database = scanner.database
+        let server = try await database.writer.write { db in
+            var server = Source(kind: .webdav, name: "S", url: URL(string: "https://s"), folders: [""])
+            try server.insert(db)
+            return server.id!
+        }
+        try await database.writer.write { db in
+            for (id, path, album, stored) in [
+                ("a1", "A/1.flac", "Alpha", true), ("a2", "A/2.flac", "Alpha", false), ("b", "B/1.flac", "Beta", false),
+            ] {
+                try Blob(id: id, size: 100, fileExtension: "m4a", stored: stored).insert(db)
+                try Track(blobID: id, title: "Song \(id)", artist: album, album: album, duration: 1).insert(db)
+                try SyncEntry(sourceID: server, path: path, size: 100, modified: .now, blobID: id).insert(db)
+            }
+        }
+        #expect(try await database.albums().map(\.title) == ["Alpha", "Beta"])
+        #expect(try await database.albums(downloadedOnly: true).map(\.trackCount) == [1])
+        #expect(try await database.artists(downloadedOnly: true).map(\.name) == ["Alpha"])
+        let top = try await database.contents(of: Folder(sourceID: server, path: ""), downloadedOnly: true)
+        #expect(top.folders == ["A"] && top.playlist == ["a1"])
+        #expect(
+            try await database.contents(of: Folder(sourceID: server, path: "A"), downloadedOnly: true).tracks.count == 1
+        )
+        #expect(try await database.summary(of: .folder(sourceID: server, path: "B"), downloadedOnly: true) == nil)
+        #expect(try await database.search("song", downloadedOnly: true).tracks.map(\.blobID) == ["a1"])
+        #expect(try await database.search("beta", downloadedOnly: true).albums.isEmpty)
+        #expect(try await database.allFolders(downloadedOnly: true).map(\.path) == ["A"])
+
+        try await database.writer.write { try $0.execute(sql: "UPDATE blob SET stored = 0") }
+        #expect(try await database.sourcesWithFiles(downloadedOnly: true).isEmpty)
+        #expect(try await database.sourcesWithFiles().count == 1)
+    }
+
     @Test func removingASourceRemovesItsMusic() async throws {
         try put("tagged.flac", at: "a.flac")
         try put("tagged.m4a", at: "b.m4a")

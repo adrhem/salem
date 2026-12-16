@@ -246,6 +246,33 @@ Playing a folder or an album makes it a playlist (rules, queue) but doesn't put 
 - Played through the library's own machinery, so gapless, ReplayGain, Now Playing, the lock screen and CarPlay all work: the files are imported into a hidden `opened` source and played as its folder. That source is left out of every list (Sources, Albums, Search, folders, Recent, the shelf), of plays, of the cache and of sync between devices; a track also in the library keeps its place there. Only what was opened last is kept: opening others replaces it, and the next sweep deletes what nothing else uses.
 - Rejected: a player beside the library's for stray files (a second Now Playing, lock screen and queue to keep in step); leaving it to Quick Look (the Mac would never open music in Salem).
 
+### D34. Importing music on the Mac
+- A Mac user whose music sits in a folder, not on a server, needs a way in that isn't finding Documents in Finder (D30 keeps the Mac on Sources, and Documents is one). Dropping files or folders anywhere on the window, or File › Import Music… (⌘O), puts them in Documents with their folders, which become folder playlists, and scans it.
+- Copy or move is asked each time. Copying keeps the originals, so the music may take twice the space (on the same APFS volume a copy is a clone and takes none until edited); moving leaves it only in Salem's container.
+- An `.m3u`/`.m3u8` becomes a custom playlist: its entries, absolute or relative to where it was made (Music's exports, Windows paths), name what was imported with it, where it went; else a song in Documents by the end of its path (its folder and name, case and Unicode form aside; a tie is no match). A song it lists that isn't there is copied in from where the playlist points, into a folder named after it: the sandbox lets Salem read Music and Downloads (read-only entitlements, in the privacy policy), where Music's exports and loose downloads are; never moved, as it may be Music's library. Elsewhere, the one song in Documents by that name, if there's one; songs still not found are counted, not guessed.
+- A folder imported where one by that name is takes in what's new, so importing an artist again after a new album doesn't copy the rest twice; a file by the same name but different is numbered. Music's library XML is left out.
+- Rejected: reading a folder in place (D30), and copying files opened in place (D33).
+
+### D35. Downloaded Only
+- With listen without downloading (D25), most of a server's library may not be on the device; offline (a car without signal, a flight) the dimmed rows are clutter. One app-wide switch, as Apple Music's: in Library's ··· menu on the iPhone and iPad, in View on the Mac; CarPlay follows it. Saved per device (D15), not synced (D31).
+- On, albums, artists, folders and sources with nothing on the device are hidden, and the songs not on it everywhere, search included; an album counts only what's here. What's on the device is any stored file, the cache's included: it plays offline as well.
+- Custom playlists stay listed even with nothing here, so they can still be edited; their songs are filtered like the rest. Most Played keeps its ranks.
+- What plays is filtered too: the playing queue is reconciled as after a sync, so an edited cycle (D21) keeps its order and only loses or regains songs. Adding an album or folder to a playlist still adds all of it.
+- Rejected: a Downloaded tab or shelf of its own (a second copy of every view), and a filter per view (one more control on every screen for the same need).
+
+### D36. App icon
+- Several drawings of the icon's cat (and its record), each on a background picked apart from the accent color: Settings › Appearance, a screen of its own now, with the accent color. Each device's own (D15), not synced (D31): the iPhone confirms every change in an alert.
+- The iPhone and iPad switch between alternate icons that ship in the app, one for every drawing and background. As `.icon` files each weighed ~7 MB (the system's renditions for every appearance), ~400 MB for all of them; as flat 1,024 px PNGs ~330 KB, ~20 MB in all, less once the App Store thins the app for a device. So the app's own icon stays an `.icon`, with Liquid Glass, and the others are PNGs: the system tints them for dark and tinted Home Screens, without the glass.
+- `make icons` draws them from the SVGs in `Art/Icons` into an asset catalog under build/, with AppKit, so neither the repo nor CI holds the PNGs or a converter; the colors live in one Swift file that the app and the drawing code share. Every build makes them first, again only when a drawing or a color changed.
+- The Mac has no alternate icons (changing the bundle's would break its signature): the Dock shows the one picked while Salem runs, drawn there with the profile's tag.
+
+### D37. Website
+- People who aren't developers need a place to learn what Salem is, install it and set up a server, in their language, without reading the repo. A website on GitHub Pages: no host of our own, free for a public repo.
+- VitePress builds it from the Markdown in `docs/`, so the guides stay plain files the repo reads too: its default theme in the icon's teal, English at the root and Spanish under `/es/`, and its local search (an index built with the site, no outside service). The privacy policy keeps its URL: the app links to it. The plan and the App Store notes stay in the repo only.
+- Published by the release workflow, after the Mac's `.dmg`, so the site describes the version out; or by hand from the Actions tab. The Pages environment takes `main` and `v*` tags only.
+- VitePress is a Node dependency of the site, pinned exactly in `docs/package.json`; it isn't in the app, so not in `THIRD_PARTY_NOTICES.md`.
+- Rejected: a static site generator that needs its own language toolchain (Hugo, Jekyll), and an outside search service (Algolia).
+
 ## 2. Phases
 
 Ordered by dependency. Every step leaves something verifiable and a proposed commit message.

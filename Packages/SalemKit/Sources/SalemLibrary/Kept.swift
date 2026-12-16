@@ -36,6 +36,42 @@ extension LibraryDatabase {
         }
     }
 
+    /// What's kept with other playlists kept downloaded, though not itself: an album or custom playlist all inside
+    /// kept folders, and a server's folder all in kept albums and custom playlists. Shown kept, as a subfolder is.
+    public func keptIndirectly() async throws -> Set<PlaylistSource> {
+        let inKeptFolder = { (blobID: String) in
+            "EXISTS (SELECT 1 FROM syncEntry WHERE syncEntry.blobID = \(blobID) AND \(Self.inKeptFolder))"
+        }
+        let albums = """
+            SELECT albumKey FROM track WHERE albumKey IS NOT NULL AND \(Track.formsAlbum)
+            GROUP BY albumKey HAVING min(\(inKeptFolder("track.blobID")))
+            """
+        let custom = """
+            SELECT playlist.* FROM playlist JOIN playlistTrack ON playlistTrack.playlistID = playlist.id
+            GROUP BY playlist.id HAVING min(\(inKeptFolder("playlistTrack.blobID")))
+            """
+        let entries = """
+            SELECT syncEntry.sourceID, syncEntry.path, syncEntry.blobID IN \(Self.keptTracks) AS kept
+            FROM syncEntry JOIN source ON source.id = syncEntry.sourceID WHERE source.kind NOT IN ('documents', 'opened')
+            """
+        return try await writer.read { db in
+            let albums = try String.fetchAll(db, sql: albums)
+            let custom = try Playlist.fetchAll(db, sql: custom)
+            // Each folder a file is in, at any depth: kept while every file under it is.
+            var folders: [PlaylistSource: Bool] = [:]
+            for row in try Row.fetchAll(db, sql: entries) {
+                let (sourceID, path, kept): (SourceID, String, Bool) = (row["sourceID"], row["path"], row["kept"])
+                var folder = path[...]
+                while let slash = folder.lastIndex(of: "/") {
+                    folder = folder[..<slash]
+                    let key = PlaylistSource.folder(sourceID: sourceID, path: String(folder))
+                    folders[key] = kept && folders[key, default: true]
+                }
+            }
+            return Set(albums.map { .album(id: $0) } + custom.map(\.source) + folders.filter(\.value).keys)
+        }
+    }
+
     /// What a sync of `sourceID` keeps downloaded besides its own kept folders: the folders kept from the library, and
     /// the paths of the tracks of kept albums and custom playlists, on demand or evicted.
     ///

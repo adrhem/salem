@@ -208,6 +208,7 @@ struct RootView: View {
                 Tab("Downloads", systemImage: "arrow.down.circle", value: .downloads) {
                     LibraryView(tab: .downloads) { DownloadsView() }
                 }
+                .badge(app.sync?.pendingDownloads ?? 0)
                 Tab("Sources", systemImage: "externaldrive", value: .sources) {
                     NavigationStack(path: navigation.path(of: .sources)) { SourcesView() }
                 }
@@ -309,6 +310,8 @@ final class Navigation {
     }
     /// Settings › Sync is open: a notice that Download on Wi-Fi Only kept a track from playing opens it.
     var showsSyncSettings = false
+    /// File › Import Music… on the Mac: the file panel is open (`ImportsMusic`).
+    var choosingMusic = false
     /// What "New Playlist…" in an "Add to Playlist" menu will add, while its name is asked (`NewPlaylistAlert`).
     var addingToNewPlaylist: Addition?
     /// Search Library (⌘F) waiting for this tab's top to show, which opens its search (`LibraryHome`): the tab may not

@@ -20,6 +20,46 @@
         }
       }
     },
+    "“%@”: %lld songs not found" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "“%1$@”: %2$lld song not found"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "“%1$@”: %2$lld songs not found"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "“%1$@”: %2$lld canción no encontrada"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "“%1$@”: %2$lld canciones no encontradas"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "#" : {
       "shouldTranslate" : false
     },
@@ -730,6 +770,16 @@
         }
       }
     },
+    "App Icon" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ícono de la app"
+          }
+        }
+      }
+    },
     "Appearance" : {
       "localizations" : {
         "es" : {
@@ -820,6 +870,16 @@
         }
       }
     },
+    "Bengal" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bengalí"
+          }
+        }
+      }
+    },
     "Bit depth" : {
       "localizations" : {
         "es" : {
@@ -836,6 +896,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tasa de bits"
+          }
+        }
+      }
+    },
+    "Black" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Negro"
           }
         }
       }
@@ -1010,6 +1080,26 @@
         }
       }
     },
+    "Copying keeps the originals and may double the space your music takes." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copiar conserva los originales y puede duplicar el espacio que ocupa tu música."
+          }
+        }
+      }
+    },
+    "Coral" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Coral"
+          }
+        }
+      }
+    },
     "Couldn't be stored without changing the audio." : {
       "localizations" : {
         "es" : {
@@ -1026,6 +1116,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No se pudo importar"
+          }
+        }
+      }
+    },
+    "Couldn’t Import Everything" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo importar todo"
           }
         }
       }
@@ -1076,6 +1176,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Portada"
+          }
+        }
+      }
+    },
+    "Cream" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crema"
           }
         }
       }
@@ -1236,6 +1346,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Se descargan al sonar, o se mantienen en Descargas."
+          }
+        }
+      }
+    },
+    "Downloaded Only" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo descargadas"
           }
         }
       }
@@ -1482,6 +1602,16 @@
         }
       }
     },
+    "Gray Tabby" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atigrado gris"
+          }
+        }
+      }
+    },
     "Grid" : {
       "localizations" : {
         "es" : {
@@ -1552,12 +1682,32 @@
         }
       }
     },
+    "Import %lld Items?" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Importar %lld elementos?"
+          }
+        }
+      }
+    },
     "Import Library…" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Importar biblioteca…"
+          }
+        }
+      }
+    },
+    "Import Music…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importar música…"
           }
         }
       }
@@ -1924,6 +2074,16 @@
         }
       }
     },
+    "Move" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mover"
+          }
+        }
+      }
+    },
     "music.example.com or 192.168.1.20" : {
       "localizations" : {
         "es" : {
@@ -1940,6 +2100,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "music.example.com o 192.168.1.20:4533"
+          }
+        }
+      }
+    },
+    "Mustard" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostaza"
           }
         }
       }
@@ -1980,6 +2150,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Navidrome, Gonic y otros"
+          }
+        }
+      }
+    },
+    "Navy" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Azul marino"
           }
         }
       }
@@ -2538,6 +2718,16 @@
         }
       }
     },
+    "Orange Tabby" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atigrado naranja"
+          }
+        }
+      }
+    },
     "Oscilloscope" : {
       "localizations" : {
         "es" : {
@@ -2654,6 +2844,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Periodo"
+          }
+        }
+      }
+    },
+    "Persian" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Persa"
           }
         }
       }
@@ -2778,6 +2978,16 @@
         }
       }
     },
+    "Plum" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ciruela"
+          }
+        }
+      }
+    },
     "Position" : {
       "localizations" : {
         "es" : {
@@ -2804,6 +3014,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Política de privacidad"
+          }
+        }
+      }
+    },
+    "Rat" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rata"
           }
         }
       }
@@ -3281,6 +3501,16 @@
         }
       }
     },
+    "Siamese" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siamés"
+          }
+        }
+      }
+    },
     "Sign In First" : {
       "localizations" : {
         "es" : {
@@ -3411,6 +3641,16 @@
         }
       }
     },
+    "Sphynx" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esfinge"
+          }
+        }
+      }
+    },
     "Stereo" : {
       "localizations" : {
         "es" : {
@@ -3537,6 +3777,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Predeterminado del sistema"
+          }
+        }
+      }
+    },
+    "Teal" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verde azulado"
           }
         }
       }
@@ -3751,6 +4001,16 @@
         }
       }
     },
+    "Tuxedo" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esmoquin"
+          }
+        }
+      }
+    },
     "Unchanged" : {
       "localizations" : {
         "es" : {
@@ -3897,6 +4157,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Qué se sincroniza"
+          }
+        }
+      }
+    },
+    "White" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Blanco"
           }
         }
       }

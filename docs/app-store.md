@@ -4,7 +4,8 @@ Text for App Store Connect and the release checklist, kept here so they are revi
 
 ## Name and subtitle
 
-- **Name:** Salem
+- **Name (en):** Salem: FLAC Music Player ("Salem" is taken; the name weighs most in search, and the icon still says Salem)
+- **Name (es):** Salem: reproductor FLAC
 - **Subtitle (en):** Your music, your server
 - **Subtitle (es):** Tu música, tu servidor
 
@@ -46,15 +47,17 @@ Código abierto con licencia MIT.
 
 ## Keywords
 
-- **en:** flac,webdav,subsonic,navidrome,music player,playlists,gapless,replaygain,offline,lossless,alac
-- **es:** flac,webdav,subsonic,navidrome,reproductor,música,playlists,sin pausas,replaygain,sin conexión
+Without the name's words, which the store already searches (100 characters each).
+
+- **en:** webdav,subsonic,navidrome,playlists,gapless,replaygain,offline,lossless,alac,hi-res,aiff,wav,mp3
+- **es:** webdav,subsonic,navidrome,música,playlists,sin pausas,replaygain,sin conexión,alac,aiff,wav,mp3
 
 ## App information
 
 - **Category:** Music.
 - **Platforms:** iPhone, iPad and Mac, one record with the same bundle ID (universal purchase).
 - **Support URL:** https://github.com/adrhem/salem/issues
-- **Privacy policy URL:** https://adrhem.github.io/salem/privacy (GitHub Pages serves `docs/` from `main`)
+- **Privacy policy URL:** https://adrhem.github.io/salem/privacy (the website, published from `docs/` with each release, plan D37)
 - **Copyright:** 2026 Adrián Hernández
 - **Age rating:** every questionnaire answer is No or None.
 - **Content rights:** no third-party content: Salem ships no music, and plays only what the user syncs from servers they control.
@@ -92,7 +95,7 @@ For the maintainer. `make archive` and `make upload` sign with the Xcode account
 2. `make check`, then try the build on an iPhone (`make device`), an iPad and the Mac (`make run-mac`).
 3. First release only:
    - In the CloudKit Console, deploy the container's schema to production.
-   - In App Store Connect, *Apps > + > New App*: iOS and macOS, name "Salem", primary language English (U.S.), the app's bundle ID, SKU `salem`. Fill *App Information*, *Pricing and Availability* and *App Privacy* from this file, and add the Spanish (Mexico) localization. `make upload` fails until the app exists.
+   - In App Store Connect, *Apps > + > New App*: iOS and macOS, the name above, primary language English (U.S.), the app's bundle ID, SKU `salem`. Fill *App Information*, *Pricing and Availability* and *App Privacy* from this file, and add the Spanish (Mexico) localization. `make upload` fails until the app exists.
 4. `make upload`, then wait for both builds to finish processing (App Store Connect sends an email).
 5. Optional: test the builds through TestFlight. Internal testers (members of the team) get them without review.
 6. Check that the demo server above still answers. On each platform's version page: screenshots, description, keywords, support URL, copyright, *What's New* (from the second version on), the build, the App Review notes above and a contact. Choose a manual release.

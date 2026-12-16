@@ -19,7 +19,7 @@ MAC_APP = build/Build/Products/Debug/Salem.app
 BUNDLE_ID = /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier'
 
 .DEFAULT_GOAL := help
-.PHONY: help metal generate test bench build test-sim run run-synthetic mac run-mac sim-music fixtures device device-synthetic device-music archive upload dmg hooks format lint strings-export strings-import check lsp clean
+.PHONY: help metal icons generate test bench build test-sim run run-synthetic mac run-mac sim-music fixtures device device-synthetic device-music archive upload dmg hooks format lint site site-build strings-export strings-import check lsp clean
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-15s %s\n", $$1, $$2}'
@@ -27,7 +27,16 @@ help: ## List the targets
 metal: ## Install Xcode's Metal Toolchain if missing (~800 MB, once): the visualizer's shader needs it
 	xcodebuild -showComponent MetalToolchain | grep -q 'Status: installed' || xcodebuild -downloadComponent MetalToolchain
 
-generate: ## Regenerate Salem.xcodeproj from project.yml
+# The app icons Appearance offers (plan D36), drawn from Art/Icons into an asset catalog the project includes. Again
+# only when a drawing, the colors or the drawing code changed.
+ICONS = build/AppIcons.xcassets
+icons: $(ICONS) ## Draw the app icons from Art/Icons (every build does it first)
+$(ICONS): Art/Icons/*.svg Art/AppIcons.swift Salem/AppIconStyle.swift
+	@mkdir -p build
+	swiftc -O -parse-as-library -o build/appicons Art/AppIcons.swift Salem/AppIconStyle.swift
+	build/appicons Art/Icons $(ICONS)
+
+generate: icons ## Regenerate Salem.xcodeproj from project.yml
 	xcodegen --quiet
 
 test: ## SalemKit tests on macOS, no simulator (FILTER=<target, suite or test>)
@@ -178,6 +187,7 @@ dmg: generate ## Notarized Mac disk image and its SHA-256, for a GitHub release 
 	rm -f build/dmg/*.plist build/dmg/*.log
 	ln -s /Applications build/dmg/Applications  # drag Salem onto it
 	hdiutil create -volname Salem -srcfolder build/dmg -format UDZO -fs APFS $(DMG)
+	codesign --sign "Developer ID Application" --timestamp $(DMG)  # Gatekeeper assesses the downloaded image too
 	xcrun notarytool submit $(DMG) $(NOTARY_AUTH) --wait
 	xcrun stapler staple $(DMG)
 	cd build && shasum -a 256 Salem.dmg > Salem.dmg.sha256 && cat Salem.dmg.sha256
@@ -186,10 +196,10 @@ hooks: ## Use the repo's git hooks (.githooks: lint + test before every push)
 	git config core.hooksPath .githooks
 
 format: ## Format Swift sources in place
-	swift format --in-place --recursive Salem Packages/SalemKit
+	swift format --in-place --recursive Salem Packages/SalemKit Art
 
 lint: ## Lint Swift sources; fails on any warning
-	swift format lint --strict --recursive Salem Packages/SalemKit
+	swift format lint --strict --recursive Salem Packages/SalemKit Art
 
 # Translations (plan D28): one XLIFF per language, which a translator edits without Xcode (or Weblate, Crowdin). LANG
 # is also the shell's locale, so strings-export takes it only from the command line.
@@ -206,7 +216,17 @@ strings-import: generate ## Read translations into the String Catalogs (XLIFF=<.
 
 check: lint test test-sim mac ## Everything a step must pass before a commit
 
-lsp: build ## Point SourceKit-LSP at the app build (then: Swift: Restart LSP Server)
+# The website (plan D37): docs/ with VitePress, published on GitHub Pages with every release. Needs Node.
+docs/node_modules: docs/package-lock.json
+	cd docs && npm ci --no-audit --no-fund
+
+site: docs/node_modules ## Preview the website as you edit docs/ (http://localhost:5173/salem/)
+	cd docs && npx vitepress dev
+
+site-build: docs/node_modules ## Build the website into docs/.vitepress/dist, as GitHub Pages serves it
+	cd docs && npx vitepress build
+
+lsp: build ## Point SourceKit-LSP at the app build (then restart the language server in your editor)
 	xcode-build-server config -project Salem.xcodeproj -scheme Salem --build_root '$(CURDIR)/build'
 	mv buildServer.json Salem/
 
