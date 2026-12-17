@@ -40,7 +40,7 @@ export default defineConfig({
         nav: [
           { text: 'Guide', link: '/guide' },
           { text: 'FAQ', link: '/faq' },
-          { text: 'Download', link: 'https://github.com/adrhem/salem/releases' },
+          { text: 'Download', link: '/guide#install' },
         ],
         sidebar: [
           {
@@ -68,7 +68,7 @@ export default defineConfig({
         nav: [
           { text: 'Guía', link: '/es/guide' },
           { text: 'Preguntas', link: '/es/faq' },
-          { text: 'Descargar', link: 'https://github.com/adrhem/salem/releases' },
+          { text: 'Descargar', link: '/es/guide#instalar' },
         ],
         sidebar: [
           {

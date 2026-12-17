@@ -13,6 +13,9 @@ hero:
       text: Get started
       link: /guide
     - theme: alt
+      text: App Store
+      link: https://apps.apple.com/app/id6847888261
+    - theme: alt
       text: Download for Mac
       link: https://github.com/adrhem/salem/releases
     - theme: alt

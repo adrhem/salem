@@ -30,7 +30,8 @@ It plays the library you already curate on a server you control: any WebDAV or S
 
 ## Install
 
-- **App Store:** coming, for iPhone, iPad and Mac.
+- **iPhone and iPad:** [on the App Store](https://apps.apple.com/app/id6847888261). Salem needs iOS 27.
+- **Mac:** coming to the App Store.
 - **Mac alphas:** download `Salem.dmg` and `Salem.dmg.sha256` from [Releases](https://github.com/adrhem/salem/releases). Check the download in the folder that holds both: `shasum -a 256 -c Salem.dmg.sha256` prints `Salem.dmg: OK`. Then open the disk image and drag Salem onto Applications. It's signed with Developer ID and notarized by Apple, so it opens like any other app. It doesn't update itself: new alphas show up in Releases.
 - **From source:** [Building](#building).
 

@@ -2,7 +2,8 @@
 
 ## Install
 
-- **iPhone, iPad and Mac:** coming to the App Store. Salem needs iOS 27, or macOS 27 on a Mac with Apple silicon.
+- **iPhone and iPad:** [on the App Store](https://apps.apple.com/app/id6847888261). Salem needs iOS 27.
+- **Mac:** coming to the App Store. Salem needs macOS 27 on a Mac with Apple silicon.
 - **Mac alphas, now:** download `Salem.dmg` and `Salem.dmg.sha256` from
   [Releases](https://github.com/adrhem/salem/releases). To check the download, run
   `shasum -a 256 -c Salem.dmg.sha256` in the folder that holds both: it prints `Salem.dmg: OK`. Open the disk image
