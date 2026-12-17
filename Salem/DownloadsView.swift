@@ -23,7 +23,7 @@ struct DownloadsView: View {
 
     var body: some View {
         List {
-            if query.isEmpty {
+            if query.isEmpty, !servers.isEmpty {
                 syncNow
                 space
                 keptSection
