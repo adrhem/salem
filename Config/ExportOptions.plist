@@ -9,7 +9,8 @@
 	<string>upload</string>
 	<key>signingStyle</key>
 	<string>automatic</string>
-	<!-- App Store Connect raises the build number on each upload, so CURRENT_PROJECT_VERSION needs no bump. -->
+	<!-- It didn't raise the build number for the Mac, whose builds must go above every earlier one, of any version:
+	     raise CURRENT_PROJECT_VERSION (Config/Shared.xcconfig) for each App Store upload. -->
 	<key>manageAppVersionAndBuildNumber</key>
 	<true/>
 </dict>
