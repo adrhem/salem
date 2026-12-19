@@ -16,9 +16,6 @@ hero:
       text: App Store
       link: https://apps.apple.com/app/id6847888261
     - theme: alt
-      text: Descargar para Mac
-      link: https://github.com/adrhem/salem/releases
-    - theme: alt
       text: Código fuente
       link: https://github.com/adrhem/salem
 
