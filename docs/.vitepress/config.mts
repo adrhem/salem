@@ -40,7 +40,7 @@ export default defineConfig({
         nav: [
           { text: 'Guide', link: '/guide' },
           { text: 'FAQ', link: '/faq' },
-          { text: 'Download', link: 'https://github.com/adrhem/salem/releases' },
+          { text: 'Download', link: '/guide#install' },
         ],
         sidebar: [
           {
@@ -56,7 +56,7 @@ export default defineConfig({
           { text: 'FAQ', link: '/faq' },
           { text: 'Privacy', link: '/privacy' },
         ],
-        footer: { message: 'Open source under the MIT license.' },
+        footer: { message: 'Open source under the MIT license.', copyright: 'App icons by Angel Decaído.' },
       },
     },
     es: {
@@ -68,7 +68,7 @@ export default defineConfig({
         nav: [
           { text: 'Guía', link: '/es/guide' },
           { text: 'Preguntas', link: '/es/faq' },
-          { text: 'Descargar', link: 'https://github.com/adrhem/salem/releases' },
+          { text: 'Descargar', link: '/es/guide#instalar' },
         ],
         sidebar: [
           {
@@ -85,7 +85,7 @@ export default defineConfig({
           // One page in both languages: the app links to it.
           { text: 'Privacidad', link: '/privacy#politica-de-privacidad' },
         ],
-        footer: { message: 'Código abierto con licencia MIT.' },
+        footer: { message: 'Código abierto con licencia MIT.', copyright: 'Íconos de la app por Angel Decaído.' },
         outline: { label: 'En esta página' },
         docFooter: { prev: 'Anterior', next: 'Siguiente' },
         darkModeSwitchLabel: 'Apariencia',

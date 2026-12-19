@@ -1,8 +1,12 @@
 # Salem: plan and decisions
 
-Why each decision was made, and the phases still to do. The short version of each decision is the Decision log in [AGENTS.md](../AGENTS.md); what was built lives in the code and in each phase's pull request.
+Why each decision was made, and the phases that built Salem. The short version of each decision is the Decision log in [AGENTS.md](../AGENTS.md); what was built lives in the code and in each phase's pull request.
 
-**Status:** Phases 0–15 done; Salem's CarPlay screens wait for Apple's entitlement (D11). Next: 16 (release, waiting for the app icon).
+**Status:** the plan is complete. Phases 0–16 are done and Salem is on the App Store for iPhone, iPad and Mac; its CarPlay screens wait for Apple's entitlement (D11).
+
+**What comes next:** development goes on, without a list of features. Fixing bugs and improving stability, efficiency and the UX come first. A new feature comes from using the app day to day, has to meet a real need and fit Salem's principles (README), and starts with a proposal and a decision here. No more languages are planned: English and Spanish are the ones the maintainer writes well; a translation from anyone else is welcome (README › Adding a language).
+
+**Salem is free and open source, today and always:** no price, no in-app purchases, no paid tier.
 
 Reference toolchain: Xcode 27.2, Swift 6.4, iOS 27.2.
 
@@ -169,7 +173,7 @@ Playing a folder or an album makes it a playlist (rules, queue) but doesn't put 
 - A `RemotePath` is built from the folder names walked, never from the song's `path`. The backend maps paths to the server's IDs as it lists, and walks from the root for one it hasn't seen: no change to the contract or the schema.
 - **Changes:** the API has no date per file (Navidrome's `created` is when it imported the file, Gonic's the first scan's mtime), and a retag that keeps the size (rsgain) changes neither `size` nor `created`. So `modified` is `created`, and the ETag is a hash of what the server says about the song (tags, ReplayGain, size), without each user's own data (plays, stars, rating), the server's IDs (a rebuilt index renumbers them) or `coverArt` (on Navidrome it can name the album's cover, so a new `cover.jpg` would download the album again): a retag is seen once the server rescans it, if the server shows the tag that changed (Gonic 0.23 sends no ReplayGain, so an rsgain pass goes unseen there). Rejected: a `HEAD` per file for its `Last-Modified`, one request per track per sync.
 - `download` returns the original file, byte for byte (never `stream`, which may transcode), and answers ranged requests on Navidrome and Gonic. So D2, D8 and D25 hold as with WebDAV: tracks on demand read their tags and covers from the file through ranges, never from the API.
-- **Tags from the file only** (D3). Navidrome and Gonic never write files: the API's tags are the file's, and where one is missing it carries filler (`[Unknown Artist]`, the file name as the title), which Salem already does its own way. What the API adds is a folder's loose cover image, which Salem doesn't read over WebDAV either (an idea for both).
+- **Tags from the file only** (D3). Navidrome and Gonic never write files: the API's tags are the file's, and where one is missing it carries filler (`[Unknown Artist]`, the file name as the title), which Salem already does its own way. What the API adds is a folder's loose cover image, which Salem doesn't read over WebDAV either.
 - Auth: a token and salt (`md5(password + salt)`), or OpenSubsonic's API key where the server offers it (Navidrome does, Gonic doesn't); secrets in the Keychain; HTTPS, or plain HTTP to the local network only (D7), since they travel in the URL. Errors arrive as HTTP 200 with a code: 40, 41 and 44 mean wrong credentials.
 - The background download session and the HTTP helpers aren't WebDAV's: they live in `SalemSourceHTTP`, which both backends depend on. The app keeps one session.
 - Several clouds behind one source (Google Drive, Dropbox, OneDrive, a disk): rclone's `union` remote served as WebDAV, documented in `docs/servers.md`. Each user's own credentials stay on their own server, so Salem needs no OAuth app review and no Google security assessment.
@@ -195,7 +199,7 @@ Playing a folder or an album makes it a playlist (rules, queue) but doesn't put 
   - **One playback menu:** Play or Pause, Next and Previous, in that order, in the Dock icon's menu and on a right click on the menu bar icon (under the track, and only while something is loaded), and in the visualizer's and the mini player's context menus.
   - **A menu bar extra** with the mini player, on unless Show in Menu Bar is turned off in Settings › Appearance.
   - **The output device, picked in Salem:** a menu beside AirPlay lists System Default and each output device, remembered; AVFoundation routes the player to it (`audioOutputDeviceUniqueID`), and Match Sample Rate sets that device's rate, not the system output's. Music then goes to a DAC while the system's sounds stay on the speakers, with no per-app audio router in between (which also changes the output under Salem at every launch, see D12). A device that's unplugged falls back to the system output until it returns; mid-track, the track pauses at its second instead of being skipped (Core Audio fails both the playing and the queued item), as iOS pauses when headphones are unplugged, so music doesn't burst from the speakers.
-- **No Apple Watch app, for now:** watchOS's own Now Playing already controls Salem with no code (play/pause, skip, volume). An app would add shuffle, repeat and choosing what plays, and needs a watch to test it on (Ideas).
+- **No Apple Watch app, for now:** watchOS's own Now Playing already controls Salem with no code (play/pause, skip, volume). An app would add shuffle, repeat and choosing what plays, and needs a watch to test it on.
 - Minimum versions with D1: macOS 27.
 
 ### D31. Sync between devices: one package, three ways to carry it (Phase 15)
@@ -297,36 +301,7 @@ Ordered by dependency. Every step leaves something verifiable and a proposed com
 | 13 | iPad: a sidebar of shelves and playlists where there's width, navigation per window, Now Playing full screen in two columns, a Controls menu with keyboard shortcuts | D30 |
 | 14 | Mac: a native app from the same target; the toolbar as the player, Now Playing in the inspector, tables, Settings and About, the mini player and visualizer windows, the output following each track's sample rate; then ReplayGain in the audio tap and the output device picked in Salem | D12, D30 |
 | 15 | Sync between devices: the `.salem` package, by file, a WebDAV folder or iCloud; what an import took, Sync Now, what syncs, continuing on another device; files opened in Salem; Keep Downloaded from the library | D25, D31, D33 |
+| 16 | Release: Mac alphas on GitHub, the app icon, the privacy manifest, the App Store for iPhone, iPad and Mac | D32, D36 |
 
 ### Waiting for Apple: CarPlay (D11)
 Once the entitlement is approved: see Salem's screens (tabs, covers, playing marks, Up Next; one tap on shuffle or repeat changes it once), launch the app only from CarPlay and check the queue and position, then drop the `[sdk=iphonesimulator*]` condition. In a car, check that previous on the steering wheel goes back a track (the log shows which command arrives).
-
-### Phase 16: Release (D32; last, waiting for the app icon)
-- **Mac pre-releases first:** the hardened runtime; `make dmg` (archive, Developer ID export, `hdiutil`, `notarytool`, staple, `.sha256`); a CI job on a pushed `v*` tag that needs `check` and uploads both with `gh release upload` (the only job with `contents: write`); the README says how to install an alpha and check its SHA-256. Needs a Developer ID Application certificate (only the account holder creates one) and an App Store Connect API key as secrets; with iCloud (Phase 15), a Developer ID provisioning profile too.
-- The app icon, from an artist: an Icon Composer `.icon` file, built from separate layers (a background and one to three foreground layers, SVG or 1024 px PNG) so the Liquid Glass, dark, clear and tinted variants work.
-- One App Store record for iPhone, iPad and Mac: the same bundle ID on every platform (universal purchase).
-- CloudKit's schema deployed to production in the CloudKit Console (Phase 15 made it in development, where it's created on first use), and `aps-environment` production, which the export sets.
-- Privacy manifest (`PrivacyInfo.xcprivacy`) listing the required-reason APIs in use when the phase starts (so far: `UserDefaults`, file dates in the scanner and the downloads, free disk space before a sync; GRDB ships its own), `THIRD_PARTY_NOTICES.md` checked against the dependencies.
-- `make archive` and `make upload`, with `Config/ExportOptions.plist` (`app-store-connect`, automatic signing, build number managed by App Store Connect). The export runs with a system-only `PATH`: Homebrew's rsync breaks it with "Copy failed".
-- `MARKETING_VERSION` 1.0.0, the same string as the App Store Connect version (a new record starts at "1.0").
-- `docs/app-store.md` with the listing and the App Review notes; `docs/privacy.md` (Phase 10) checked again against the code, and its URL given to App Store Connect.
-- App Review needs music to test with: Navidrome's public demo server through Add Server › Subsonic, and copying files in through Finder without a network. No server of our own to keep up; Salem ships no music, so Content Rights is "no third-party content" (guideline 5.2.3: it downloads only from servers the user adds).
-- Screenshots from a Release build, with public-domain recordings and generated covers, the status bar at 9:41, one set per language: the `iPhone 18 Pro` simulator (1206 × 2622, the size App Store Connect asks for), a 13-inch iPad and the Mac.
-- TestFlight, then submission.
-
-### Ideas (unscheduled)
-Not commitments: each starts with a proposal before any code. Salem must stay light enough for the smallest iOS 27 iPhones (iPhone 11, iPhone SE 2nd gen, 64 GB).
-
-- **Inbox mode:** files copied into Documents are imported, verified and deleted, so a local FLAC isn't stored twice. Needs deleting tracks in the app and a setting (mirror or inbox).
-- **Rules at a glance:** a playlist's rules visible where it is, without opening Rules.
-- **Search: Show All** per section (search lists at most 10 of each kind).
-- **Duplicate as Playlist:** copy a folder's tracks, in order, into an editable custom playlist.
-- **Clear listening history** (last hour, today, all time), for privacy: a play takes ~170 bytes.
-- **The sync's progress in the Mac's menu bar extra.**
-- **Apple Watch:** a remote for the iPhone through WatchConnectivity (Now Playing with shuffle and repeat, the Playlists shelf to start one), no music on the watch. Needs a watch to test it on.
-- **Apple TV:** tvOS gives apps no persistent local storage, only caches the system may purge, so the library and its music (D8) would be a cache rebuilt from the server; the remote's focus needs screens of its own. Needs a device to test. Today Salem plays to an Apple TV through AirPlay.
-- **Sort names:** sort and index by `ALBUMARTISTSORT`, `ARTISTSORT`, `ALBUMSORT` (M4A `soaa`, `soar`, `soal`) so "The Beatles" goes under B.
-- **More sync sources,** after the release. All MIT-compatible: no SDKs, `URLSession` and system frameworks.
-  - **A Files folder first:** a folder picked in the system picker, kept as a security-scoped bookmark, reaches whatever Files reaches: iCloud Drive, the Dropbox, Google Drive and OneDrive providers, USB drives, and SMB through Files › Connect to Server. No dependency, no OAuth. Limits: copies only while Salem runs, and each provider's quality varies.
-  - S3-compatible (SigV4 with CryptoKit, presigned URLs download in the background), Dropbox (OAuth PKCE, a free production review), OneDrive (free app registration). Google Drive directly has a **recurring cost**: reading the whole Drive is a restricted scope with a yearly paid security assessment; through Files it's free.
-  - **Money, to decide:** MIT allows selling the app, and the name is protected as a trademark. Option: a one-time "Salem Pro" purchase for cloud backends of our own; WebDAV, Subsonic and Files stay free.

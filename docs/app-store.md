@@ -91,7 +91,7 @@ CarPlay: Salem's own CarPlay screens wait for the CarPlay audio entitlement; unt
 
 For the maintainer. `make archive` and `make upload` sign with the Xcode account's team; Mac alphas outside the App Store come from CI (below).
 
-1. Bump `MARKETING_VERSION` in [Config/Shared.xcconfig](../Config/Shared.xcconfig) in a pull request. The build number needs no bump: App Store Connect raises it on every upload ([Config/ExportOptions.plist](../Config/ExportOptions.plist)).
+1. Bump `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in [Config/Shared.xcconfig](../Config/Shared.xcconfig) in a pull request. The build number only ever goes up: the Mac App Store rejects one that isn't above every earlier Mac build, of any version.
 2. `make check`, then try the build on an iPhone (`make device`), an iPad and the Mac (`make run-mac`).
 3. First release only:
    - In the CloudKit Console, deploy the container's schema to production.

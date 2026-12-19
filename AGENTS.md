@@ -1,7 +1,7 @@
 # AGENTS.md
 
 Guidelines for AI coding agents and human contributors working on Salem.
-Every approved decision goes into the **Decision log** below, so it is not re-discussed. The reasoning lives in [docs/plan.md](docs/plan.md), with the phases still to do.
+Every approved decision goes into the **Decision log** below, so it is not re-discussed. The reasoning lives in [docs/plan.md](docs/plan.md), with the phases that built Salem.
 
 ## Project
 

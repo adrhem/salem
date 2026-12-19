@@ -12,7 +12,7 @@ A music player for iPhone, iPad and Mac, for people who keep their own music: a 
 
 You have a NAS or a homelab with years of carefully tagged FLACs. You run rsgain. You have opinions about gapless playback. And you own an iPhone, an iPad *and* a Mac, you little capitalist pig. Salem is for you.
 
-It plays the library you already curate on a server you control: any WebDAV or Subsonic server, Navidrome included. It doesn't organize files or edit tags; keep doing that where your music lives. No account, no analytics, no server of ours.
+It plays the library you already curate on a server you control: any WebDAV or Subsonic server, Navidrome included. It doesn't organize files or edit tags; keep doing that where your music lives. No account, no analytics, no server of ours. Free and open source, today and always.
 
 ## Features
 
@@ -30,7 +30,7 @@ It plays the library you already curate on a server you control: any WebDAV or S
 
 ## Install
 
-- **App Store:** coming, for iPhone, iPad and Mac.
+- **iPhone, iPad and Mac:** [on the App Store](https://apps.apple.com/app/id6847888261). Salem needs iOS 27, or macOS 27 on a Mac with Apple silicon.
 - **Mac alphas:** download `Salem.dmg` and `Salem.dmg.sha256` from [Releases](https://github.com/adrhem/salem/releases). Check the download in the folder that holds both: `shasum -a 256 -c Salem.dmg.sha256` prints `Salem.dmg: OK`. Then open the disk image and drag Salem onto Applications. It's signed with Developer ID and notarized by Apple, so it opens like any other app. It doesn't update itself: new alphas show up in Releases.
 - **From source:** [Building](#building).
 
@@ -116,6 +116,8 @@ Any editor that speaks SourceKit-LSP works: Zed (its Swift extension), VS Code (
 
 ### Adding a language
 
+Salem speaks English and Spanish, the two languages its maintainer writes well; no others are planned, and a translation is welcome.
+
 The text lives in two String Catalogs in `Salem/`: `Localizable.xcstrings` (every screen, CarPlay included) and `InfoPlist.xcstrings` (the local network prompt). English is the source; SalemKit has no text of its own (plan D28). A translation needs no Xcode:
 
 1. `make strings-export LANG=fr` syncs the catalogs with the code and writes `build/strings/fr.xcloc`. Translate its `Localized Contents/fr.xliff` in any XLIFF editor, or upload it to Weblate or Crowdin. A count such as "%lld tracks" comes once per plural form the language has.
@@ -124,6 +126,8 @@ The text lives in two String Catalogs in `Salem/`: `Localizable.xcstrings` (ever
 4. Commit both catalogs.
 
 ## Contributing
+
+Salem's plan is complete, and its development goes on: bug fixes and better stability, efficiency and UX come first. A new feature has to meet a real need and fit the [principles](#principles), so open an issue to propose it before any code.
 
 Agents and humans: read [AGENTS.md](AGENTS.md) first. It holds the conventions, commands and decision log.
 

@@ -46,7 +46,7 @@ No. Salem is built with Apple's own frameworks, for iPhone, iPad and Mac.
 
 ## How much does it cost?
 
-Nothing. Salem is free and open source, under the MIT license.
+Nothing, today and always. Salem is free and open source, under the MIT license.
 
 ## Something doesn't work. Where do I tell you?
 
