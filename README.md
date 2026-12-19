@@ -116,6 +116,8 @@ Any editor that speaks SourceKit-LSP works: Zed (its Swift extension), VS Code (
 
 ### Adding a language
 
+Salem speaks English and Spanish, the two languages its maintainer writes well; no others are planned, and a translation is welcome.
+
 The text lives in two String Catalogs in `Salem/`: `Localizable.xcstrings` (every screen, CarPlay included) and `InfoPlist.xcstrings` (the local network prompt). English is the source; SalemKit has no text of its own (plan D28). A translation needs no Xcode:
 
 1. `make strings-export LANG=fr` syncs the catalogs with the code and writes `build/strings/fr.xcloc`. Translate its `Localized Contents/fr.xliff` in any XLIFF editor, or upload it to Weblate or Crowdin. A count such as "%lld tracks" comes once per plural form the language has.
@@ -124,6 +126,8 @@ The text lives in two String Catalogs in `Salem/`: `Localizable.xcstrings` (ever
 4. Commit both catalogs.
 
 ## Contributing
+
+Salem's plan is complete, and its development goes on: bug fixes and better stability, efficiency and UX come first. A new feature has to meet a real need and fit the [principles](#principles), so open an issue to propose it before any code.
 
 Agents and humans: read [AGENTS.md](AGENTS.md) first. It holds the conventions, commands and decision log.
 

@@ -1,8 +1,10 @@
 # Salem: plan and decisions
 
-Why each decision was made, and the phases still to do. The short version of each decision is the Decision log in [AGENTS.md](../AGENTS.md); what was built lives in the code and in each phase's pull request.
+Why each decision was made, and the phases that built Salem. The short version of each decision is the Decision log in [AGENTS.md](../AGENTS.md); what was built lives in the code and in each phase's pull request.
 
-**Status:** Phases 0–16 done: Salem is on the App Store for iPhone, iPad and Mac; its CarPlay screens wait for Apple's entitlement (D11). Next: no new features planned; using the app day to day decides what's missing and what's extra.
+**Status:** the plan is complete. Phases 0–16 are done and Salem is on the App Store for iPhone, iPad and Mac; its CarPlay screens wait for Apple's entitlement (D11).
+
+**What comes next:** development goes on, without a list of features. Fixing bugs and improving stability, efficiency and the UX come first. A new feature comes from using the app day to day, has to meet a real need and fit Salem's principles (README), and starts with a proposal and a decision here. No more languages are planned: English and Spanish are the ones the maintainer writes well; a translation from anyone else is welcome (README › Adding a language).
 
 **Salem is free and open source, today and always:** no price, no in-app purchases, no paid tier.
 
@@ -299,19 +301,7 @@ Ordered by dependency. Every step leaves something verifiable and a proposed com
 | 13 | iPad: a sidebar of shelves and playlists where there's width, navigation per window, Now Playing full screen in two columns, a Controls menu with keyboard shortcuts | D30 |
 | 14 | Mac: a native app from the same target; the toolbar as the player, Now Playing in the inspector, tables, Settings and About, the mini player and visualizer windows, the output following each track's sample rate; then ReplayGain in the audio tap and the output device picked in Salem | D12, D30 |
 | 15 | Sync between devices: the `.salem` package, by file, a WebDAV folder or iCloud; what an import took, Sync Now, what syncs, continuing on another device; files opened in Salem; Keep Downloaded from the library | D25, D31, D33 |
+| 16 | Release: Mac alphas on GitHub, the app icon, the privacy manifest, the App Store for iPhone, iPad and Mac | D32, D36 |
 
 ### Waiting for Apple: CarPlay (D11)
 Once the entitlement is approved: see Salem's screens (tabs, covers, playing marks, Up Next; one tap on shuffle or repeat changes it once), launch the app only from CarPlay and check the queue and position, then drop the `[sdk=iphonesimulator*]` condition. In a car, check that previous on the steering wheel goes back a track (the log shows which command arrives).
-
-### Phase 16: Release (D32; last, waiting for the app icon)
-- **Mac pre-releases first:** the hardened runtime; `make dmg` (archive, Developer ID export, `hdiutil`, `notarytool`, staple, `.sha256`); a CI job on a pushed `v*` tag that needs `check` and uploads both with `gh release upload` (the only job with `contents: write`); the README says how to install an alpha and check its SHA-256. Needs a Developer ID Application certificate (only the account holder creates one) and an App Store Connect API key as secrets; with iCloud (Phase 15), a Developer ID provisioning profile too.
-- The app icon, from an artist: an Icon Composer `.icon` file, built from separate layers (a background and one to three foreground layers, SVG or 1024 px PNG) so the Liquid Glass, dark, clear and tinted variants work.
-- One App Store record for iPhone, iPad and Mac: the same bundle ID on every platform (universal purchase).
-- CloudKit's schema deployed to production in the CloudKit Console (Phase 15 made it in development, where it's created on first use), and `aps-environment` production, which the export sets.
-- Privacy manifest (`PrivacyInfo.xcprivacy`) listing the required-reason APIs in use when the phase starts (so far: `UserDefaults`, file dates in the scanner and the downloads, free disk space before a sync; GRDB ships its own), `THIRD_PARTY_NOTICES.md` checked against the dependencies.
-- `make archive` and `make upload`, with `Config/ExportOptions.plist` (`app-store-connect`, automatic signing, build number managed by App Store Connect). The export runs with a system-only `PATH`: Homebrew's rsync breaks it with "Copy failed".
-- `MARKETING_VERSION` 1.0.0, the same string as the App Store Connect version (a new record starts at "1.0").
-- `docs/app-store.md` with the listing and the App Review notes; `docs/privacy.md` (Phase 10) checked again against the code, and its URL given to App Store Connect.
-- App Review needs music to test with: Navidrome's public demo server through Add Server › Subsonic, and copying files in through Finder without a network. No server of our own to keep up; Salem ships no music, so Content Rights is "no third-party content" (guideline 5.2.3: it downloads only from servers the user adds).
-- Screenshots from a Release build, with public-domain recordings and generated covers, the status bar at 9:41, one set per language: the `iPhone 18 Pro` simulator (1206 × 2622, the size App Store Connect asks for), a 13-inch iPad and the Mac.
-- TestFlight, then submission.
