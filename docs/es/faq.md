@@ -48,7 +48,7 @@ No. Salem está hecha con las herramientas de Apple, para iPhone, iPad y Mac.
 
 ## ¿Cuánto cuesta?
 
-Nada. Salem es gratis y de código abierto, con licencia MIT.
+Nada, hoy y siempre. Salem es gratis y de código abierto, con licencia MIT.
 
 ## Algo no funciona. ¿Dónde lo reporto?
 

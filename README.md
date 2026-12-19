@@ -12,7 +12,7 @@ A music player for iPhone, iPad and Mac, for people who keep their own music: a 
 
 You have a NAS or a homelab with years of carefully tagged FLACs. You run rsgain. You have opinions about gapless playback. And you own an iPhone, an iPad *and* a Mac, you little capitalist pig. Salem is for you.
 
-It plays the library you already curate on a server you control: any WebDAV or Subsonic server, Navidrome included. It doesn't organize files or edit tags; keep doing that where your music lives. No account, no analytics, no server of ours.
+It plays the library you already curate on a server you control: any WebDAV or Subsonic server, Navidrome included. It doesn't organize files or edit tags; keep doing that where your music lives. No account, no analytics, no server of ours. Free and open source, today and always.
 
 ## Features
 
