@@ -27,7 +27,7 @@ Music is synced from a server the user controls (WebDAV; Subsonic next) and alwa
 
 ## Agent tooling
 
-- **[XcodeBuildMCP](https://github.com/getsentry/XcodeBuildMCP)**: build, test, run on the simulator, screenshots, logs, LLDB. Claude Code picks it up from the committed `.mcp.json`; its version is pinned there, never `@latest`. Other agents: `npx -y xcodebuildmcp@2.7.0 mcp`.
+- **[XcodeBuildMCP](https://github.com/getsentry/XcodeBuildMCP)**: build, test, run on the simulator, screenshots, logs, LLDB. MCP-compatible agents pick it up from the committed `.mcp.json` (version pinned there, never `@latest`), or run `npx -y xcodebuildmcp@2.7.0 mcp`.
 - Optional: Xcode's MCP (`xcrun mcpbridge`) adds Apple docs search and SwiftUI previews, but needs Xcode running.
 
 ## Layout

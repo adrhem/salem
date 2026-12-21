@@ -134,3 +134,5 @@ Agents and humans: read [AGENTS.md](AGENTS.md) first. It holds the conventions, 
 ## License
 
 [MIT](LICENSE). Third-party licenses are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+Salem stays under MIT because open work shouldn't come with strings attached — even as labs like Anthropic restrict public AI research while keeping their own uncapped.
