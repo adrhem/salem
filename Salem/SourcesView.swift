@@ -275,7 +275,7 @@ struct SourceStatus {
         }
         switch sync?.outcomes[id] {
         case .failed(let message)?:
-            text = String(localized: "Couldn't sync: \(message)")
+            text = String(localized: "Couldn’t sync: \(message)")
             isProblem = true
             return
         case .finished(let report)?:
@@ -299,7 +299,7 @@ struct SourceStatus {
                 return
             case nil:
                 if !report.unlisted.isEmpty {
-                    text = String(localized: "Some folders couldn't be read")
+                    text = String(localized: "Some folders couldn’t be read")
                     isProblem = true
                     return
                 }
@@ -361,7 +361,7 @@ struct CopyFilesSection: View {
     var body: some View {
         #if os(macOS)
             Section {
-                ShowInFinderButton("Show Salem's Folder in Finder", url: .documentsDirectory)
+                ShowInFinderButton("Show Salem’s Folder in Finder", url: .documentsDirectory)
             } header: {
                 Text("Copy Files Directly")
             } footer: {
@@ -375,14 +375,14 @@ struct CopyFilesSection: View {
     private var ios: some View {
         Section("Copy Files Directly") {
             Label {
-                Text("Copy with Finder")
+                Text("Copy With Finder")
                 Text("On a Mac, open your iPhone in Finder, choose Files › Salem, and drag folders in.")
             } icon: {
                 Image(systemName: "laptopcomputer")
             }
             Label {
                 Text("On My iPhone")
-                Text("Drop folders into Salem's folder in the Files app.")
+                Text("Drop folders into Salem in the Files app.")
             } icon: {
                 Image(systemName: "folder")
             }

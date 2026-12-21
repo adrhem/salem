@@ -109,7 +109,7 @@ struct MiniPlayerWindow: View {
                 }
                 .lineLimit(1)
             } else {
-                Label("Nothing playing", systemImage: "music.note")
+                Label("Nothing Playing", systemImage: "music.note")
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }

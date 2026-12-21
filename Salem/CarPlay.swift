@@ -34,12 +34,12 @@ final class CarPlayScene: UIResponder, CPTemplateApplicationSceneDelegate,
     ) {
         interface = interfaceController
         playlists.tabImage = UIImage(systemName: "music.note.list")
-        playlists.emptyViewTitleVariants = [String(localized: "No playlists yet")]
+        playlists.emptyViewTitleVariants = [String(localized: "No Playlists Yet")]
         playlists.emptyViewSubtitleVariants = [String(localized: "Create one on your iPhone.")]
         recent.tabImage = UIImage(systemName: "clock")
-        recent.emptyViewTitleVariants = [String(localized: "Nothing played yet")]
+        recent.emptyViewTitleVariants = [String(localized: "Nothing Played Yet")]
         albums.tabImage = UIImage(systemName: "square.stack")
-        albums.emptyViewTitleVariants = [String(localized: "No albums yet")]
+        albums.emptyViewTitleVariants = [String(localized: "No Albums Yet")]
         albums.emptyViewSubtitleVariants = [String(localized: "Add music on your iPhone.")]
         interfaceController.setRootTemplate(
             CPTabBarTemplate(templates: [playlists, recent, albums]), animated: false, completion: nil)
@@ -99,7 +99,7 @@ final class CarPlayScene: UIResponder, CPTemplateApplicationSceneDelegate,
     /// back to Now Playing; reordering and removing stay on the iPhone.
     func nowPlayingTemplateUpNextButtonTapped(_ nowPlayingTemplate: CPNowPlayingTemplate) {
         let list = CPListTemplate(title: String(localized: "Up Next"), sections: [])
-        list.emptyViewTitleVariants = [String(localized: "Nothing up next")]
+        list.emptyViewTitleVariants = [String(localized: "Nothing Up Next")]
         upNext = list
         interface?.pushTemplate(list, animated: true, completion: nil)
         Task { await showUpNext() }

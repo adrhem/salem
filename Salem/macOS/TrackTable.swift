@@ -135,7 +135,7 @@ struct TrackTable: View {
         }
         if let remove, !ids.isEmpty {
             Divider()
-            Button("Remove from Playlist", systemImage: "minus.circle", role: .destructive) { remove(ids) }
+            Button("Remove From Playlist", systemImage: "minus.circle", role: .destructive) { remove(ids) }
         }
     }
 

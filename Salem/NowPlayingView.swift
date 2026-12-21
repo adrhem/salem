@@ -81,7 +81,7 @@ struct NowPlayingView: View {
                         .presentationDragIndicator(.visible)
                 }
             } else {
-                ContentUnavailableView("Nothing playing", systemImage: "music.note")
+                ContentUnavailableView("Nothing Playing", systemImage: "music.note")
             }
         }
         .overlay(alignment: .topLeading) {

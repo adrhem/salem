@@ -18,7 +18,7 @@ struct SettingsView: View {
                 LabeledContent("Version", value: Self.version)
                 ForEach(SettingsLinks.all, id: \.url) { Link($0.title, destination: $0.url) }
                 NavigationLink("Acknowledgements") { Acknowledgements() }
-                LabeledContent("Made by", value: "adrhem")
+                LabeledContent("Made By", value: "adrhem")
             }
         }
         .navigationTitle("Settings")
@@ -83,7 +83,7 @@ struct PlaybackSettings: View {
                 Section {
                     Toggle("Match Sample Rate", isOn: $matchSampleRate)
                 } footer: {
-                    Text("Sets the output to each track's rate.")
+                    Text("Sets the output to each track’s rate.")
                 }
             #endif
         }
@@ -102,7 +102,7 @@ struct SyncSettings: View {
                 Toggle("Download on Wi-Fi Only", isOn: $wifiOnly)
                     .onChange(of: wifiOnly) { app.sync?.wifiOnly = wifiOnly }  // tracks on demand in or out of reach
             } footer: {
-                Text("Won't use cellular or Personal Hotspot.")
+                Text("Won’t use cellular or Personal Hotspot.")
             }
             OtherDevicesSection()
             SyncedKindsSection()
@@ -158,7 +158,7 @@ struct AccentPicker: View {
                         }
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(option.rawValue.capitalized)
+                .accessibilityLabel(Text(option.title))
                 .accessibilityAddTraits(option == accent ? .isSelected : [])
                 if option != Accent.allCases.last { Spacer(minLength: 0) }
             }

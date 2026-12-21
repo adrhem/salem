@@ -186,7 +186,7 @@ struct ImportsMusic: ViewModifier {
                 Button("Move") { start(urls, moving: true) }
                 Button("Cancel", role: .cancel) {}
             } message: { _ in
-                Text("Copying keeps the originals and may double the space your music takes.")
+                Text("Copy keeps the originals; Move doesn’t.")
             }
             .alert(
                 "Couldn\u{2019}t Import Everything",

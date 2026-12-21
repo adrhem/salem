@@ -412,6 +412,19 @@ enum Accent: String, CaseIterable {
         case .purple: .purple
         }
     }
+
+    var title: LocalizedStringResource {
+        switch self {
+        case .red: "Red"
+        case .orange: "Orange"
+        case .yellow: "Yellow"
+        case .green: "Green"
+        case .teal: "Teal"
+        case .blue: "Blue"
+        case .indigo: "Indigo"
+        case .purple: "Purple"
+        }
+    }
 }
 
 extension View {

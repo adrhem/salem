@@ -485,7 +485,7 @@ struct MostPlayedView: View {
                     )
                     .overlay {
                         if ranking?.isEmpty == true {
-                            ContentUnavailableView("Nothing played in this period.", systemImage: "chart.bar")
+                            ContentUnavailableView("Nothing Played in This Period", systemImage: "chart.bar")
                         }
                     }
                 }

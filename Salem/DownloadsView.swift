@@ -45,7 +45,7 @@ struct DownloadsView: View {
         .overlay {
             if servers.isEmpty {
                 ContentUnavailableView(
-                    "No servers yet", systemImage: "arrow.down.circle",
+                    "No Servers Yet", systemImage: "arrow.down.circle",
                     description: Text("Add one in Sources, then keep its folders here."))
             }
         }
@@ -106,7 +106,7 @@ struct DownloadsView: View {
                 removeAllButton
             #endif
         } footer: {
-            Text("The cache holds what played from a server; downloads don't count.")
+            Text("The cache holds what played from a server; downloads don’t count.")
         }
     }
 
@@ -131,7 +131,7 @@ struct DownloadsView: View {
             .foregroundStyle(.red)
             .disabled(app.kept.isEmpty && cacheUsed == 0)
             .confirmationDialog(
-                "Everything plays from its server again, downloaded as it plays.",
+                "Nothing stays downloaded. Tracks download again as they play.",
                 isPresented: $removingAll, titleVisibility: .visible
             ) {
                 Button("Remove All Downloads", role: .destructive) {

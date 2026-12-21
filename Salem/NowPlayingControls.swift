@@ -155,7 +155,7 @@ struct FormatBadge: View {
                 .contentShape(.capsule)
         }
         .buttonStyle(.plain)
-        .accessibilityHint("Shows the format's details")
+        .accessibilityHint("Shows the format’s details")
         .popover(isPresented: $showsDetails) {
             FormatDetails(format: format, replayGain: replayGain, location: location)
                 .presentationCompactAdaptation(.popover)
@@ -201,10 +201,10 @@ struct FormatDetails: View {
                     ? String(localized: "\(format.codec), lossless") : String(localized: "\(format.codec), lossy"))
             if format.sampleRate > 0 {
                 row(
-                    "Sample rate",
+                    "Sample Rate",
                     "\((Double(format.sampleRate) / 1000).formatted(.number.precision(.fractionLength(0...1)))) kHz")
             }
-            if let bitDepth = format.bitDepth { row("Bit depth", String(localized: "\(bitDepth)-bit")) }
+            if let bitDepth = format.bitDepth { row("Bit Depth", String(localized: "\(bitDepth)-bit")) }
             if let channels = format.channels {
                 row(
                     "Channels",
@@ -213,7 +213,7 @@ struct FormatDetails: View {
             }
             if let bitrate = format.bitrate { row("Bitrate", "\((bitrate / 1000).formatted()) kbps") }
             row(
-                "Stored as",
+                "Stored As",
                 format.remuxed
                     ? String(localized: "Remuxed into MP4, sample-exact") : String(localized: "The original file"))
             row("ReplayGain", replayGain)

@@ -102,6 +102,7 @@ Adding a module: create `Sources/<Name>/` and `Tests/<Name>Tests/` with at least
 - Binary options are toggles. Three or more: a menu picker on one row, value on the right; a segmented control only when seeing every option at once matters.
 - iOS and Apple Music conventions aren't explained (Shuffle, Repeat Off/All/One).
 - Don't describe the UI ("tap the Rules button"); name the destination: "in Rules".
+- **Capitalization and punctuation**: Apple HIG Title Case in English for titles, buttons, menus, labels and empty-state titles (words of 4+ letters like "From"/"With" and the last word capitalized); sentence case for sentences, footers, errors and status lines, with typographic apostrophes (`’`). Spanish uses sentence case everywhere except proper names and app destinations.
 - Settings order: Playback, Sync, Visualizer and Appearance, each a row to its own screen; About last.
 
 ## Now Playing layout

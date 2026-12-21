@@ -148,11 +148,11 @@ struct PlaylistTile: View {
                     let hidden = app.isHiddenFromAlbums(folder)
                     Divider()
                     if app.listed.contains(summary.source) {
-                        Button("Remove From Playlists", systemImage: "minus.circle") {
+                        Button("Unpin From Playlists", systemImage: "pin.slash") {
                             Task { await app.setListed(summary.source, false) }
                         }
                     } else {
-                        Button("Add to Playlists", systemImage: "plus.circle") {
+                        Button("Pin to Playlists", systemImage: "pin") {
                             Task { await app.setListed(summary.source, true) }
                         }
                     }
@@ -341,7 +341,7 @@ struct PlayingIndicator: View {
             Image(systemName: "waveform")
                 .foregroundStyle(accent.color)
                 .symbolEffect(.variableColor.iterative, isActive: app.player?.isPlaying ?? false)
-                .accessibilityLabel("Now playing")
+                .accessibilityLabel("Now Playing")
         } else {
             bars
         }
@@ -366,6 +366,6 @@ struct PlayingIndicator: View {
         .onAppear { AudioTap.reading(true) }
         .onDisappear { AudioTap.reading(false) }
         .accessibilityElement()
-        .accessibilityLabel("Now playing")
+        .accessibilityLabel("Now Playing")
     }
 }

@@ -111,7 +111,7 @@ private struct TrackDisplay: View {
             } else {
                 Image(systemName: "music.note").foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity)
-                    .accessibilityLabel("Nothing playing")
+                    .accessibilityLabel("Nothing Playing")
             }
         }
         .padding(.horizontal, 6)
@@ -146,7 +146,7 @@ struct NowPlayingInspector: View {
                 }
             }
         } else {
-            ContentUnavailableView("Nothing playing", systemImage: "music.note")
+            ContentUnavailableView("Nothing Playing", systemImage: "music.note")
         }
     }
 }

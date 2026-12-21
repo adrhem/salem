@@ -130,7 +130,7 @@ private struct SidebarPlaylist: View {
                 Button("Rename…", systemImage: "pencil") { renaming = true }
                 Button("Delete Playlist…", systemImage: "trash", role: .destructive) { deleting = true }
             } else {
-                Button("Remove From Playlists", systemImage: "minus.circle") {
+                Button("Unpin From Playlists", systemImage: "pin.slash") {
                     Task { await app.setListed(playlist.source, false) }
                 }
             }

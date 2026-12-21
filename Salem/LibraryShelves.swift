@@ -20,8 +20,8 @@ struct PlaylistShelf<Header: View>: View {
         } footer: {
             if playlists?.isEmpty == true {
                 ContentUnavailableView(
-                    "No playlists yet", systemImage: "music.note.list",
-                    description: Text("Create one, or add folders from Folders.")
+                    "No Playlists Yet", systemImage: "music.note.list",
+                    description: Text("Create one, or pin folders from Folders.")
                 )
                 .padding(.top, 60)
             }
@@ -63,8 +63,8 @@ struct AlbumShelf<Header: View>: View {
         } footer: {
             if albums?.isEmpty == true {
                 ContentUnavailableView(
-                    "No albums yet", systemImage: "square.stack",
-                    description: Text("Add a server or copy album folders into Salem (see Sources).")
+                    "No Albums Yet", systemImage: "square.stack",
+                    description: Text("Add a server or copy music in Sources.")
                 )
                 .padding(.top, 60)
             }
@@ -111,8 +111,8 @@ struct ArtistShelf<Header: View>: View {
         } footer: {
             if artists?.isEmpty == true {
                 ContentUnavailableView(
-                    "No artists yet", systemImage: "music.microphone",
-                    description: Text("Add a server or copy album folders into Salem (see Sources).")
+                    "No Artists Yet", systemImage: "music.microphone",
+                    description: Text("Add a server or copy music in Sources.")
                 )
                 .padding(.top, 60)
             }
@@ -205,8 +205,8 @@ struct FolderShelf<Header: View>: View {
                     .card()
             } else if folders?.isEmpty == true {
                 ContentUnavailableView(
-                    "No music yet", systemImage: "music.note",
-                    description: Text("Add a server or copy album folders into Salem (see Sources).")
+                    "No Music Yet", systemImage: "music.note",
+                    description: Text("Add a server or copy music in Sources.")
                 )
                 .padding(.top, 60)
             }
