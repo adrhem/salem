@@ -32,17 +32,6 @@ struct SalemPackageFile: FileDocument {
 }
 
 extension AppDelegate {
-    /// The preferences every device shares (plan D31). Layouts, sort orders, Now Playing's presentation, the cache,
-    /// Wi-Fi only, the visualizer's frame rate (a display's) and the Mac's sample rate are each device's own.
-    static let sharedPreferenceKeys = [
-        Accent.key, replayGainKey, mostPlayedPeriodKey,
-        PlaybackRules.DefaultsKey.shuffle, PlaybackRules.DefaultsKey.repeatMode, PlaybackRules.DefaultsKey.onReturn,
-        PlaybackRules.DefaultsKey.includeSubfolders, PlaybackRules.DefaultsKey.leastPlayedFirst,
-        VisualizerStyle.glowKey, VisualizerStyle.oscilloscopeScanlinesKey, VisualizerStyle.waveSizeKey,
-        VisualizerStyle.lineWidthKey, VisualizerStyle.barsKey, VisualizerStyle.segmentedKey,
-        VisualizerStyle.spectrumScanlinesKey, VisualizerStyle.sensitivityKey,
-    ]
-
     /// Merges other devices' `packages` into the library (none: an export) and returns this device's package, with
     /// what it took.
     func syncDevices(
@@ -65,7 +54,7 @@ extension AppDelegate {
 
     /// The shared preferences as this device has them; those never set aren't shared.
     var sharedPreferences: [String: PreferenceValue] {
-        Self.sharedPreferenceKeys.reduce(into: [:]) { values, key in
+        Preference.sharedKeys.reduce(into: [:]) { values, key in
             values[key] = PreferenceValue(UserDefaults.salem.object(forKey: key))
         }
     }
@@ -96,7 +85,7 @@ extension AppDelegate {
 
     /// Where other devices sync through, if chosen: iCloud, or a server that's still a WebDAV server here.
     func devicesServer() async throws -> (any DevicePackages)? {
-        guard let shared = UserDefaults.salem.string(forKey: Self.devicesThroughKey), !shared.isEmpty else {
+        guard let shared = UserDefaults.salem.string(for: .devicesThrough), !shared.isEmpty else {
             return nil
         }
         if shared == Self.iCloud {
@@ -161,7 +150,7 @@ struct OtherDevicesSection: View {
     @State private var exported: SalemPackageFile?
     @State private var importing = false
     @State private var failure: String?
-    @AppStorage(AppDelegate.devicesThroughKey) private var through = ""
+    @AppStorage(.devicesThrough) private var through = ""
     /// The WebDAV servers: a Subsonic one has no files of its own to leave packages in.
     @State private var servers: [Source] = []
 
@@ -325,7 +314,7 @@ struct DevicesChangesView: View {
 
 extension SharedKind {
     /// Settings › Sync: whether this device syncs this kind with others (plan D31). Each device's own, never shared.
-    var defaultsKey: String { "devices.sync.\(rawValue)" }
+    var defaultsKey: String { Preference.syncs(self) }
     /// Every kind syncs unless turned off, but Now Playing: off unless turned on (D31).
     var syncsByDefault: Bool { self != .playback }
 
@@ -347,7 +336,7 @@ extension SharedKind {
 
 /// What this device syncs with others, in Settings › Sync while it syncs through a server (plan D31).
 struct SyncedKindsSection: View {
-    @AppStorage(AppDelegate.devicesThroughKey) private var through = ""
+    @AppStorage(.devicesThrough) private var through = ""
 
     var body: some View {
         if !through.isEmpty {

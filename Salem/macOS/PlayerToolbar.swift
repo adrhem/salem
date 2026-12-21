@@ -7,8 +7,8 @@ import SwiftUI
 /// its position and format, the output device and AirPlay. Always in sight, so the window has no bar at the bottom for what plays.
 struct PlayerToolbar: ToolbarContent {
     let player: PlaybackController
-    @AppStorage(Accent.key) private var accent = Accent.red
-    @AppStorage(AppDelegate.devicesThroughKey) private var devicesThrough = ""
+    @AppStorage(.accentColor) private var accent = Accent.red
+    @AppStorage(.devicesThrough) private var devicesThrough = ""
 
     var body: some ToolbarContent {
         let idle = player.queue?.current == nil
@@ -85,7 +85,7 @@ private struct OutputDeviceMenu: View {
 private struct TrackDisplay: View {
     let player: PlaybackController
     private var app: AppDelegate { .shared }
-    @AppStorage(AppDelegate.replayGainKey) private var replayGain = true
+    @AppStorage(.replayGain) private var replayGain = true
 
     var body: some View {
         HStack(spacing: 10) {
@@ -125,7 +125,7 @@ private struct TrackDisplay: View {
 struct NowPlayingInspector: View {
     private var app: AppDelegate { .shared }
     /// The iPad's panel setting: Up Next unless the lyrics were picked.
-    @AppStorage("nowPlaying.panel") private var panel = NowPlayingView.Panel.upNext
+    @AppStorage(.nowPlayingPanel) private var panel = NowPlayingView.Panel.upNext
 
     var body: some View {
         if let player = app.player, let id = player.queue?.current, let track = app.track(id) {

@@ -39,13 +39,12 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
     /// The tracks only on their server (plan D25), loaded with the library: views dim those out of reach.
     private(set) var notDownloaded: Set<TrackID> = []
     /// Downloaded Only (plan D35): lists and what plays leave out what isn't on this device. This device's (D15).
-    var downloadedOnly = UserDefaults.salem.bool(forKey: AppDelegate.downloadedOnlyKey) {
+    var downloadedOnly = UserDefaults.salem.bool(for: .downloadedOnly) {
         didSet {
-            UserDefaults.salem.set(downloadedOnly, forKey: Self.downloadedOnlyKey)
+            UserDefaults.salem.set(downloadedOnly, for: .downloadedOnly)
             Task { await libraryChanged() }  // views reload, and the queue playing follows
         }
     }
-    static let downloadedOnlyKey = "library.downloadedOnly"
     /// The playlists on the Playlists shelf (plan D20), loaded at launch.
     private(set) var listed: Set<PlaylistSource> = []
     /// The folders, albums and custom playlists kept downloaded from the library (plan D25), and the folders each
@@ -77,8 +76,8 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
         /// The Mac's output devices, for the toolbar's menu (plan D30).
         let outputDevices = OutputDevices()
         /// The output device picked in the toolbar (its UID), or nil for the system's output; remembered (D15).
-        var outputDevice = UserDefaults.salem.string(forKey: AppDelegate.outputDeviceKey) {
-            didSet { UserDefaults.salem.set(outputDevice, forKey: Self.outputDeviceKey) }
+        var outputDevice = UserDefaults.salem.string(for: .outputDevice) {
+            didSet { UserDefaults.salem.set(outputDevice, for: .outputDevice) }
         }
         /// Where music plays now: the device picked while it's connected, else the system's output (nil).
         var outputRoute: OutputDevice? { OutputDevice.route(outputDevice, among: outputDevices.all) }
@@ -569,7 +568,7 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
                     wifiOnly: Self.wifiOnly, downloads)
             }
         }
-        let paused = UserDefaults.salem.array(forKey: Self.pausedKey) as? [SourceID] ?? []
+        let paused = UserDefaults.salem.array(for: .pausedSources) as? [SourceID] ?? []
         let sync = SyncCenter(
             library: scanner, documents: .documentsDirectory, paused: Set(paused),
             makeRemote: remote(downloading: downloads))
@@ -583,7 +582,7 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
         sync.cacheLimit = Self.cacheLimit
         sync.keepInCache = { [weak self] in self?.player?.playingSoon ?? [] }
         sync.onAvailabilityChanged = { [weak self] in self?.player?.availabilityChanged() }
-        sync.onPausedChanged = { UserDefaults.salem.set(Array($0), forKey: Self.pausedKey) }
+        sync.onPausedChanged = { UserDefaults.salem.set(Array($0), for: .pausedSources) }
         sync.keepAlive = { cancel in
             let time = BackgroundTime("Library sync", onExpiry: cancel)
             return { time.end() }
@@ -720,9 +719,6 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
         }
     }
 
-    /// Settings › Sync › Sync Through: the server whose `Salem/devices` folder this device syncs with other devices
-    /// through (its shared ID), or none (plan D31). Each device's own choice.
-    static let devicesThroughKey = "devices.through"
     /// Sync Through's value for iCloud; any other is a server's shared ID.
     static let iCloud = "icloud"
     /// Whether this launch made sure iCloud has the devices' zone and the subscription for pushes.
@@ -833,9 +829,8 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
     }
 
     /// The period Most Played shows, as last picked (plan D23, D15); the shelf and CarPlay show it too.
-    static let mostPlayedPeriodKey = "mostPlayed.period"
     static var mostPlayedPeriod: PlayPeriod {
-        UserDefaults.salem.string(forKey: mostPlayedPeriodKey).flatMap(PlayPeriod.init) ?? .month
+        UserDefaults.salem.string(for: .mostPlayedPeriod).flatMap(PlayPeriod.init) ?? .month
     }
 
     /// The ID the player knows `track` by: one just downloaded is renamed there before views reload (plan D25), so
@@ -862,28 +857,20 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
     /// The source of the device's own Documents folder: "On This iPad", "On This Mac" (the catalog's variations).
     static var deviceSourceName: String { String(localized: "On This iPhone") }
 
-    /// The servers paused in Sources, kept between launches (plan D15).
-    private static let pausedKey = "sync.paused"
-
     /// "Wi-Fi only" in Settings (plan D8.7, D15), on unless turned off.
-    static let wifiOnlyKey = "sync.wifiOnly"
-    static var wifiOnly: Bool { UserDefaults.salem.object(forKey: wifiOnlyKey) as? Bool ?? true }
+    static var wifiOnly: Bool { UserDefaults.salem.bool(for: .wifiOnly, default: true) }
 
     /// "Cache Size" in Settings, in GB (plan D25, D15).
-    static let cacheSizeKey = "sync.cacheGB"
     static let cacheSizes = [1, 5, 10, 25, 50]
     static var cacheLimit: Int64 {
-        Int64(UserDefaults.salem.object(forKey: cacheSizeKey) as? Int ?? 10) * 1_000_000_000
+        Int64(UserDefaults.salem.integer(for: .cacheSizeGB, default: 10)) * 1_000_000_000
     }
 
     #if os(macOS)
         /// "Match Sample Rate" in Settings › Playback (plan D30), on unless turned off.
-        static let matchSampleRateKey = "playback.matchSampleRate"
         static var matchesSampleRate: Bool {
-            UserDefaults.salem.object(forKey: matchSampleRateKey) as? Bool ?? true
+            UserDefaults.salem.bool(for: .matchSampleRate, default: true)
         }
-
-        static let outputDeviceKey = "playback.outputDevice"
 
         /// Sends the music to `outputRoute`, again whenever the device picked changes, is unplugged or returns, and at
         /// each play or pause: the engine moves to the system's output by itself when its device fails mid-track, and a
@@ -917,8 +904,7 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
     #endif
 
     /// "ReplayGain" in Settings (plan D12, D15), on unless turned off.
-    static let replayGainKey = "playback.replayGain"
-    static var replayGain: Bool { UserDefaults.salem.object(forKey: replayGainKey) as? Bool ?? true }
+    static var replayGain: Bool { UserDefaults.salem.bool(for: .replayGain, default: true) }
 
     /// Plays the playlist of `source` with what it holds now, per its rules (subfolders or not, plan D10): from
     /// `track`, or where its `onReturn` rule says.
@@ -1044,12 +1030,4 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
 enum Addition: Hashable {
     case tracks([TrackID])
     case playlist(PlaylistSource)
-}
-
-extension UserDefaults {
-    /// Salem's settings: a profile's own (`AppDelegate.profile`), else the app's. Views get it through
-    /// `.defaultAppStorage`, scenes and commands through `@AppStorage(store:)`.
-    nonisolated(unsafe) static let salem =  // UserDefaults is thread-safe, not marked Sendable
-        AppDelegate.profile.flatMap { UserDefaults(suiteName: "\(Bundle.main.bundleIdentifier ?? "salem").\($0)") }
-        ?? .standard
 }

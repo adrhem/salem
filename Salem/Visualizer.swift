@@ -1,45 +1,24 @@
 import SalemPlayback
 import SwiftUI
 
-#if os(macOS)
-    import AppKit
-#endif
-
-/// The visualizers' settings (D15), changed in Settings → Visualizer: their keys, and their defaults.
+/// The visualizers' settings (D15), changed in Settings → Visualizer: their defaults.
 enum VisualizerStyle {
     /// The oscilloscope's glow, 0 (none) to 1.
-    static let glowKey = "visualizer.oscilloscope.glow"
     static let glow = 0.5
-    static let oscilloscopeScanlinesKey = "visualizer.oscilloscope.scanlines"
     static let oscilloscopeScanlines = false
     /// The oscilloscope's gain, 1 to 3.25.
-    static let waveSizeKey = "visualizer.waveSize"
     static let waveSize = 1.5
     static let waveSizes = 1...3.25
     /// The oscilloscope's line, 1 to 4 points.
-    static let lineWidthKey = "visualizer.lineWidth"
     static let lineWidth = 2.0
     /// The spectrum's bars: 16, 32 or 48.
-    static let barsKey = "visualizer.bars"
     static let bars = 32
-    static let segmentedKey = "visualizer.segmented"
     static let segmented = true
-    static let spectrumScanlinesKey = "visualizer.spectrum.scanlines"
     static let spectrumScanlines = true
     /// Frames a second, for both visualizers: 60, or the screen's most if lower; 30, or 120 where the screen can.
-    static let frameRateKey = "visualizer.frameRate"
-    @MainActor static var frameRate: Int { min(60, maxFrameRate) }
-    @MainActor static var frameRates: [Int] { [30, 60, 120].filter { $0 <= maxFrameRate } }
-    @MainActor private static var maxFrameRate: Int {
-        #if os(iOS)
-            let screen = UIApplication.shared.connectedScenes.lazy.compactMap { ($0 as? UIWindowScene)?.screen }.first
-            return screen?.maximumFramesPerSecond ?? 60
-        #else
-            return NSScreen.main?.maximumFramesPerSecond ?? 60
-        #endif
-    }
+    @MainActor static var frameRate: Int { min(60, Platform.maxFrameRate) }
+    @MainActor static var frameRates: [Int] { [30, 60, 120].filter { $0 <= Platform.maxFrameRate } }
     /// How quiet a band can be and still show above a stub, in dB below full scale: 40 to 80.
-    static let sensitivityKey = "visualizer.sensitivity"
     static let sensitivity = 60.0
 }
 
@@ -61,7 +40,7 @@ struct Visualizer: View {
     static let glowRadius: CGFloat = 8
     /// The scanlines' spacing, in points.
     static let scanlinePeriod: CGFloat = 3
-    @AppStorage(VisualizerStyle.frameRateKey) private var frameRate = VisualizerStyle.frameRate
+    @AppStorage(.visualizerFrameRate) private var frameRate = VisualizerStyle.frameRate
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1 / Double(frameRate), paused: !isPlaying)) { _ in
@@ -91,13 +70,12 @@ struct Oscilloscope: View {
     let isPlaying: Bool
     /// Seconds of sound across the width: ~21 ms shows a few periods of a voice or a bass line.
     var duration: TimeInterval = 0.021
-    @AppStorage(Accent.key) private var accent = Accent.red
+    @AppStorage(.accentColor) private var accent = Accent.red
     /// How much the wave is magnified. It saturates softly toward the edges (`tanh`), so it never leaves the square.
-    @AppStorage(VisualizerStyle.waveSizeKey) private var gain = VisualizerStyle.waveSize
-    @AppStorage(VisualizerStyle.lineWidthKey) private var lineWidth = VisualizerStyle.lineWidth
-    @AppStorage(VisualizerStyle.glowKey) private var glow = VisualizerStyle.glow
-    @AppStorage(VisualizerStyle.oscilloscopeScanlinesKey) private var scanlines =
-        VisualizerStyle.oscilloscopeScanlines
+    @AppStorage(.visualizerWaveSize) private var gain = VisualizerStyle.waveSize
+    @AppStorage(.visualizerLineWidth) private var lineWidth = VisualizerStyle.lineWidth
+    @AppStorage(.visualizerGlow) private var glow = VisualizerStyle.glow
+    @AppStorage(.visualizerOscilloscopeScanlines) private var scanlines = VisualizerStyle.oscilloscopeScanlines
 
     var body: some View {
         Visualizer(engine: engine, isPlaying: isPlaying, label: "Oscilloscope", glow: glow, scanlines: scanlines) {
@@ -133,10 +111,10 @@ struct SpectrumAnalyzer: View {
     var segments = 24
     /// The space between bars, and between segments, as a share of each one's slot.
     var gap: CGFloat = 0.25
-    @AppStorage(VisualizerStyle.barsKey) private var bands = VisualizerStyle.bars
-    @AppStorage(VisualizerStyle.segmentedKey) private var segmented = VisualizerStyle.segmented
-    @AppStorage(VisualizerStyle.sensitivityKey) private var sensitivity = VisualizerStyle.sensitivity
-    @AppStorage(VisualizerStyle.spectrumScanlinesKey) private var scanlines = VisualizerStyle.spectrumScanlines
+    @AppStorage(.visualizerBars) private var bands = VisualizerStyle.bars
+    @AppStorage(.visualizerSegmented) private var segmented = VisualizerStyle.segmented
+    @AppStorage(.visualizerSensitivity) private var sensitivity = VisualizerStyle.sensitivity
+    @AppStorage(.visualizerSpectrumScanlines) private var scanlines = VisualizerStyle.spectrumScanlines
     // ponytail: at 2,048 samples a bin is ~23 Hz wide, so the lowest bars share a bin and move together; a longer FFT
     // for the bass would split them.
     @State private var spectrum = Spectrum(bands: VisualizerStyle.bars)
@@ -189,16 +167,16 @@ struct SpectrumAnalyzer: View {
 struct VisualizerSettings: View {
     private var app: AppDelegate { .shared }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @AppStorage(VisualizerStyle.glowKey) private var glow = VisualizerStyle.glow
-    @AppStorage(VisualizerStyle.oscilloscopeScanlinesKey) private var oscilloscopeScanlines =
+    @AppStorage(.visualizerGlow) private var glow = VisualizerStyle.glow
+    @AppStorage(.visualizerOscilloscopeScanlines) private var oscilloscopeScanlines =
         VisualizerStyle.oscilloscopeScanlines
-    @AppStorage(VisualizerStyle.spectrumScanlinesKey) private var spectrumScanlines = VisualizerStyle.spectrumScanlines
-    @AppStorage(VisualizerStyle.waveSizeKey) private var waveSize = VisualizerStyle.waveSize
-    @AppStorage(VisualizerStyle.lineWidthKey) private var lineWidth = VisualizerStyle.lineWidth
-    @AppStorage(VisualizerStyle.barsKey) private var bars = VisualizerStyle.bars
-    @AppStorage(VisualizerStyle.segmentedKey) private var segmented = VisualizerStyle.segmented
-    @AppStorage(VisualizerStyle.sensitivityKey) private var sensitivity = VisualizerStyle.sensitivity
-    @AppStorage(VisualizerStyle.frameRateKey) private var frameRate = VisualizerStyle.frameRate
+    @AppStorage(.visualizerSpectrumScanlines) private var spectrumScanlines = VisualizerStyle.spectrumScanlines
+    @AppStorage(.visualizerWaveSize) private var waveSize = VisualizerStyle.waveSize
+    @AppStorage(.visualizerLineWidth) private var lineWidth = VisualizerStyle.lineWidth
+    @AppStorage(.visualizerBars) private var bars = VisualizerStyle.bars
+    @AppStorage(.visualizerSegmented) private var segmented = VisualizerStyle.segmented
+    @AppStorage(.visualizerSensitivity) private var sensitivity = VisualizerStyle.sensitivity
+    @AppStorage(.visualizerFrameRate) private var frameRate = VisualizerStyle.frameRate
 
     var body: some View {
         // The engine to preview with, unless there's nothing to draw.

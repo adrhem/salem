@@ -4,15 +4,12 @@ import SwiftUI
 /// Settings in its own window (⌘,), a tab for each of the iPhone's screens with the same forms (plan D30). Sources stay
 /// in the sidebar; About is in the app menu (`AboutPanel`).
 struct MacSettings: View {
-    @AppStorage(Accent.key) private var accent = Accent.red
-    @AppStorage(Tab.key) private var tab = Tab.playback
-    @AppStorage(MacWindow.menuBarKey) private var showsInMenuBar = true
+    @AppStorage(.accentColor) private var accent = Accent.red
+    @AppStorage(.settingsTab) private var tab = Tab.playback
+    @AppStorage(.showsInMenuBar) private var showsInMenuBar = true
 
     enum Tab: String {
         case playback, sync, visualizer, appearance
-
-        /// The tab shown, remembered; a notice about Wi-Fi Only opens Sync (`RootView`).
-        static let key = "settings.tab"
     }
 
     var body: some View {

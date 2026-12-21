@@ -1,3 +1,4 @@
+import AVKit
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -8,6 +9,92 @@ import UniformTypeIdentifiers
 #endif
 
 // What differs between iOS and the Mac (plan D30), in one place: views call these and stay free of `#if`.
+
+enum Platform {
+    #if os(macOS)
+        static let isMac = true
+    #else
+        static let isMac = false
+    #endif
+
+    /// The highest frame rate the screen supports, for the visualizer's frame rate picker.
+    @MainActor static var maxFrameRate: Int {
+        #if os(iOS)
+            let screen = UIApplication.shared.connectedScenes.lazy.compactMap { ($0 as? UIWindowScene)?.screen }.first
+            return screen?.maximumFramesPerSecond ?? 60
+        #else
+            return NSScreen.main?.maximumFramesPerSecond ?? 60
+        #endif
+    }
+
+    /// The device the app runs on, for its own music: "On This iPad" beside an iPad.
+    @MainActor static var deviceSymbol: String {
+        #if os(iOS)
+            UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone"
+        #else
+            "laptopcomputer"
+        #endif
+    }
+
+    /// Reveals a folder in Finder on the Mac; a no-op on iOS.
+    @MainActor static func openInFinder(_ url: URL) {
+        #if os(macOS)
+            NSWorkspace.shared.open(url)
+        #endif
+    }
+}
+
+/// "Show in Finder" on the Mac; nothing on iOS.
+struct ShowInFinderButton: View {
+    let title: LocalizedStringKey
+    let url: URL
+
+    init(_ title: LocalizedStringKey = "Show in Finder", url: URL) {
+        self.title = title
+        self.url = url
+    }
+
+    var body: some View {
+        #if os(macOS)
+            Button(title, systemImage: "folder") { Platform.openInFinder(url) }
+        #endif
+    }
+}
+
+/// An AirPlay button: the system's route picker, in the accent while playing somewhere else.
+#if os(iOS)
+    struct AirPlayButton: UIViewRepresentable {
+        let activeTint: Color
+
+        func makeUIView(context: Context) -> AVRoutePickerView {
+            let picker = AVRoutePickerView()
+            picker.prioritizesVideoDevices = false
+            picker.tintColor = .secondaryLabel
+            picker.accessibilityLabel = String(localized: "AirPlay")
+            return picker
+        }
+
+        func updateUIView(_ picker: AVRoutePickerView, context: Context) {
+            picker.activeTintColor = UIColor(activeTint)
+        }
+    }
+#else
+    struct AirPlayButton: NSViewRepresentable {
+        let activeTint: Color
+
+        func makeNSView(context: Context) -> AVRoutePickerView {
+            let picker = AVRoutePickerView()
+            picker.isRoutePickerButtonBordered = false
+            picker.setRoutePickerButtonColor(.secondaryLabelColor, for: .normal)
+            picker.setAccessibilityLabel(String(localized: "AirPlay"))
+            return picker
+        }
+
+        func updateNSView(_ picker: AVRoutePickerView, context: Context) {
+            picker.setRoutePickerButtonColor(NSColor(activeTint), for: .active)
+        }
+    }
+#endif
 
 /// The system pasteboard.
 enum Pasteboard {
@@ -115,6 +202,20 @@ extension View {
         #endif
     }
 
+    /// Full screen on iOS; a sheet on the Mac, which has no full-screen cover.
+    func fullScreenOrSheet<Content: View>(
+        isPresented: Binding<Bool>, macMinWidth: CGFloat = 600, macMinHeight: CGFloat = 600,
+        @ViewBuilder content: @escaping () -> Content
+    ) -> some View {
+        #if os(iOS)
+            fullScreenCover(isPresented: isPresented, content: content)
+        #else
+            sheet(isPresented: isPresented) {
+                content().frame(minWidth: macMinWidth, minHeight: macMinHeight)
+            }
+        #endif
+    }
+
     func noAutocapitalization() -> some View {
         #if os(iOS)
             textInputAutocapitalization(.never)
@@ -166,10 +267,18 @@ extension Color {
     }
 }
 
-#if os(macOS)
-    /// A cover decoded off the main actor, downscaled to `maxPixels` on its longer side when given.
+/// A cover decoded off the main actor, downscaled to `maxPixels` on its longer side when given.
+#if os(iOS)
+    func decodedImage(_ url: URL, maxPixels: CGFloat?) async -> PlatformImage? {
+        guard let file = UIImage(contentsOfFile: url.path) else { return nil }
+        if let maxPixels {
+            return await file.byPreparingThumbnail(ofSize: CGSize(width: maxPixels, height: maxPixels))
+        }
+        return await file.byPreparingForDisplay()
+    }
+#else
     @concurrent
-    nonisolated func decodedImage(_ url: URL, maxPixels: CGFloat?) async -> NSImage? {
+    nonisolated func decodedImage(_ url: URL, maxPixels: CGFloat?) async -> PlatformImage? {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
         var options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,

@@ -4,10 +4,6 @@ import SalemSourceHTTP
 import SalemSync
 import SwiftUI
 
-#if os(macOS)
-    import AppKit
-#endif
-
 /// Where music comes from: one card per source (this iPhone's Documents, then each server), each opening its detail.
 /// Without servers or files, how to bring music in.
 struct SourcesView: View {
@@ -166,8 +162,11 @@ private struct SourceCard: View {
     var body: some View {
         let status = SourceStatus(of: summary.source, in: app.sync)
         VStack(alignment: .leading, spacing: 6) {
-            Label(summary.source.name, systemImage: summary.source.kind == .documents ? deviceSymbol : "server.rack")
-                .font(.headline)
+            Label(
+                summary.source.name,
+                systemImage: summary.source.kind == .documents ? Platform.deviceSymbol : "server.rack"
+            )
+            .font(.headline)
             StatusLine(status: status)
             Text(summary.line).font(.subheadline).foregroundStyle(.secondary)
         }
@@ -189,12 +188,10 @@ private struct SourceMenu: View {
             Task { await app.sync?.sync(source, retryingFailures: true) }
         }
         .disabled(status.isSyncing || status.action == .resume)
-        #if os(macOS)
-            // Where to add or delete what's in it by hand, Received included.
-            if source.kind == .documents {
-                Button("Show in Finder", systemImage: "folder") { NSWorkspace.shared.open(URL.documentsDirectory) }
-            }
-        #endif
+        // Where to add or delete what's in it by hand, Received included.
+        if source.kind == .documents {
+            ShowInFinderButton(url: .documentsDirectory)
+        }
         if source.kind != .documents {
             PauseButton(source: source)
             Divider()
@@ -363,9 +360,7 @@ private struct CopyFilesSection: View {
     var body: some View {
         #if os(macOS)
             Section {
-                Button("Show Salem's Folder in Finder", systemImage: "folder") {
-                    NSWorkspace.shared.open(URL.documentsDirectory)
-                }
+                ShowInFinderButton("Show Salem's Folder in Finder", url: .documentsDirectory)
             } header: {
                 Text("Copy Files Directly")
             } footer: {
@@ -513,7 +508,7 @@ private struct SourceDetail: View {
         let source = summary.source
         return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 12) {
-                Image(systemName: source.kind == .documents ? deviceSymbol : "server.rack")
+                Image(systemName: source.kind == .documents ? Platform.deviceSymbol : "server.rack")
                     .font(.largeTitle)
                     .foregroundStyle(.tint)
                     .frame(width: 44)
@@ -913,13 +908,4 @@ private struct FolderBrowser: View {
             self.error = message(for: error)
         }
     }
-}
-
-/// The device the app runs on, for its own music: "On This iPad" beside an iPad.
-@MainActor private var deviceSymbol: String {
-    #if os(iOS)
-        UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone"
-    #else
-        "laptopcomputer"
-    #endif
 }

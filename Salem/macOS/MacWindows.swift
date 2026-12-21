@@ -11,10 +11,6 @@ enum MacWindow {
     static let visualizer = "visualizer"
     /// What a sync with other devices took (`AppDelegate.show`).
     static let changes = "changes"
-    /// Whether the mini player floats above every window, remembered (D15).
-    static let floatsKey = "miniPlayer.floats"
-    /// Whether the mini player is in the menu bar too (Settings › Appearance), on unless turned off (D15).
-    static let menuBarKey = "menuBar.shows"
 
     /// Brings a library window to the front, or opens one if all are closed.
     @MainActor static func showMain(_ openWindow: OpenWindowAction) {
@@ -77,8 +73,8 @@ struct MiniPlayerWindow: View {
     var pins = true
     private var app: AppDelegate { .shared }
     @Environment(\.openWindow) private var openWindow
-    @AppStorage(MacWindow.floatsKey) private var floats = true
-    @AppStorage(Accent.key) private var accent = Accent.red
+    @AppStorage(.miniPlayerFloats) private var floats = true
+    @AppStorage(.accentColor) private var accent = Accent.red
 
     var body: some View {
         HStack(spacing: 12) {
@@ -151,8 +147,8 @@ struct VisualizerWindow: View {
     private var app: AppDelegate { .shared }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openWindow) private var openWindow
-    @AppStorage("visualizer.window.page") private var page = NowPlayingArtwork.Page.oscilloscope
-    @AppStorage(Accent.key) private var accent = Accent.red
+    @AppStorage(.visualizerWindowPage) private var page = NowPlayingArtwork.Page.oscilloscope
+    @AppStorage(.accentColor) private var accent = Accent.red
     @State private var showsControls = false
     @State private var overControls = false
     @State private var showsUpNext = false

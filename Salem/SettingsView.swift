@@ -45,16 +45,14 @@ enum SettingsLinks {
 
 /// Settings › Playback: the rules every playlist starts with, then ReplayGain.
 struct PlaybackSettings: View {
-    @AppStorage(PlaybackRules.DefaultsKey.shuffle) private var shuffle = PlaybackRules().shuffle
-    @AppStorage(PlaybackRules.DefaultsKey.repeatMode) private var repeatMode = PlaybackRules().repeatMode
-    @AppStorage(PlaybackRules.DefaultsKey.onReturn) private var onReturn = PlaybackRules().onReturn
-    @AppStorage(PlaybackRules.DefaultsKey.includeSubfolders) private var includeSubfolders =
-        PlaybackRules().includeSubfolders
-    @AppStorage(PlaybackRules.DefaultsKey.leastPlayedFirst) private var leastPlayedFirst =
-        PlaybackRules().leastPlayedFirst
-    @AppStorage(AppDelegate.replayGainKey) private var replayGain = true
+    @AppStorage(.defaultShuffle) private var shuffle = PlaybackRules().shuffle
+    @AppStorage(.defaultRepeatMode) private var repeatMode = PlaybackRules().repeatMode
+    @AppStorage(.defaultOnReturn) private var onReturn = PlaybackRules().onReturn
+    @AppStorage(.defaultIncludeSubfolders) private var includeSubfolders = PlaybackRules().includeSubfolders
+    @AppStorage(.defaultLeastPlayedFirst) private var leastPlayedFirst = PlaybackRules().leastPlayedFirst
+    @AppStorage(.replayGain) private var replayGain = true
     #if os(macOS)
-        @AppStorage(AppDelegate.matchSampleRateKey) private var matchSampleRate = true
+        @AppStorage(.matchSampleRate) private var matchSampleRate = true
     #endif
     private var app: AppDelegate { .shared }
 
@@ -95,7 +93,7 @@ struct PlaybackSettings: View {
 
 /// Settings › Sync.
 struct SyncSettings: View {
-    @AppStorage(AppDelegate.wifiOnlyKey) private var wifiOnly = true
+    @AppStorage(.wifiOnly) private var wifiOnly = true
     private var app: AppDelegate { .shared }
 
     var body: some View {

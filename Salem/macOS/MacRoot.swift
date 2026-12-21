@@ -14,7 +14,7 @@ struct MacRoot: View {
     @Environment(\.openWindow) private var openWindow
     /// Now Playing in the inspector: this window's, open unless closed.
     @SceneStorage("showsInspector") private var showsInspector = true
-    @AppStorage(RootView.playlistOrderKey) private var playlistOrder = Data()
+    @AppStorage(.sidebarPlaylistOrder) private var playlistOrder = Data()
 
     var body: some View {
         NavigationSplitView {

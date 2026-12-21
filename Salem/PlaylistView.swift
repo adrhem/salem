@@ -74,13 +74,9 @@ struct FolderView: View {
                 Menu("More", systemImage: "ellipsis") {
                     AddToPlaylistMenu(addition: .playlist(.folder(folder)))
                     KeepDownloadedToggle(source: .folder(folder))
-                    #if os(macOS)
-                        if isOnThisDevice {
-                            Button("Show in Finder", systemImage: "folder") {
-                                NSWorkspace.shared.open(URL.documentsDirectory.appending(path: folder.path))
-                            }
-                        }
-                    #endif
+                    if isOnThisDevice {
+                        ShowInFinderButton(url: URL.documentsDirectory.appending(path: folder.path))
+                    }
                 }
             }
         }
@@ -580,7 +576,7 @@ struct TrackRow: View {
     var played = false
     /// False for a track not on this device that can't be downloaded now (plan D25): dimmed, and skipped.
     var available = true
-    @AppStorage(Accent.key) private var accent = Accent.red
+    @AppStorage(.accentColor) private var accent = Accent.red
 
     var body: some View {
         HStack(spacing: 12) {
@@ -613,7 +609,7 @@ struct TrackRow: View {
 /// read when the screen opens: plays counted while it's open show the next time.
 struct MostPlayedView: View {
     private var app: AppDelegate { .shared }
-    @AppStorage(AppDelegate.mostPlayedPeriodKey) private var period = PlayPeriod.month
+    @AppStorage(.mostPlayedPeriod) private var period = PlayPeriod.month
     @State private var ranking: [Ranked]?
     @State private var summary: PlaylistSummary?
     @State private var savedQueue: QueueState?

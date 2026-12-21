@@ -7,7 +7,7 @@ import SwiftUI
 /// keep or not, at any depth. Sources says where music comes from; this, what stays here.
 struct DownloadsView: View {
     private var app: AppDelegate { .shared }
-    @AppStorage(AppDelegate.cacheSizeKey) private var cacheSize = 10
+    @AppStorage(.cacheSizeGB) private var cacheSize = 10
     @State private var servers: [Source] = []
     /// Each server's folders under the ones it syncs, by path.
     @State private var folders: [SourceID: [RemotePath]] = [:]

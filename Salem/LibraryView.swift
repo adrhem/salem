@@ -69,7 +69,6 @@ struct LayoutPicker: View {
 /// How large the grid's covers are, zoomed on the Mac with − and + or ⌘− and ⌘+ and remembered (D15); the iPhone and
 /// the iPad keep the standard size.
 enum GridZoom {
-    static let key = "grid.coverWidth"
     static let standard = 150
     /// The covers' smallest width at each step.
     static let widths = [110, 130, 150, 180, 220, 270]
@@ -84,7 +83,7 @@ enum GridZoom {
 
     #if os(macOS)
         struct Buttons: View {
-            @AppStorage(GridZoom.key) private var width = GridZoom.standard
+            @AppStorage(.gridCoverWidth) private var width = GridZoom.standard
 
             var body: some View {
                 ControlGroup {
@@ -301,9 +300,6 @@ enum Shelf: String, CaseIterable {
     case albums = "Albums"
     case folders = "Folders"
 
-    /// The shelf picked in Library, remembered (plan D15).
-    static let key = "librarySection"
-
     var title: LocalizedStringResource {
         switch self {
         case .playlists: "Playlists"
@@ -328,13 +324,13 @@ enum Shelf: String, CaseIterable {
 /// (`fixed`); search replaces it while typing.
 struct LibraryHome: View {
     var fixed: Shelf?
-    @AppStorage("layout.playlists") private var playlistsLayout = Layout.grid
-    @AppStorage("layout.artists") private var artistsLayout = Layout.grid
-    @AppStorage("layout.albums") private var albumsLayout = Layout.grid
-    @AppStorage("layout.folders") private var foldersLayout = Layout.list
-    @AppStorage("order.albums") private var albumOrder = AlbumOrder.artist
-    @AppStorage("order.artists") private var artistOrder = ArtistOrder.name
-    @AppStorage("order.folders") private var folderOrder = FolderOrder.name
+    @AppStorage(.playlistsLayout) private var playlistsLayout = Layout.grid
+    @AppStorage(.artistsLayout) private var artistsLayout = Layout.grid
+    @AppStorage(.albumsLayout) private var albumsLayout = Layout.grid
+    @AppStorage(.foldersLayout) private var foldersLayout = Layout.list
+    @AppStorage(.albumOrder) private var albumOrder = AlbumOrder.artist
+    @AppStorage(.artistOrder) private var artistOrder = ArtistOrder.name
+    @AppStorage(.folderOrder) private var folderOrder = FolderOrder.name
     @Environment(Navigation.self) private var navigation
     @State private var query = ""
     @State private var searching = false
@@ -429,7 +425,7 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
     /// Below the playlists: loose tracks, or what to show when there's nothing.
     @ViewBuilder var footer: () -> Footer
 
-    @AppStorage(GridZoom.key) private var coverWidth = GridZoom.standard
+    @AppStorage(.gridCoverWidth) private var coverWidth = GridZoom.standard
     @State private var position = ScrollPosition()
     /// The pinned header's height: a jump lands this far down, below it.
     @State private var headerHeight: CGFloat = 0
@@ -658,7 +654,7 @@ struct PlaylistCover: View {
     let size: CGFloat?
     var placeholder = "music.note"
     private var app: AppDelegate { .shared }
-    @AppStorage(Accent.key) private var accent = Accent.red
+    @AppStorage(.accentColor) private var accent = Accent.red
 
     var body: some View {
         if artworkIDs.count >= 4 {
@@ -738,7 +734,7 @@ struct PlayOrPlaying: View {
 /// the accent.
 struct PlayingIndicator: View {
     private var app: AppDelegate { .shared }
-    @AppStorage(Accent.key) private var accent = Accent.red
+    @AppStorage(.accentColor) private var accent = Accent.red
     @ScaledMetric private var side: CGFloat = 17
     @State private var spectrum = Spectrum(bands: 4)
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -787,7 +783,7 @@ struct PlaylistShelf<Header: View>: View {
     /// Given whether there's anything to show (true until loaded).
     @ViewBuilder let header: (Bool) -> Header
     private var app: AppDelegate { .shared }
-    @AppStorage(AppDelegate.mostPlayedPeriodKey) private var period = PlayPeriod.month
+    @AppStorage(.mostPlayedPeriod) private var period = PlayPeriod.month
     @State private var playlists: [PlaylistSummary]?
 
     var body: some View {
@@ -936,7 +932,7 @@ struct ArtistTile: View {
 /// An artist's albums, shown as the Albums shelf is (list or grid).
 struct ArtistView: View {
     let artist: Artist
-    @AppStorage("layout.albums") private var layout = Layout.grid
+    @AppStorage(.albumsLayout) private var layout = Layout.grid
 
     var body: some View {
         AlbumShelf(layout: layout, artist: artist) { _ in

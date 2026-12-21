@@ -13,18 +13,18 @@ struct RootView: View {
     #if os(macOS)
         @Environment(\.openSettings) private var openSettings
     #endif
-    @AppStorage(Accent.key) private var accent = Accent.red
+    @AppStorage(.accentColor) private var accent = Accent.red
     @State private var navigation = Navigation()
     @State private var showsNowPlaying = false
     /// Now Playing opens full screen where there's width (an iPad), unless a sheet was chosen there, and as a sheet
     /// where there isn't (plan D30). Picked as it opens: a presentation can't change style while it shows.
     @State private var nowPlayingCovers = false
-    @AppStorage("nowPlaying.fullScreen") private var prefersFullScreen = true
+    @AppStorage(.nowPlayingFullScreen) private var prefersFullScreen = true
     /// Now Playing closed to open again in the other style (`resize`).
     @State private var resizing = false
     /// New Playlist in the sidebar: its alert lives here, since a section's action can't present one.
     @State private var namingPlaylist = false
-    @AppStorage(RootView.playlistOrderKey) private var playlistOrder = Data()
+    @AppStorage(.sidebarPlaylistOrder) private var playlistOrder = Data()
     /// A package opened in Salem, waiting to be confirmed; why one couldn't be imported.
     @State private var pendingImport: URL?
     @State private var importFailure: String?
@@ -93,7 +93,7 @@ struct RootView: View {
                 #else
                     guard shows else { return }
                     navigation.showsSyncSettings = false
-                    UserDefaults.salem.set(MacSettings.Tab.sync.rawValue, forKey: MacSettings.Tab.key)
+                    UserDefaults.salem.set(MacSettings.Tab.sync.rawValue, for: .settingsTab)
                     openSettings()
                 #endif
             }
@@ -228,13 +228,7 @@ struct RootView: View {
     }
 
     /// A sidebar where there's width; always on the Mac, whose size class is nil (plan D30).
-    private var isWide: Bool {
-        #if os(iOS)
-            sizeClass == .regular
-        #else
-            true
-        #endif
-    }
+    private var isWide: Bool { Platform.isMac || sizeClass == .regular }
 
     /// The sheet switches to full screen only where there's width for it.
     private var sheetResize: (() -> Void)? {
@@ -265,9 +259,6 @@ struct RootView: View {
             return left != right ? left < right : $0.title.localizedStandardCompare($1.title) == .orderedAscending
         }
     }
-
-    /// The sidebar's playlists as last dragged (plan D15: a view preference, this device's own).
-    static let playlistOrderKey = "sidebar.playlistOrder"
 }
 
 extension PlaylistSource {
@@ -385,16 +376,14 @@ final class Navigation {
 extension Shelf {
     /// The shelf a new window's Library starts on: the last one picked in any.
     fileprivate static var remembered: Shelf {
-        get { UserDefaults.salem.string(forKey: key).flatMap(Shelf.init) ?? .playlists }
-        set { UserDefaults.salem.set(newValue.rawValue, forKey: key) }
+        get { UserDefaults.salem.string(for: .librarySection).flatMap(Shelf.init) ?? .playlists }
+        set { UserDefaults.salem.set(newValue.rawValue, for: .librarySection) }
     }
 }
 
 /// The one accent color, chosen in Settings. System colors, so each adapts to dark mode and Increase Contrast.
 enum Accent: String, CaseIterable {
     case red, orange, yellow, green, teal, blue, indigo, purple
-
-    static let key = "accentColor"
 
     var color: Color {
         switch self {

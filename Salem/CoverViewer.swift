@@ -110,10 +110,6 @@ extension View {
 
     /// Shows `url`'s cover full screen while `isPresented`; in a sheet on the Mac, which has no full-screen cover.
     func coverViewer(_ url: URL?, isPresented: Binding<Bool>) -> some View {
-        #if os(iOS)
-            fullScreenCover(isPresented: isPresented) { CoverViewer(url: url) }
-        #else
-            sheet(isPresented: isPresented) { CoverViewer(url: url).frame(minWidth: 600, minHeight: 600) }
-        #endif
+        fullScreenOrSheet(isPresented: isPresented) { CoverViewer(url: url) }
     }
 }

@@ -11,8 +11,8 @@ struct SalemApp: App {
     #endif
     @Environment(\.scenePhase) private var scenePhase
     #if os(macOS)
-        @AppStorage(MacWindow.floatsKey, store: .salem) private var miniPlayerFloats = true
-        @AppStorage(MacWindow.menuBarKey, store: .salem) private var showsInMenuBar = true
+        @AppStorage(.miniPlayerFloats, store: .salem) private var miniPlayerFloats = true
+        @AppStorage(.showsInMenuBar, store: .salem) private var showsInMenuBar = true
     #endif
 
     var body: some Scene {
@@ -90,7 +90,7 @@ private struct AppCommands: Commands {
     /// The window in front: Search Library opens its search.
     @FocusedValue(Navigation.self) private var navigation
     #if os(macOS)
-        @AppStorage(GridZoom.key, store: .salem) private var gridCoverWidth = GridZoom.standard
+        @AppStorage(.gridCoverWidth, store: .salem) private var gridCoverWidth = GridZoom.standard
     #endif
 
     var body: some Commands {

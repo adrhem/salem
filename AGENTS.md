@@ -64,7 +64,7 @@ make build                       # xcodegen + build for the simulator
 make run                         # build, install and launch on the simulator
 make run-synthetic               # like run, on a made-up 20,000-track library
 make run-mac                     # build and open the Mac app (`make mac` only builds it)
-make run-mac ARGS="--profile beta"  # the Mac app with a library and settings of its own, a badge on its Dock icon
+make run-mac ARGS="--profile dev"   # isolated library and settings (ALWAYS use a profile if an App Store / everyday Salem is installed)
 make device                      # build, install and launch on a connected iPhone or iPad (needs Config/Local.xcconfig)
 make fixtures                    # regenerate the test fixtures (needs ffmpeg and flac from Homebrew)
 make test-subsonic SUBSONIC=http://<user>:<password>@<host>:<port>  # the Subsonic backend against a running server
@@ -85,7 +85,10 @@ Adding a module: create `Sources/<Name>/` and `Tests/<Name>Tests/` with at least
 - No mocking frameworks: to fake a dependency, implement its protocol in the test target.
 - Dependencies through SPM only, MIT/BSD/Apache-compatible (LGPL only with an approved plan, D7), pinned with `exact:` in `Package.swift` (the generated project, which would hold `Package.resolved`, isn't committed). Each one goes in the Decision log and `THIRD_PARTY_NOTICES.md`.
 - Never commit music. Test fixtures are tiny generated files under `Tests/**/Fixtures/`.
-- **Schema changes are new migrations** appended to `LibraryDatabase.migrator`; an applied migration is never edited, so a library survives an update. Debug builds erase a database whose applied migrations changed (a safety net only).
+- **Protect live libraries and settings**:
+  - **Mac dev runs**: Debug and App Store builds share the same container (`Library/` and `UserDefaults.standard`). On a Mac that runs an everyday/App Store Salem, **never run bare `make run-mac`**: always pass `ARGS="--profile <name>"` (e.g. `make run-mac ARGS="--profile dev"`) so a dev build never touches the real library or upgrades its schema ahead of the App Store release.
+  - **Schema changes are new migrations** appended to `LibraryDatabase.migrator`; an applied migration is never edited, so existing libraries survive an update. Every new migration must include a test in `SalemLibraryTests` that migrates from the previous version with existing data (`migrate(..., upTo: "vN")` then `migrate(...)`) and verifies playlists, rules, tracks, and plays remain intact. Debug builds set `eraseDatabaseOnSchemaChange = true` (a safety net only for unshipped mistakes, never in Release).
+  - **Preferences compatibility**: never rename or remove a `UserDefaults` key in `Salem/Preferences.swift` without preserving or migrating existing values, and keep `.salem` shared preference keys backward-compatible.
 - **No UI text in SalemKit** (D28): it throws and returns values (an error enum, a notice's kind), and the app words them in [Salem/Wording.swift](Salem/Wording.swift), so the app's String Catalog is the only one. A failure saved in the database is saved as a value too.
 - `ponytail:` comments mark deliberate simplifications with a known ceiling and an upgrade path.
 

@@ -1,12 +1,7 @@
-import AVKit
 import SalemCore
 import SalemLibrary
 import SalemPlayback
 import SwiftUI
-
-#if os(macOS)
-    import AppKit
-#endif
 
 /// The current track, large. One kind of element per level (AGENTS.md, Now Playing layout): the cover; title, artist
 /// (a link to their albums) and album; the position with the format beside it; the playback controls; and a bottom
@@ -15,8 +10,8 @@ import SwiftUI
 struct NowPlayingView: View {
     private var app: AppDelegate { .shared }
     @Environment(Navigation.self) private var navigation
-    @AppStorage(Accent.key) private var accent = Accent.red
-    @AppStorage(AppDelegate.replayGainKey) private var replayGain = true
+    @AppStorage(.accentColor) private var accent = Accent.red
+    @AppStorage(.replayGain) private var replayGain = true
     @State private var showsUpNext = false
     @State private var showsLyrics = false
     /// Presented full screen (an iPad), not as a sheet: a close button, since it can't be swiped down.
@@ -24,7 +19,7 @@ struct NowPlayingView: View {
     /// Switches between full screen and a sheet where there's room for both (an iPad); nil on the iPhone.
     var resize: (() -> Void)?
     /// What shows under the controls in two columns, remembered (D15).
-    @AppStorage("nowPlaying.panel") private var panel = Panel.upNext
+    @AppStorage(.nowPlayingPanel) private var panel = Panel.upNext
     @State private var landscape = false
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dismiss) private var dismiss
@@ -247,7 +242,7 @@ struct NowPlayingArtwork: View {
         @Environment(\.openWindow) private var openWindow
     #endif
     /// Remembered (D15).
-    @AppStorage("nowPlaying.page") private var page = Page.cover
+    @AppStorage(.nowPlayingPage) private var page = Page.cover
     @State private var showsCover = false
 
     enum Page: String {
@@ -320,7 +315,7 @@ struct NowPlayingArtwork: View {
 /// Shuffle: the accent when on, secondary when off; it bounces when it changes.
 struct ShuffleButton: View {
     let player: PlaybackController
-    @AppStorage(Accent.key) private var accent = Accent.red
+    @AppStorage(.accentColor) private var accent = Accent.red
 
     var body: some View {
         let on = player.rules.shuffle
@@ -331,41 +326,6 @@ struct ShuffleButton: View {
             .accessibilityValue(on ? "On" : "Off")
     }
 }
-
-/// An AirPlay button: the system's route picker, in the accent while playing somewhere else.
-#if os(iOS)
-    struct AirPlayButton: UIViewRepresentable {
-        let activeTint: Color
-
-        func makeUIView(context: Context) -> AVRoutePickerView {
-            let picker = AVRoutePickerView()
-            picker.prioritizesVideoDevices = false
-            picker.tintColor = .secondaryLabel
-            picker.accessibilityLabel = String(localized: "AirPlay")
-            return picker
-        }
-
-        func updateUIView(_ picker: AVRoutePickerView, context: Context) {
-            picker.activeTintColor = UIColor(activeTint)
-        }
-    }
-#else
-    struct AirPlayButton: NSViewRepresentable {
-        let activeTint: Color
-
-        func makeNSView(context: Context) -> AVRoutePickerView {
-            let picker = AVRoutePickerView()
-            picker.isRoutePickerButtonBordered = false
-            picker.setRoutePickerButtonColor(.secondaryLabelColor, for: .normal)
-            picker.setAccessibilityLabel(String(localized: "AirPlay"))
-            return picker
-        }
-
-        func updateNSView(_ picker: AVRoutePickerView, context: Context) {
-            picker.setRoutePickerButtonColor(NSColor(activeTint), for: .active)
-        }
-    }
-#endif
 
 /// The playing track's lyrics (plan D27), following the track while open. Synced lyrics follow its time; a tap on a
 /// line plays from it.
@@ -454,7 +414,7 @@ struct UpNextView: View {
     private var app: AppDelegate { .shared }
     @State private var tracks: [TrackID: Track] = [:]
     @State private var scrolledToCurrent = false
-    @AppStorage(Accent.key) private var accent = Accent.red
+    @AppStorage(.accentColor) private var accent = Accent.red
 
     // ponytail: shows the 200 tracks on each side of the current one only; all of a 20,000-track queue would be
     // fetched and diffed on every change. Loading more on scroll would show the rest.
@@ -585,7 +545,7 @@ struct FormatBadge: View {
     let track: TrackID
     let replayGain: String
     private var app: AppDelegate { .shared }
-    @AppStorage(Accent.key) private var accent = Accent.red
+    @AppStorage(.accentColor) private var accent = Accent.red
     @State private var showsDetails = false
     @State private var location: (source: String, path: String)?
 
@@ -684,7 +644,7 @@ struct FormatDetails: View {
 /// Off → all → one → off: the accent when on, secondary when off; it bounces when it changes.
 struct RepeatButton: View {
     let player: PlaybackController
-    @AppStorage(Accent.key) private var accent = Accent.red
+    @AppStorage(.accentColor) private var accent = Accent.red
 
     var body: some View {
         let mode = player.rules.repeatMode
@@ -834,21 +794,7 @@ struct Cover: View {
                     image = nil
                     return
                 }
-                #if os(iOS)
-                    guard let file = UIImage(contentsOfFile: url.path) else {
-                        image = nil
-                        return
-                    }
-                    let decoded =
-                        if let thumbnail {
-                            await file.byPreparingThumbnail(
-                                ofSize: CGSize(width: thumbnail * scale, height: thumbnail * scale))
-                        } else {
-                            await file.byPreparingForDisplay()
-                        }
-                #else
-                    let decoded = await decodedImage(url, maxPixels: thumbnail.map { $0 * scale })
-                #endif
+                let decoded = await decodedImage(url, maxPixels: thumbnail.map { $0 * scale })
                 // The decode can't be cancelled: if the cell left the screen meanwhile, don't keep its image.
                 guard !Task.isCancelled else { return }
                 image = decoded
