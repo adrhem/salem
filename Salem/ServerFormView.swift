@@ -99,7 +99,11 @@ struct ServerForm: View {
                 FolderBrowser(remote: connected.remote, path: "", choice: $choice) { choice in
                     var source = connected.source
                     source.folders = choice.folders.sorted()
-                    try? await app.servers.save(source, password: connected.password)
+                    do {
+                        try await app.servers.save(source, password: connected.password)
+                    } catch {
+                        app.reportFailure("Save server", error)
+                    }
                     onDone()
                 }
             }
@@ -192,7 +196,11 @@ struct FolderChooser: View {
                     FolderBrowser(remote: remote, path: "", choice: $choice) { choice in
                         var source = source
                         source.folders = choice.folders.sorted()
-                        try? await app.servers.save(source, password: nil)
+                        do {
+                            try await app.servers.save(source, password: nil)
+                        } catch {
+                            app.reportFailure("Save folders", error)
+                        }
                         onDone()
                     }
                 } else {

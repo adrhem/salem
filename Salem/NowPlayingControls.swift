@@ -160,7 +160,7 @@ struct FormatBadge: View {
             FormatDetails(format: format, replayGain: replayGain, location: location)
                 .presentationCompactAdaptation(.popover)
         }
-        .task(id: track) { location = try? await app.scanner?.database.location(of: track) }
+        .task(id: track) { location = await app.read("Track location") { try await $0.location(of: track) } }
     }
 }
 

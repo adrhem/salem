@@ -154,6 +154,17 @@ struct RootView: View {
             } message: {
                 Text(app.opener.failure?.message ?? "")
             }
+            .alert(
+                "Couldn\u{2019}t Save",
+                isPresented: Binding {
+                    app.actionFailure != nil
+                } set: {
+                    if !$0 { app.actionFailure = nil }
+                }
+            ) {
+            } message: {
+                Text(app.actionFailure ?? "")
+            }
             // Search Library (⌘F) from Now Playing: the search is behind it.
             .onChange(of: navigation.pendingSearch) { _, pending in
                 if pending != nil { showsNowPlaying = false }

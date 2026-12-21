@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 import SalemCore
 import SalemLibrary
 import SalemSourceHTTP
@@ -12,6 +13,7 @@ final class ServerStore {
     private var scanner: () -> LibraryScanner? = { nil }
     private var sync: () -> SyncCenter? = { nil }
     private var downloads: () -> DownloadSession? = { nil }
+    private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "Salem", category: "servers")
 
     func configure(
         scanner: @escaping () -> LibraryScanner?,
@@ -90,14 +92,23 @@ final class ServerStore {
         guard let url = source.url, let user = source.user, await !isPasswordShared(url: url, user: user) else {
             return
         }
-        try? Keychain().deletePassword(for: url, user: user)
+        do {
+            try Keychain().deletePassword(for: url, user: user)
+        } catch {
+            log.error("Delete password: \(error)")
+        }
     }
 
     /// Whether a saved server uses this address and user, and so the one Keychain item for them (plan D8.11). Always,
     /// in a profile: the Keychain is shared with the everyday library, which may use it.
     private func isPasswordShared(url: URL, user: String) async -> Bool {
-        guard AppDelegate.profile == nil else { return true }
-        let sources = (try? await scanner()?.database.sources()) ?? []
-        return sources.contains { $0.url?.absoluteString == url.absoluteString && $0.user == user }
+        guard AppDelegate.profile == nil, let database = scanner()?.database else { return true }
+        do {
+            let sources = try await database.sources()
+            return sources.contains { $0.url?.absoluteString == url.absoluteString && $0.user == user }
+        } catch {
+            log.error("Check shared password: \(error)")
+            return true  // err on the side of keeping the Keychain entry rather than deleting a shared one
+        }
     }
 }

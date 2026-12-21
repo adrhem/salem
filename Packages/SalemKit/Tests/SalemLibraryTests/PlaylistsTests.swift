@@ -239,5 +239,57 @@ struct PlaylistsTests {
         queue.order = [6, 5, 2, 0, 4, 1, 3]
         try database.save(queue, of: try #require(playlist.id), at: .now)
         #expect(try await database.summary(of: mix)?.artworkIDs == ["c5", "c4", "c1", "c3"])
+        // Cached on playlistState (v11), so shuffledCovers reads it without decoding the queue JSON.
+        let cached = try await database.writer.read { db in
+            try String.fetchOne(
+                db, sql: "SELECT artworkIDs FROM playlistState WHERE playlistID = ?", arguments: [playlist.id])
+        }
+        #expect(cached == #"["c5","c4","c1","c3"]"#)
+    }
+
+    /// v11 (shuffled covers cache): migrating from v10 keeps every playlist, rule, track, play and saved queue intact,
+    /// falls back to the queue while `artworkIDs` is NULL, and caches covers on the next save.
+    @Test func migratingFromV10PreservesDataAndCachesShuffledCovers() async throws {
+        let dbQueue = try DatabaseQueue()
+        try LibraryDatabase.migrator.migrate(dbQueue, upTo: "v10")
+        let shuffled = QueueState(trackIDs: ["t0", "t1", "t2", "t3"], order: [3, 2, 1, 0], position: 0, elapsed: 0)
+        let playlistID: Int64 = try await dbQueue.write { db in
+            var source = Source(kind: .documents, name: "Documents")
+            try source.insert(db)
+            for (n, cover) in ["c0", "c1", "c2", "c3"].enumerated() {
+                try Blob(id: "t\(n)", size: 1, fileExtension: "flac").insert(db)
+                try Track(blobID: "t\(n)", title: "Track \(n)", album: "Mix", duration: 10, artworkID: cover).insert(db)
+                try SyncEntry(sourceID: source.id!, path: "Mix/\(n).flac", size: 1, modified: .now, blobID: "t\(n)")
+                    .insert(db)
+            }
+            var playlist = Playlist(
+                source: .folder(sourceID: source.id!, path: "Mix"),
+                rules: PlaybackRules(shuffle: true, repeatMode: .all))
+            try playlist.insert(db)
+            let id = playlist.id!
+            try db.execute(sql: "UPDATE playlist SET listed = 1 WHERE id = ?", arguments: [id])
+            try PlaylistState(playlistID: id, queue: shuffled, playedAt: .now).insert(db)
+            try db.execute(
+                sql: "INSERT INTO trackPlay (blobID, count, lastPlayedAt) VALUES ('t0', 5, 100)")
+            return id
+        }
+
+        let upgraded = try LibraryDatabase(dbQueue)
+        let mix = PlaylistSource.folder(sourceID: 1, path: "Mix")
+        #expect(try upgraded.savedPlaylist(for: mix)?.rules == PlaybackRules(shuffle: true, repeatMode: .all))
+        #expect(try await upgraded.listedSources() == [mix])
+        #expect(try upgraded.savedQueue(of: playlistID) == shuffled)
+        #expect(try upgraded.allPlays()["t0"] == 5)
+        // Pre-v11 state has artworkIDs == NULL and still resolves the shuffled covers via fallback.
+        #expect(try await upgraded.summary(of: mix)?.artworkIDs == ["c3", "c2", "c1", "c0"])
+
+        // Saving the queue populates artworkIDs so subsequent reads don't decode the queue JSON.
+        try upgraded.save(shuffled, of: playlistID, at: .now)
+        let cached = try await upgraded.writer.read { db in
+            try String.fetchOne(
+                db, sql: "SELECT artworkIDs FROM playlistState WHERE playlistID = ?", arguments: [playlistID])
+        }
+        #expect(cached == #"["c3","c2","c1","c0"]"#)
+        #expect(try await upgraded.summary(of: mix)?.artworkIDs == ["c3", "c2", "c1", "c0"])
     }
 }

@@ -158,19 +158,24 @@ struct SourceDetail: View {
         var changed = source
         changed.folders = source.folders.filter { !removed.contains($0) }
         Task {
-            try? await app.servers.save(changed, password: nil)
+            do {
+                try await app.servers.save(changed, password: nil)
+            } catch {
+                app.reportFailure("Remove folder", error)
+            }
             await load()
         }
     }
 
     private func load() async {
-        guard let scanner = app.scanner, let source = try? await scanner.database.source(id),
-            let counts = try? await scanner.database.summary(of: id)
+        guard let scanner = app.scanner,
+            let source = await app.read("Source detail", { try await $0.source(id) }),
+            let counts = await app.read("Source counts", { try await $0.summary(of: id) })
         else { return }
         summary = SourceSummary(source: source, files: counts.files, bytes: counts.bytes)
         // Asked between jobs only: during one, a file being imported reads as one that stopped the app.
         guard app.sync?.states[id] == nil else { return }
-        var failures = (try? await scanner.skippedFiles(of: id)) ?? []
+        var failures = await app.read("Skipped files") { _ in try await scanner.skippedFiles(of: id) } ?? []
         // Downloads that failed this launch aren't remembered: only the last job's report has them.
         if case .finished(let report)? = app.sync?.outcomes[id] {
             let known = Set(failures.map(\.path))

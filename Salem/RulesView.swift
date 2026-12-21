@@ -84,7 +84,7 @@ struct RulesSheet: View {
         }
         .tint(accent.color)
         .task {
-            rules = (try? app.scanner?.database.savedPlaylist(for: source))?.rules ?? .appDefaults
+            rules = app.read("Playlist rules") { try $0.savedPlaylist(for: source) }?.rules ?? .appDefaults
         }
         .onChange(of: rules) { old, new in
             guard old != nil, let new else { return }  // not the first load

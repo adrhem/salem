@@ -143,7 +143,7 @@ struct UpNextView: View {
                     #endif
                 }
                 .task(id: history + rows) {
-                    tracks = (try? await app.scanner?.database.tracks(history + rows)) ?? [:]
+                    tracks = await app.read("Up Next tracks") { try await $0.tracks(history + rows) } ?? [:]
                     // Once the rows above have their real height, so the current track stays at the top.
                     if !scrolledToCurrent {
                         scrolledToCurrent = true

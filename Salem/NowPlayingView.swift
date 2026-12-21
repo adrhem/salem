@@ -61,8 +61,11 @@ struct NowPlayingView: View {
                 .padding(.top, coversScreen || resize != nil ? 64 : 32)  // under the buttons in the corners
                 .task(id: track.albumKey) {
                     var found: (AlbumID?, Artist?) = (nil, nil)
-                    if let key = track.albumKey, let database = app.scanner?.database {
-                        found = ((try? await database.album(key))?.id, try? await database.artist(of: key))
+                    if let key = track.albumKey {
+                        found = (
+                            await app.read("Now Playing album") { try await $0.album(key) }?.id,
+                            await app.read("Now Playing artist") { try await $0.artist(of: key) }
+                        )
                     }
                     guard !Task.isCancelled else { return }
                     (album, artist) = found

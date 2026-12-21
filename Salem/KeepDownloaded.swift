@@ -1,4 +1,3 @@
-import OSLog
 import SalemCore
 import SalemLibrary
 import SalemSync
@@ -8,10 +7,9 @@ import SwiftUI
 /// this device, besides the folders each server keeps in Sources.
 extension AppDelegate {
     func reloadKept() async {
-        guard let database = scanner?.database else { return }
-        kept = (try? await database.keptSources()) ?? kept
-        keptIndirectly = (try? await database.keptIndirectly()) ?? keptIndirectly
-        let servers = (try? await database.sources().filter { $0.kind != .documents }) ?? []
+        kept = await read("Kept sources") { try await $0.keptSources() } ?? kept
+        keptIndirectly = await read("Kept indirectly") { try await $0.keptIndirectly() } ?? keptIndirectly
+        let servers = await read("Kept servers") { try await $0.sources().filter { $0.kind != .documents } } ?? []
         serversKeptFolders = Dictionary(servers.compactMap { s in s.id.map { ($0, s.keptFolders) } }) { a, _ in a }
     }
 
@@ -47,8 +45,7 @@ extension AppDelegate {
                 if let server = try await database.source(id) { Task { await sync?.sync(server) } }
             }
         } catch {
-            Logger(subsystem: Bundle.main.bundleIdentifier ?? "Salem", category: "app").error(
-                "Keep Downloaded: \(error)")
+            reportFailure("Keep Downloaded", error)
         }
     }
 }
@@ -115,7 +112,7 @@ struct DownloadsLabel: View {
         }
         .task(id: [AnyHashable(source), app.libraryRevision, isKept]) {
             guard isKept else { return }
-            downloads = try? await app.scanner?.database.downloads(of: source)
+            downloads = await app.read("Playlist downloads") { try await $0.downloads(of: source) }
         }
     }
 }

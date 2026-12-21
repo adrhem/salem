@@ -57,6 +57,8 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
     var customPlaylists: [PlaylistSummary] {
         shelfPlaylists.filter { if case .custom = $0.source { true } else { false } }
     }
+    /// A user-initiated library or server save failed: `RootView` shows it.
+    var actionFailure: String?
     /// Focused coordinators owned by the composition root.
     @ObservationIgnored let devices = DeviceSyncCoordinator()
     @ObservationIgnored let opener = FileOpener()
@@ -183,18 +185,26 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
             let player = PlaybackController(
                 engine: engine, database: database,
                 // A track on demand has no file until it's downloaded (plan D25).
-                trackURL: { synthetic ? nil : try? database.blob($0).flatMap { $0.stored ? blobs.url(for: $0) : nil } })
+                trackURL: { [log] id in
+                    guard !synthetic else { return nil }
+                    do {
+                        return try database.blob(id).flatMap { $0.stored ? blobs.url(for: $0) : nil }
+                    } catch {
+                        log.error("Track URL: \(error)")
+                        return nil
+                    }
+                })
             player.defaultRules = { .appDefaults }
             player.usesReplayGain = { Self.replayGain }
             systemControls = SystemControls(controller: player, database: database, artwork: artwork)
             self.player = player
             Task {
                 // Its top folder shows this name: given at every launch, it follows the user's language (plan D28).
-                _ = try? await database.documentsSource(named: Self.deviceSourceName)
-                hiddenFromAlbums = (try? await database.foldersHiddenFromAlbums()) ?? []
-                notDownloaded = (try? await database.notDownloaded()) ?? []
+                _ = await read("Documents source") { try await $0.documentsSource(named: Self.deviceSourceName) }
+                hiddenFromAlbums = await read("Hidden folders") { try await $0.foldersHiddenFromAlbums() } ?? []
+                notDownloaded = await read("Not downloaded") { try await $0.notDownloaded() } ?? []
                 await reloadPlaylists()
-                try? database.moveServersKeptFolders(rules: .appDefaults)  // Sources' toggles, before Downloads
+                _ = read("Move kept folders") { try $0.moveServersKeptFolders(rules: .appDefaults) }
                 await reloadKept()
             }
             if !isSynthetic { startSync(scanner, in: library) }
@@ -245,10 +255,66 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
         Task { await sync.syncAll(olderThan: 6 * 3600) }
     }
 
+    /// Runs a synchronous database query, logging any unexpected error instead of swallowing it.
+    func read<T>(_ label: String, _ query: (LibraryDatabase) throws -> T) -> T? {
+        guard let database = scanner?.database else { return nil }
+        do {
+            return try query(database)
+        } catch is CancellationError {
+            return nil
+        } catch {
+            log.error("\(label): \(error)")
+            return nil
+        }
+    }
+
+    func read<T>(_ label: String, _ query: (LibraryDatabase) throws -> T?) -> T? {
+        guard let database = scanner?.database else { return nil }
+        do {
+            return try query(database)
+        } catch is CancellationError {
+            return nil
+        } catch {
+            log.error("\(label): \(error)")
+            return nil
+        }
+    }
+
+    /// Runs an async database query, logging any unexpected error instead of swallowing it.
+    func read<T>(_ label: String, _ query: (LibraryDatabase) async throws -> T) async -> T? {
+        guard let database = scanner?.database else { return nil }
+        do {
+            return try await query(database)
+        } catch is CancellationError {
+            return nil
+        } catch {
+            log.error("\(label): \(error)")
+            return nil
+        }
+    }
+
+    func read<T>(_ label: String, _ query: (LibraryDatabase) async throws -> T?) async -> T? {
+        guard let database = scanner?.database else { return nil }
+        do {
+            return try await query(database)
+        } catch is CancellationError {
+            return nil
+        } catch {
+            log.error("\(label): \(error)")
+            return nil
+        }
+    }
+
+    /// Records a failed user-initiated save so `RootView` can alert the user.
+    func reportFailure(_ label: String, _ error: any Error) {
+        log.error("\(label): \(error)")
+        actionFailure = message(for: error)
+    }
+
     /// Pull to refresh: Documents again, retrying files that failed before, then every server. Returns once Documents
     /// is done: a server's sync can take long, and its progress shows in Sources.
     func refresh() async {
-        guard let sync, let sources = try? await sync.library.database.sources() else { return }
+        guard let sync, let sources = await read("Refresh sources", { try await $0.sources() }) else { return }
         for source in sources where source.kind != .documents {
             Task { await sync.sync(source) }
         }
@@ -325,7 +391,7 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
             try await database.setHiddenFromAlbums(folder, hidden)
             hiddenFromAlbums = try await database.foldersHiddenFromAlbums()
         } catch {
-            log.error("Hide from albums: \(error)")
+            reportFailure("Hide from albums", error)
         }
         await libraryChanged()
     }
@@ -337,7 +403,7 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
             try database.setListed(on, source, rules: .appDefaults)
             await reloadPlaylists()
         } catch {
-            log.error("Playlists shelf: \(error)")
+            reportFailure("Playlists shelf", error)
         }
     }
 
@@ -349,7 +415,7 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
             if let addition { try database.add(await trackIDs(of: addition), to: playlist.source) }
             await reloadPlaylists()
         } catch {
-            log.error("New playlist: \(error)")
+            reportFailure("New playlist", error)
         }
     }
 
@@ -358,7 +424,7 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
         do {
             try scanner?.database.add(await trackIDs(of: addition), to: playlist)
         } catch {
-            log.error("Add to playlist: \(error)")
+            reportFailure("Add to playlist", error)
         }
         await libraryChanged()
     }
@@ -369,7 +435,7 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
         do {
             try scanner?.database.setTracks(trackIDs, of: playlist)
         } catch {
-            log.error("Edit playlist: \(error)")
+            reportFailure("Edit playlist", error)
         }
         await libraryChanged()
     }
@@ -381,20 +447,24 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
         switch addition {
         case .tracks(let ids): return ids
         case .playlist(let source):
-            guard let database = scanner?.database else { return [] }
             if playable { return await playableTrackIDs(of: source) ?? [] }
-            if case .custom = source { return (try? await database.customTrackIDs(of: source)) ?? [] }
-            let rules = (try? database.savedPlaylist(for: source))?.rules ?? .appDefaults
-            return (try? await database.trackIDs(of: source, includeSubfolders: rules.includeSubfolders)) ?? []
+            if case .custom = source {
+                return await read("Custom track IDs") { try await $0.customTrackIDs(of: source) } ?? []
+            }
+            let rules = read("Saved playlist rules") { try $0.savedPlaylist(for: source) }?.rules ?? .appDefaults
+            return await read("Playlist track IDs") {
+                try await $0.trackIDs(of: source, includeSubfolders: rules.includeSubfolders)
+            } ?? []
         }
     }
 
     /// What the playlist of `source` plays now, per its rules (subfolders or not, plan D10), and with Downloaded Only
     /// only what's on this device (plan D35); nil if it's gone.
     func playableTrackIDs(of source: PlaylistSource, _ rules: PlaybackRules? = nil) async -> [TrackID]? {
-        guard let database = scanner?.database else { return nil }
-        let rules = rules ?? (try? database.savedPlaylist(for: source))?.rules ?? .appDefaults
-        return try? await database.trackIDs(of: source, includeSubfolders: rules.includeSubfolders)?.filter(lists)
+        let rules = rules ?? read("Saved playlist rules") { try $0.savedPlaylist(for: source) }?.rules ?? .appDefaults
+        return await read("Playable track IDs") {
+            try await $0.trackIDs(of: source, includeSubfolders: rules.includeSubfolders)?.filter(lists)
+        }
     }
 
     /// Whether views list `track`: every one, or with Downloaded Only those on this device (plan D35).
@@ -403,9 +473,10 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
     }
 
     private func reloadPlaylists() async {
-        guard let database = scanner?.database else { return }
-        listed = (try? await database.listedSources()) ?? []
-        shelfPlaylists = (try? await database.listedPlaylists(downloadedOnly: downloadedOnly)) ?? []
+        listed = await read("Listed sources") { try await $0.listedSources() } ?? listed
+        shelfPlaylists =
+            await read("Listed playlists") { try await $0.listedPlaylists(downloadedOnly: downloadedOnly) }
+            ?? shelfPlaylists
     }
 
     func renamePlaylist(_ source: PlaylistSource, to name: String) async {
@@ -414,7 +485,7 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
             libraryRevision += 1  // shelves and its screen show the new name
             await reloadPlaylists()
         } catch {
-            log.error("Rename playlist: \(error)")
+            reportFailure("Rename playlist", error)
         }
     }
 
@@ -426,24 +497,26 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
             try database.deletePlaylist(source)
             await reloadPlaylists()
         } catch {
-            log.error("Delete playlist: \(error)")
+            reportFailure("Delete playlist", error)
         }
     }
 
     /// Another device's changes came in (plan D31): servers it removed go with their music, those it added or changed
     /// sync, views reload, and the playing playlist follows its new rules.
     private func otherDevicesChanged(_ changes: LibraryDatabase.SharedChanges) async {
-        guard let database = scanner?.database else { return }
         for id in changes.removedSources {
-            if let source = try? await database.source(id) { await servers.remove(source) }
+            if let source = await read("Removed source", { try await $0.source(id) }) { await servers.remove(source) }
         }
         for id in changes.changedSources {
-            if let source = try? await database.source(id) { Task { await sync?.sync(source) } }
+            if let source = await read("Changed source", { try await $0.source(id) }) {
+                Task { await sync?.sync(source) }
+            }
         }
-        hiddenFromAlbums = (try? await database.foldersHiddenFromAlbums()) ?? hiddenFromAlbums
+        hiddenFromAlbums = await read("Hidden folders") { try await $0.foldersHiddenFromAlbums() } ?? hiddenFromAlbums
         await reloadPlaylists()
         if let player, let playlist = player.playlist,
-            let rules = (try? database.savedPlaylist(for: playlist.source))?.rules, rules != playlist.rules
+            let rules = read("Saved playlist rules", { try $0.savedPlaylist(for: playlist.source) })?.rules,
+            rules != playlist.rules
         {
             player.setRules(rules)
         }
@@ -453,7 +526,7 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
 
     /// Views reload, and the queue playing follows its folder or album.
     private func libraryChanged() async {
-        notDownloaded = (try? await scanner?.database.notDownloaded()) ?? notDownloaded
+        notDownloaded = await read("Not downloaded") { try await $0.notDownloaded() } ?? notDownloaded
         await reloadPlaylists()  // a folder no longer synced leaves the sidebar
         await reloadKept()
         libraryRevision += 1
@@ -517,7 +590,7 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
     /// the whole cycle shuffles, even if Shuffle was off.
     func shuffle(_ source: PlaylistSource) async {
         if let player {
-            var rules = (try? scanner?.database.savedPlaylist(for: source))?.rules ?? .appDefaults
+            var rules = read("Saved playlist rules") { try $0.savedPlaylist(for: source) }?.rules ?? .appDefaults
             rules.shuffle = true
             player.setRules(rules, of: source)
             rulesRevision += 1
@@ -529,7 +602,7 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
     func play(found track: Track) async {
         if let album = track.albumKey {
             await play(.album(id: album), startingAt: track.blobID)
-        } else if let folder = try? await scanner?.database.folder(of: track.blobID) {
+        } else if let folder = await read("Track folder", { try await $0.folder(of: track.blobID) }) {
             await play(.folder(folder), startingAt: track.blobID)
         }
     }
@@ -553,10 +626,10 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
     /// as it was (`onReturn` resume). The button then says Resume.
     func resumes(_ source: PlaylistSource) -> Bool {
         if player?.playlist?.source == source { return true }
-        guard let database = scanner?.database, let playlist = try? database.savedPlaylist(for: source),
+        guard let playlist = read("Saved playlist", { try $0.savedPlaylist(for: source) }),
             playlist.rules.onReturn == .resume, let id = playlist.id
         else { return false }
-        return (try? database.hasSavedQueue(id)) ?? false
+        return read("Has saved queue") { try $0.hasSavedQueue(id) } ?? false
     }
 
     /// The queue a playlist screen lists its tracks by: the shuffled cycle that plays next, so the list shows the real
@@ -568,11 +641,11 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
 
     /// The saved queue of `source` if it's shuffled and comes back as it was: `LibraryDatabase.savedShuffledQueue`.
     func savedShuffledQueue(of source: PlaylistSource) async -> QueueState? {
-        try? await scanner?.database.savedShuffledQueue(of: source)
+        await read("Saved shuffled queue") { try await $0.savedShuffledQueue(of: source) }
     }
 
     func track(_ id: TrackID) -> Track? {
-        try? scanner?.database.track(id)
+        read("Track") { try $0.track(id) }
     }
 
     /// The 1,500 px cover, or the 600 px one for lists and the mini player (plan D16).

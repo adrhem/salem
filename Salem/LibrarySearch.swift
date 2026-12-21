@@ -113,17 +113,18 @@ struct SearchResultsList: View {
         }
         // A new search per keystroke cancels the last one's task: each is a few milliseconds (`make bench`).
         .task(id: [query, "\(app.downloadedOnly)"]) {
-            let found = try? await app.scanner?.database.search(
-                query, limit: Self.limit, downloadedOnly: app.downloadedOnly)
+            let found = await app.read("Search") {
+                try await $0.search(query, limit: Self.limit, downloadedOnly: app.downloadedOnly)
+            }
             guard !Task.isCancelled else { return }  // the next keystroke's search replaces this one
             results = found
         }
         .task(id: [AnyHashable(app.libraryRevision), app.listed]) {
-            guard let database = app.scanner?.database else { return }
-            let (shelf, all) = (
-                (try? await database.listedPlaylists(downloadedOnly: app.downloadedOnly)) ?? [],
-                (try? await database.allFolders(downloadedOnly: app.downloadedOnly)) ?? []
-            )
+            let shelf =
+                await app.read("Search playlists") { try await $0.listedPlaylists(downloadedOnly: app.downloadedOnly) }
+                ?? []
+            let all =
+                await app.read("Search folders") { try await $0.allFolders(downloadedOnly: app.downloadedOnly) } ?? []
             guard !Task.isCancelled else { return }
             (playlists, folders) = (shelf, all)
         }

@@ -30,9 +30,12 @@ struct PlaylistShelf<Header: View>: View {
         // Again when a scan changed the library or the shelf changed. Not as another playlist starts playing: its new
         // place shows when the shelf does again, instead of under the pointer that played it.
         .task(id: [AnyHashable(app.libraryRevision), app.listed, period]) {
-            let mostPlayed = try? await app.scanner?.database.summary(
-                of: .mostPlayed(period: app.shelfPeriod(picked: period)))
-            let loaded = (try? await app.scanner?.database.listedPlaylists(downloadedOnly: app.downloadedOnly)) ?? []
+            let mostPlayed = await app.read("Most Played summary") {
+                try await $0.summary(of: .mostPlayed(period: app.shelfPeriod(picked: period)))
+            }
+            let loaded =
+                await app.read("Listed playlists") { try await $0.listedPlaylists(downloadedOnly: app.downloadedOnly) }
+                ?? []
             guard !Task.isCancelled else { return }  // a newer load replaces this one: keep what's shown
             playlists = (mostPlayed.map { [$0] } ?? []) + loaded
         }
@@ -69,12 +72,14 @@ struct AlbumShelf<Header: View>: View {
         .refreshable { await app.refresh() }
         // By plays, again at each track change: a play is counted by then.
         .task(id: "\(app.libraryRevision) \(order) \(order == .plays ? app.player?.queue?.current ?? "" : "")") {
-            guard let database = app.scanner?.database else { return }
             let loaded =
                 if let artist {
-                    (try? await database.albums(by: artist, downloadedOnly: app.downloadedOnly)) ?? []
+                    await app.read("Artist albums") {
+                        try await $0.albums(by: artist, downloadedOnly: app.downloadedOnly)
+                    }
+                        ?? []
                 } else {
-                    (try? await database.albums(order, downloadedOnly: app.downloadedOnly)) ?? []
+                    await app.read("Albums") { try await $0.albums(order, downloadedOnly: app.downloadedOnly) } ?? []
                 }
             guard !Task.isCancelled else { return }
             albums = loaded
@@ -114,7 +119,7 @@ struct ArtistShelf<Header: View>: View {
         }
         .refreshable { await app.refresh() }
         .task(id: app.libraryRevision) {
-            guard let loaded = try? await app.scanner?.database.artists(downloadedOnly: app.downloadedOnly),
+            guard let loaded = await app.read("Artists", { try await $0.artists(downloadedOnly: app.downloadedOnly) }),
                 !Task.isCancelled
             else { return }
             artists = loaded
@@ -209,17 +214,25 @@ struct FolderShelf<Header: View>: View {
         .refreshable { await app.refresh() }
         // By plays, again at each track change: a play is counted by then.
         .task(id: "\(app.libraryRevision) \(order) \(order == .plays ? app.player?.queue?.current ?? "" : "")") {
-            guard let database = app.scanner?.database else { return }
-            let sources = (try? await database.sourcesWithFiles(downloadedOnly: app.downloadedOnly)) ?? []
+            let sources =
+                await app.read("Sources with files") {
+                    try await $0.sourcesWithFiles(downloadedOnly: app.downloadedOnly)
+                }
+                ?? []
             var (top, loose, named, counted): (Folder?, [FolderContents.Entry], [NamedFolder], [String: Int])
             if sources.count == 1, let id = sources[0].id {
                 let folder = Folder(sourceID: id, path: "")
                 let contents =
-                    (try? await database.contents(of: folder, downloadedOnly: app.downloadedOnly)) ?? FolderContents()
+                    await app.read("Top folder") {
+                        try await $0.contents(of: folder, downloadedOnly: app.downloadedOnly)
+                    }
+                    ?? FolderContents()
                 top = folder
                 loose = contents.tracks
                 named = contents.folders.map { NamedFolder(id: folder.appending($0), name: $0) }
-                counted = order == .plays ? (try? await database.plays(byFolderIn: folder)) ?? [:] : [:]
+                counted =
+                    order == .plays
+                    ? await app.read("Folder plays") { try await $0.plays(byFolderIn: folder) } ?? [:] : [:]
             } else {
                 // ponytail: several sources sort by name even for Most Played; inside each one, plays count.
                 (top, loose, counted) = (nil, [], [:])
@@ -266,7 +279,7 @@ struct FolderTile: View {
             layout: layout, placeholder: "folder", inList: inList
         )
         .task(id: app.libraryRevision) {
-            let found = try? await app.scanner?.database.summary(of: .folder(folder))
+            let found = await app.read("Folder tile") { try await $0.summary(of: .folder(folder)) }
             guard !Task.isCancelled else { return }
             summary = found
         }

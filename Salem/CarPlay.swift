@@ -26,7 +26,6 @@ final class CarPlayScene: UIResponder, CPTemplateApplicationSceneDelegate,
     /// The Up Next list while it's open (CarPlay holds it): it follows the queue.
     private weak var upNext: CPListTemplate?
 
-    private var database: LibraryDatabase? { AppDelegate.shared?.scanner?.database }
     /// Downloaded Only, as the iPhone has it (plan D35).
     private var downloadedOnly: Bool { AppDelegate.shared?.downloadedOnly ?? false }
 
@@ -108,9 +107,9 @@ final class CarPlayScene: UIResponder, CPTemplateApplicationSceneDelegate,
 
     /// The open Up Next list, from the queue as it is now; as many tracks as CarPlay shows.
     private func showUpNext() async {
-        guard upNext != nil, let player = AppDelegate.shared?.player, let database else { return }
+        guard upNext != nil, let app = AppDelegate.shared, let player = app.player else { return }
         let ids = Array((player.queue?.upNext ?? []).prefix(CPListTemplate.maximumItemCount))
-        let tracks = (try? await database.tracks(ids)) ?? [:]
+        let tracks = await app.read("CarPlay Up Next") { try await $0.tracks(ids) } ?? [:]
         // The queue changed while its tracks were read: the newer call shows it.
         guard ids == Array((player.queue?.upNext ?? []).prefix(CPListTemplate.maximumItemCount)) else { return }
         let rows = ids.compactMap { id in
@@ -131,24 +130,29 @@ final class CarPlayScene: UIResponder, CPTemplateApplicationSceneDelegate,
 
     /// The Playlists shelf (plan D20), as the iPhone shows it.
     private func showPlaylists() async {
-        let period = AppDelegate.shared?.shelfPeriod() ?? AppDelegate.mostPlayedPeriod
-        let mostPlayed = try? await database?.summary(of: .mostPlayed(period: period))
-        let listed = (try? await database?.listedPlaylists(downloadedOnly: downloadedOnly)) ?? []
+        guard let app = AppDelegate.shared else { return }
+        let period = app.shelfPeriod()
+        let mostPlayed = await app.read("CarPlay Most Played") { try await $0.summary(of: .mostPlayed(period: period)) }
+        let listed =
+            await app.read("CarPlay playlists") { try await $0.listedPlaylists(downloadedOnly: downloadedOnly) } ?? []
         fill(playlists, [((mostPlayed.map { [$0] } ?? []) + listed, nil, nil)])
     }
 
     /// What was played last, albums and folders off the shelf included.
     private func showRecent() async {
+        guard let app = AppDelegate.shared else { return }
         let played =
-            (try? await database?.recentlyPlayed(limit: CPListTemplate.maximumItemCount, downloadedOnly: downloadedOnly))
-            ?? []
+            await app.read("CarPlay recent") {
+                try await $0.recentlyPlayed(limit: CPListTemplate.maximumItemCount, downloadedOnly: downloadedOnly)
+            } ?? []
         fill(recent, [(played, nil, nil)])
     }
 
     /// Albums by artist, A–Z, in sections with an index, as on the iPhone. When they don't fit in one list, the letters
     /// come first, each opening its albums.
     private func showAlbums() async {
-        let all = (try? await database?.albums(downloadedOnly: downloadedOnly)) ?? []
+        guard let app = AppDelegate.shared else { return }
+        let all = await app.read("CarPlay albums") { try await $0.albums(downloadedOnly: downloadedOnly) } ?? []
         let groups = IndexSection.grouped(all) { $0.artist ?? "" }
         if all.count <= CPListTemplate.maximumItemCount, groups.count <= CPListTemplate.maximumSectionCount {
             return fill(

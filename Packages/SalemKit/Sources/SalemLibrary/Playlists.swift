@@ -254,18 +254,37 @@ extension LibraryDatabase {
     }
 
     /// The first four different covers in the order a shuffled playlist's cycle plays, so its 2×2 cover changes with
-    /// each shuffle; nil when it isn't shuffled or has no saved queue (then its covers go by its own order).
-    // ponytail: decodes the whole saved queue, ~1.4 MB of JSON for 20,000 tracks, for each shuffled tile shown. Fine
-    // for playlists of a few thousand; storing the cycle's covers with the queue would bound it.
+    /// each shuffle; nil when it isn't shuffled or has no saved queue (then its covers go by its own order). Reads the
+    /// cached `artworkIDs` column (migration v11) without decoding the full queue JSON; falls back to decoding once for
+    /// states saved before v11.
     private static func shuffledCovers(of source: PlaylistSource, _ db: Database) throws -> [String]? {
         guard let playlist = try Playlist.filter(Column("source") == key(of: source)).fetchOne(db),
-            playlist.rules.shuffle, let id = playlist.id, let queue = try PlaylistState.fetchOne(db, key: id)?.queue
+            playlist.rules.shuffle, let id = playlist.id
         else { return nil }
-        let cycle = queue.order.prefix(200).compactMap {
+        if let encoded = try String.fetchOne(
+            db, sql: "SELECT artworkIDs FROM playlistState WHERE playlistID = ?", arguments: [id])
+        {
+            let found = try JSONDecoder().decode([String].self, from: Data(encoded.utf8))
+            return found.isEmpty ? nil : found
+        }
+        guard let queue = try PlaylistState.fetchOne(db, key: id)?.queue else { return nil }
+        let found = try covers(of: cycleTracks(of: queue), db)
+        return found.isEmpty ? nil : found
+    }
+
+    /// The first 200 track IDs of `queue`'s cycle, in play order: enough to find four distinct covers.
+    private static func cycleTracks(of queue: QueueState) -> [TrackID] {
+        queue.order.prefix(200).compactMap {
             queue.trackIDs.indices.contains($0) ? queue.trackIDs[$0] : nil
         }
-        let found = try covers(of: cycle, db)
-        return found.isEmpty ? nil : found
+    }
+
+    /// Stores the first four distinct covers of `queue`'s cycle on `playlistState` (migration v11).
+    static func saveArtworkIDs(of queue: QueueState, for playlistID: Int64, _ db: Database) throws {
+        let artworkIDs = try covers(of: cycleTracks(of: queue), db)
+        let json = String(decoding: try JSONEncoder().encode(artworkIDs), as: UTF8.self)
+        try db.execute(
+            sql: "UPDATE playlistState SET artworkIDs = ? WHERE playlistID = ?", arguments: [json, playlistID])
     }
 
     /// The first four different covers of `tracks`, in their order. One read for all of them.
@@ -383,6 +402,7 @@ extension LibraryDatabase {
                     db, sql: "SELECT playedAt FROM playlistState WHERE playlistID = ?", arguments: [playlistID]
                 ).map(Date.init(timeIntervalSinceReferenceDate:)) ?? .now
             try PlaylistState(playlistID: playlistID, queue: queue, playedAt: playedAt).save(db)
+            try Self.saveArtworkIDs(of: queue, for: playlistID, db)
         }
     }
 
@@ -440,6 +460,11 @@ extension LibraryDatabase {
     /// The tracks only on their server (plan D25): those a view dims when they can't be downloaded.
     public func notDownloaded() async throws -> Set<TrackID> {
         try await writer.read { Set(try String.fetchAll($0, sql: "SELECT id FROM blob WHERE NOT stored")) }
+    }
+
+    /// Synchronous variant of `notDownloaded()` for playback queue scanning when skipping tracks out of reach.
+    public func notDownloadedIDs() throws -> Set<TrackID> {
+        try writer.read { Set(try String.fetchAll($0, sql: "SELECT id FROM blob WHERE NOT stored")) }
     }
 
     /// Where a track not on this device can be downloaded from: a path of a server that holds it (plan D25).

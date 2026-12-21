@@ -100,7 +100,7 @@ struct OtherDevicesSection: View {
             Text("Sources, playlists, rules and plays; never music.")
         }
         .task(id: app.libraryRevision) {
-            servers = ((try? await app.scanner?.database.sources()) ?? []).filter { $0.kind == .webdav }
+            servers = (await app.read("Sync servers") { try await $0.sources() } ?? []).filter { $0.kind == .webdav }
         }
         .fileExporter(
             isPresented: Binding {

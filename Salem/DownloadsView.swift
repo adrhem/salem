@@ -168,9 +168,11 @@ struct DownloadsView: View {
     }
 
     private func load() async {
-        guard let database = app.scanner?.database else { return }
-        let sources = ((try? await database.sources()) ?? []).filter { $0.kind == .webdav || $0.kind == .subsonic }
-        let all = (try? await database.allFolders()) ?? []
+        let sources =
+            (await app.read("Downloads servers") { try await $0.sources() } ?? []).filter {
+                $0.kind == .webdav || $0.kind == .subsonic
+            }
+        let all = await app.read("Downloads folders") { try await $0.allFolders() } ?? []
         var byServer: [SourceID: [RemotePath]] = [:]
         for source in sources {
             guard let id = source.id else { continue }
@@ -188,12 +190,14 @@ struct DownloadsView: View {
         }
         var summaries: [PlaylistSummary] = []
         for source in app.kept {
-            if let summary = try? await database.summary(of: source) { summaries.append(summary) }
+            if let summary = await app.read("Kept summary", { try await $0.summary(of: source) }) {
+                summaries.append(summary)
+            }
         }
         (servers, folders, parents) = (sources, byServer, withParents)
         baseDepth = byServer.mapValues { paths in paths.map(depth(of:)).min() ?? 0 }
         kept = summaries.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
-        keptBytes = (try? await database.keptBytes()) ?? 0
+        keptBytes = await app.read("Kept bytes") { try await $0.keptBytes() } ?? 0
         freeBytes =
             try? URL.documentsDirectory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
             .volumeAvailableCapacityForImportantUsage

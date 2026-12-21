@@ -125,10 +125,11 @@ struct SourcesView: View {
     }
 
     private func load() async {
-        guard let database = app.scanner?.database, let all = try? await database.sources() else { return }
+        guard let all = await app.read("Sources", { try await $0.sources() }) else { return }
         var summaries: [SourceSummary] = []
         for source in all {
-            guard let id = source.id, let summary = try? await database.summary(of: id) else { continue }
+            guard let id = source.id, let summary = await app.read("Source summary", { try await $0.summary(of: id) })
+            else { continue }
             summaries.append(SourceSummary(source: source, files: summary.files, bytes: summary.bytes))
         }
         sources = summaries

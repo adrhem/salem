@@ -237,8 +237,7 @@ struct GoToButtons: View {
     private func go<Destination: Hashable & Sendable>(
         to find: @escaping @Sendable (LibraryDatabase) async throws -> Destination?
     ) {
-        guard let database = app.scanner?.database else { return }
-        Task { if let destination = try? await find(database) { navigation.show(destination) } }
+        Task { if let destination = await app.read("Go to", find) { navigation.show(destination) } }
     }
 }
 

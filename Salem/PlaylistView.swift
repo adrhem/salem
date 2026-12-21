@@ -83,22 +83,25 @@ struct FolderView: View {
         .refreshable { await app.refresh() }
         // Again when it starts or stops playing: its saved queue is what's shown then.
         .task(id: [app.libraryRevision, app.rulesRevision, playingHere ? 1 : 0]) {
-            guard let database = app.scanner?.database else { return }
             let loaded =
-                (try? await database.contents(of: folder, downloadedOnly: app.downloadedOnly)) ?? FolderContents()
-            let found = try? await database.summary(of: .folder(folder))
-            let rules = (try? database.savedPlaylist(for: .folder(folder)))?.rules ?? .appDefaults
+                await app.read("Folder contents") {
+                    try await $0.contents(of: folder, downloadedOnly: app.downloadedOnly)
+                }
+                ?? FolderContents()
+            let found = await app.read("Folder summary") { try await $0.summary(of: .folder(folder)) }
+            let rules = app.read("Folder rules") { try $0.savedPlaylist(for: .folder(folder)) }?.rules ?? .appDefaults
             let saved = await app.savedShuffledQueue(of: .folder(folder))
-            let local = (try? await database.source(folder.sourceID))?.kind == .documents
+            let local = await app.read("Folder source") { try await $0.source(folder.sourceID) }?.kind == .documents
             guard !Task.isCancelled else { return }  // a newer load replaces this one: keep what's shown
             (contents, summary, self.rules, savedQueue, isOnThisDevice) = (loaded, found, rules, saved, local)
         }
         // Shuffled (also from Now Playing) or searched, with subfolders: every track it plays. Kept once loaded, so
         // ending a search or shuffle doesn't load them again; a library change while unused reloads them when needed.
         .task(id: [app.libraryRevision, (queue != nil || searching) && rules.includeSubfolders ? 1 : 0]) {
-            guard (queue != nil || searching) && rules.includeSubfolders, let database = app.scanner?.database
-            else { return }
-            let all = try? await database.entries(under: folder).filter { app.lists($0.track.blobID) }
+            guard (queue != nil || searching) && rules.includeSubfolders else { return }
+            let all = await app.read("Folder entries") { try await $0.entries(under: folder) }?.filter {
+                app.lists($0.track.blobID)
+            }
             guard !Task.isCancelled else { return }
             allEntries = all
         }
@@ -213,9 +216,11 @@ struct AlbumView: View {
         }
         // Again when it starts or stops playing: its saved queue is what's shown then.
         .task(id: [app.libraryRevision, app.rulesRevision, app.player?.playlist?.source == .album(id: id) ? 1 : 0]) {
-            let found = try? await app.scanner?.database.album(id, downloadedOnly: app.downloadedOnly)
-            let foundArtist = try? await app.scanner?.database.artist(of: id)
-            let loaded = ((try? await app.scanner?.database.tracks(of: id)) ?? []).filter { app.lists($0.blobID) }
+            let found = await app.read("Album") { try await $0.album(id, downloadedOnly: app.downloadedOnly) }
+            let foundArtist = await app.read("Album artist") { try await $0.artist(of: id) }
+            let loaded = (await app.read("Album tracks") { try await $0.tracks(of: id) } ?? []).filter {
+                app.lists($0.blobID)
+            }
             guard !Task.isCancelled else { return }
             (album, artist, tracks) = (found, foundArtist, loaded)
             savedQueue = await app.savedShuffledQueue(of: .album(id: id))
@@ -325,10 +330,11 @@ struct CustomPlaylistView: View {
         // Again when it starts or stops playing: its saved queue is what's shown then.
         .task(id: [app.libraryRevision, app.rulesRevision, app.player?.playlist?.source == source ? 1 : 0]) {
             savedQueue = await app.savedShuffledQueue(of: source)
-            guard let database = app.scanner?.database else { return }
-            let ids = ((try? await database.customTrackIDs(of: source)) ?? []).filter(app.lists)
-            let tracks = (try? await database.tracks(ids)) ?? [:]
-            let found = try? await database.summary(of: source)
+            let ids = (await app.read("Custom playlist tracks") { try await $0.customTrackIDs(of: source) } ?? [])
+                .filter(
+                    app.lists)
+            let tracks = await app.read("Tracks") { try await $0.tracks(ids) } ?? [:]
+            let found = await app.read("Custom playlist summary") { try await $0.summary(of: source) }
             guard !Task.isCancelled else { return }
             (summary, entries) = (found, ids.map { Entry(id: $0, track: tracks[$0]) })
         }
@@ -531,10 +537,9 @@ struct MostPlayedView: View {
         // Again for another period, and when it starts or stops playing: its saved queue is what's shown then.
         .task(id: [AnyHashable(app.libraryRevision), app.rulesRevision, period, app.player?.playlist?.source == source])
         {
-            guard let database = app.scanner?.database else { return }
-            let ranked = (try? await database.mostPlayed(period, now: .now)) ?? []
-            let tracks = (try? await database.tracks(ranked.map(\.track))) ?? [:]
-            let found = try? await database.summary(of: source)
+            let ranked = await app.read("Most Played") { try await $0.mostPlayed(period, now: .now) } ?? []
+            let tracks = await app.read("Most Played tracks") { try await $0.tracks(ranked.map(\.track)) } ?? [:]
+            let found = await app.read("Most Played summary") { try await $0.summary(of: source) }
             guard !Task.isCancelled else { return }
             // Ranked among every track played: Downloaded Only (plan D35) hides some, not their place.
             ranking = ranked.enumerated().compactMap { index, entry in
