@@ -800,16 +800,6 @@
         }
       }
     },
-    "Artist folders play every album." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Una carpeta de artista reproduce todos sus álbumes."
-          }
-        }
-      }
-    },
     "Artist Z–A" : {
       "localizations" : {
         "es" : {
@@ -1748,6 +1738,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "En orden"
+          }
+        }
+      }
+    },
+    "Includes tracks in nested folders." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Incluye canciones de carpetas internas."
           }
         }
       }

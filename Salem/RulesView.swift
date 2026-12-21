@@ -42,7 +42,7 @@ struct RulesForm: View {
         if showsSubfolders {
             Toggle(isOn: $rules.includeSubfolders) {
                 Text("Play Subfolders")
-                Text("Artist folders play every album.")
+                Text("Includes tracks in nested folders.")
             }
         }
     }
