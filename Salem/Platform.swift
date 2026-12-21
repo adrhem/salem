@@ -289,3 +289,42 @@ extension Color {
         return NSImage(cgImage: image, size: .zero)
     }
 #endif
+
+#if os(iOS)
+    /// UIKit background time for one sync job: asked for as it starts, given back as it ends or when the time runs
+    /// out (`onExpiry` first: it cancels the job).
+    @MainActor
+    final class BackgroundTime {
+        private var id = UIBackgroundTaskIdentifier.invalid
+
+        init(_ name: String, onExpiry: @escaping () -> Void) {
+            id = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
+                onExpiry()
+                self?.end()
+            }
+        }
+
+        func end() {
+            guard id != .invalid else { return }
+            UIApplication.shared.endBackgroundTask(id)
+            id = .invalid
+        }
+    }
+#else
+    /// A Mac app isn't suspended, but App Nap would slow a sync in a hidden window: the job holds an activity until it
+    /// ends. Never expires, so `onExpiry` is unused.
+    @MainActor
+    final class BackgroundTime {
+        private var activity: (any NSObjectProtocol)?
+
+        init(_ name: String, onExpiry: @escaping () -> Void) {
+            activity = ProcessInfo.processInfo.beginActivity(
+                options: .userInitiatedAllowingIdleSystemSleep, reason: name)
+        }
+
+        func end() {
+            activity.map(ProcessInfo.processInfo.endActivity)
+            activity = nil
+        }
+    }
+#endif

@@ -47,7 +47,7 @@ final class CarPlayScene: UIResponder, CPTemplateApplicationSceneDelegate,
         guard let app = AppDelegate.shared else { return }
         // A launch from the car alone never brings the app to the foreground, where it syncs: it does here, and the
         // player takes what another device played later, through whatever the iPhone reaches on the road (plan D31).
-        app.syncOtherDevices()
+        app.devices.sync()
         // Shuffle and repeat show as selected from what `SystemControls` publishes; a tap is the action.
         let nowPlaying = CPNowPlayingTemplate.shared
         nowPlaying.isUpNextButtonEnabled = true
@@ -78,7 +78,7 @@ final class CarPlayScene: UIResponder, CPTemplateApplicationSceneDelegate,
     ) {
         for observer in observers { observer.cancel() }
         CPNowPlayingTemplate.shared.remove(self)
-        AppDelegate.shared?.syncOtherDevices(sendOnly: true)  // where the car left it
+        AppDelegate.shared?.devices.sync(sendOnly: true)  // where the car left it
         (interface, observers, rows, openLetter, covers) = (nil, [], [:], nil, [:])
     }
 

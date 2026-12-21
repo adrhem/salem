@@ -68,16 +68,18 @@ struct RootView: View {
                 // What an import took (the Mac shows it in a window of its own, `MacWindow.changes`).
                 .sheet(
                     isPresented: Binding {
-                        app.shownChanges != nil
+                        app.devices.shownChanges != nil
                     } set: {
-                        if !$0 { app.shownChanges = nil }
+                        if !$0 { app.devices.shownChanges = nil }
                     }
                 ) {
-                    if let changes = app.shownChanges {
+                    if let changes = app.devices.shownChanges {
                         NavigationStack {
                             DevicesChangesView(changes: changes)
                             .toolbar {
-                                Button("Done", systemImage: "checkmark", role: .confirm) { app.shownChanges = nil }
+                                Button("Done", systemImage: "checkmark", role: .confirm) {
+                                    app.devices.shownChanges = nil
+                                }
                             }
                         }
                         .tint(accent.color)
@@ -104,7 +106,7 @@ struct RootView: View {
                 if type == SyncPackage.fileExtension {
                     pendingImport = url
                 } else if audioFileExtensions.contains(type) {
-                    app.open(url)
+                    app.opener.open(url)
                 }
             }
             // A library window already open takes the file: otherwise the system opens a new window for it.
@@ -120,11 +122,13 @@ struct RootView: View {
             ) { url in
                 Button("Import") {
                     Task {
-                        do { try await app.importPackage(at: url) } catch { importFailure = message(for: error) }
-                        AppDelegate.removeFromInbox(url)
+                        do { try await app.devices.importPackage(at: url) } catch {
+                            importFailure = message(for: error)
+                        }
+                        FileOpener.removeFromInbox(url)
                     }
                 }
-                Button("Cancel", role: .cancel) { AppDelegate.removeFromInbox(url) }
+                Button("Cancel", role: .cancel) { FileOpener.removeFromInbox(url) }
             } message: { _ in
                 Text("Its servers, playlists and plays join this library.")
             }
@@ -140,15 +144,15 @@ struct RootView: View {
                 Text(importFailure ?? "")
             }
             .alert(
-                "Couldn\u{2019}t Open \u{201C}\(app.openFailure?.name ?? "")\u{201D}",
+                "Couldn\u{2019}t Open \u{201C}\(app.opener.failure?.name ?? "")\u{201D}",
                 isPresented: Binding {
-                    app.openFailure != nil
+                    app.opener.failure != nil
                 } set: {
-                    if !$0 { app.openFailure = nil }
+                    if !$0 { app.opener.failure = nil }
                 }
             ) {
             } message: {
-                Text(app.openFailure?.message ?? "")
+                Text(app.opener.failure?.message ?? "")
             }
             // Search Library (⌘F) from Now Playing: the search is behind it.
             .onChange(of: navigation.pendingSearch) { _, pending in

@@ -32,12 +32,12 @@ struct SalemApp: App {
             // On launch and on every return to the foreground: files may have been copied in meanwhile.
             case .active:
                 appDelegate.syncLibrary()
-                appDelegate.syncOtherDevices()
+                appDelegate.devices.sync()
             // The app may be killed from here without notice: save the second (plan D10). What changed here goes to
             // other devices (plan D31).
             case .background:
                 appDelegate.player?.save()
-                appDelegate.syncOtherDevices()
+                appDelegate.devices.sync()
             default: break
             }
         }
@@ -59,7 +59,7 @@ struct SalemApp: App {
             .defaultSize(width: 640, height: 480)
             .keyboardShortcut("t")
             Window("Changes", id: MacWindow.changes) {
-                if let changes = appDelegate.shownChanges {
+                if let changes = appDelegate.devices.shownChanges {
                     DevicesChangesView(changes: changes).frame(minWidth: 360, minHeight: 280).defaultAppStorage(.salem)
                 }
             }

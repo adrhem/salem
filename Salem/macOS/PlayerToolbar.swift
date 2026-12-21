@@ -44,17 +44,17 @@ private struct SyncDevicesButton: View {
 
     var body: some View {
         Button {
-            app.syncOtherDevices()
+            app.devices.sync()
         } label: {
             Label("Sync Other Devices", systemImage: "arrow.triangle.2.circlepath")
-                .symbolEffect(.rotate, options: .repeat(.continuous), isActive: app.isSyncingDevices)
+                .symbolEffect(.rotate, options: .repeat(.continuous), isActive: app.devices.isSyncing)
         }
         .help(help)
     }
 
     private var help: String {
-        if let failure = app.devicesFailure { return failure }
-        guard let date = app.devicesSyncedAt else { return String(localized: "Sync Other Devices") }
+        if let failure = app.devices.failure { return failure }
+        guard let date = app.devices.syncedAt else { return String(localized: "Sync Other Devices") }
         return String(localized: "Last Sync: \(date.formatted(.relative(presentation: .named)))")
     }
 }

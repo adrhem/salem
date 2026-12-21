@@ -5,8 +5,6 @@ import SalemCore
 import SalemLibrary
 import SalemPlayback
 import SalemSourceHTTP
-import SalemSourceSubsonic
-import SalemSourceWebDAV
 import SalemSync
 import SwiftUI
 
@@ -59,6 +57,10 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
     var customPlaylists: [PlaylistSummary] {
         shelfPlaylists.filter { if case .custom = $0.source { true } else { false } }
     }
+    /// Focused coordinators owned by the composition root.
+    @ObservationIgnored let devices = DeviceSyncCoordinator()
+    @ObservationIgnored let opener = FileOpener()
+    @ObservationIgnored let servers = ServerStore()
     /// Nil only if the library couldn't be opened at launch (logged).
     @ObservationIgnored private(set) var scanner: LibraryScanner?
     /// Nil like `scanner`. Restored at launch, paused where it was left (plan D10). Observable itself.
@@ -84,7 +86,7 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
     #endif
     @ObservationIgnored private let log = Logger(
         subsystem: Bundle.main.bundleIdentifier ?? "Salem", category: "library")
-    /// `--profile <name>` (the Mac's betas, `make run-mac ARGS="--profile beta"`): a library and settings of its own,
+    /// `--profile <name>` (the Mac's betas, `make run-mac ARGS="--profile dev"`): a library and settings of its own,
     /// so a build in development never touches the everyday one. Documents (On This Mac) and the Keychain are shared,
     /// and a profile never deletes a password.
     nonisolated static let profile: String? = {
@@ -128,9 +130,9 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
         func application(
             _ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any]
         ) async -> UIBackgroundFetchResult {
-            guard Self.isDevicesPush(userInfo) else { return .noData }
-            syncOtherDevices()
-            while let running = devicesSync { await running.value }  // the one asked for after a running send too
+            guard DeviceSyncCoordinator.isDevicesPush(userInfo) else { return .noData }
+            devices.sync()
+            await devices.waitForSync()  // the one asked for after a running send too
             return .newData
         }
 
@@ -144,143 +146,11 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
             downloads?.onEventsDelivered { handler() }
             Task { await sync?.syncAll() }
         }
-    #else
-        /// Before the first window, as on iOS: its views read the player.
-        func applicationDidFinishLaunching(_ notification: Notification) {
-            showIcon()
-        }
-
-        /// The Dock's icon while Salem runs (the app's own once it quits): the one picked in Appearance (plan D36), and
-        /// a profile's name on a red tag over it. Drawn, since the Dock's own badge didn't show.
-        func showIcon() {
-            let choice = IconChoice.current
-            NSApp.applicationIconImage = nil  // the app's own
-            if choice != .standard { NSApp.applicationIconImage = Self.icon(choice) }
-            guard let profile = Self.profile else { return }
-            let icon = NSApp.applicationIconImage ?? NSImage()
-            let side = icon.size.height
-            let tag = NSAttributedString(
-                string: profile.uppercased(),
-                attributes: [.font: NSFont.boldSystemFont(ofSize: side * 0.16), .foregroundColor: NSColor.white])
-            NSApp.applicationIconImage = NSImage(size: icon.size, flipped: false) { rect in
-                icon.draw(in: rect)
-                let text = tag.size()
-                let capsule = NSRect(
-                    x: (rect.width - text.width) / 2 - side * 0.05, y: side * 0.04,
-                    width: text.width + side * 0.1, height: text.height + side * 0.02)
-                NSColor.systemRed.setFill()
-                NSBezierPath(roundedRect: capsule, xRadius: capsule.height / 2, yRadius: capsule.height / 2).fill()
-                tag.draw(at: NSPoint(x: capsule.minX + side * 0.05, y: capsule.minY + side * 0.01))
-                return true
-            }
-        }
-
-        /// `choice` as a Mac icon: on macOS's icon grid, a rounded square 824 of 1024 points wide in the middle.
-        private static func icon(_ choice: IconChoice) -> NSImage {
-            NSImage(size: NSSize(width: 512, height: 512), flipped: false) { rect in
-                let square = rect.insetBy(dx: rect.width * 100 / 1024, dy: rect.height * 100 / 1024)
-                let radius = square.width * 0.225
-                let (top, bottom) = choice.background.gradient
-                let colors = [bottom, top].map { NSColor(srgbRed: $0.red, green: $0.green, blue: $0.blue, alpha: 1) }
-                NSGradient(starting: colors[0], ending: colors[1])?.draw(
-                    in: NSBezierPath(roundedRect: square, xRadius: radius, yRadius: radius), angle: 90)
-                let margin = square.width * (1 - IconChoice.artScale) / 2
-                NSImage(named: "IconArt/\(choice.art.rawValue)")?.draw(in: square.insetBy(dx: margin, dy: margin))
-                return true
-            }
-        }
-
-        func applicationWillFinishLaunching(_ notification: Notification) {
-            launch()
-            watchMenuBarIcon()
-            NSApplication.shared.registerForRemoteNotifications()  // silent pushes from iCloud
-        }
-
-        /// Another device synced through iCloud (plan D31).
-        func application(_ application: NSApplication, didReceiveRemoteNotification userInfo: [String: Any]) {
-            if Self.isDevicesPush(userInfo as [AnyHashable: Any]) { syncOtherDevices() }
-        }
-
-        /// The Mac's scenes stay active while their windows show, so a return to Salem syncs here (plan D31).
-        func applicationDidBecomeActive(_ notification: Notification) {
-            syncOtherDevices()
-        }
-
-        /// Quitting doesn't take the scenes to the background: save the second here (plan D10).
-        func applicationWillTerminate(_ notification: Notification) {
-            player?.save()
-        }
-
-        /// The Dock icon's menu, as Music's: the playback menu.
-        func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
-            let menu = playbackMenu()
-            return menu.items.isEmpty ? nil : menu
-        }
-
-        /// The Dock's and the menu bar icon's: the track, then Play or Pause, Next and Previous (`PlaybackMenuItems`
-        /// in SwiftUI's context menus). Empty while nothing is loaded.
-        private func playbackMenu() -> NSMenu {
-            let menu = NSMenu()
-            guard let player, let id = player.queue?.current else { return menu }
-            if let track = track(id) {
-                // No action: shown dimmed, as a heading.
-                let title = [track.title ?? String(localized: "Untitled"), track.artist].compactMap(\.self)
-                menu.addItem(withTitle: title.joined(separator: " — "), action: nil, keyEquivalent: "")
-                menu.addItem(.separator())
-            }
-            let pauses = player.isPlaying || player.fetching != nil
-            add(
-                [
-                    (pauses ? String(localized: "Pause") : String(localized: "Play"), #selector(playPause)),
-                    (String(localized: "Next"), #selector(nextTrack)),
-                    (String(localized: "Previous"), #selector(previousTrack)),
-                ], to: menu)
-            return menu
-        }
-
-        private func add(_ items: [(String, Selector)], to menu: NSMenu) {
-            for (title, action) in items {
-                menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
-            }
-        }
-
-        /// A right click, or a Control-click, on the menu bar's icon opens the playback menu and the ways to the
-        /// windows; a click opens the mini player (`SalemApp`). `MenuBarExtra` has no menu of its own for that.
-        private func watchMenuBarIcon() {
-            NSEvent.addLocalMonitorForEvents(matching: [.rightMouseDown, .leftMouseDown]) { event in
-                // A local monitor runs on the main thread, with the event.
-                nonisolated(unsafe) let event = event
-                let handled = MainActor.assumeIsolated {
-                    // ponytail: the icon's window is told by AppKit's private class name; were it renamed, a right
-                    // click would open the mini player, as a click does.
-                    guard event.type == .rightMouseDown || event.modifierFlags.contains(.control),
-                        let window = event.window, NSStringFromClass(type(of: window)) == "NSStatusBarWindow",
-                        let view = window.contentView, let app = AppDelegate.shared
-                    else { return false }
-                    let menu = app.playbackMenu()
-                    if !menu.items.isEmpty { menu.addItem(.separator()) }
-                    app.add(
-                        [
-                            (String(localized: "Show Main Window"), #selector(AppDelegate.showMainWindow)),
-                            (String(localized: "Visualizer in Full Screen"), #selector(AppDelegate.showVisualizer)),
-                        ], to: menu)
-                    // Under the icon, as its menu would be.
-                    menu.popUp(positioning: nil, at: NSPoint(x: 0, y: view.isFlipped ? view.bounds.maxY : 0), in: view)
-                    return true
-                }
-                return handled ? nil : event
-            }
-        }
-
-        @objc private func playPause() { player?.togglePlayPause() }
-        @objc private func nextTrack() { player?.next() }
-        @objc private func previousTrack() { player?.previous() }
-        @objc private func showMainWindow() { openWindow.map(MacWindow.showMain) }
-        @objc private func showVisualizer() { openWindow.map(MacWindow.showVisualizerFullScreen) }
     #endif
 
-    private func launch() {
+    func launch() {
         Self.shared = self
+        configureCoordinators()
         do {
             // Application Support/Library: library.sqlite, blobs/ (the audio) and artwork/.
             let library = URL.applicationSupportDirectory.appending(
@@ -333,10 +203,39 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
                 matchSampleRate(of: player)
             #endif
             player.restore()  // after `startSync`: what plays next depends on what can be downloaded (plan D25)
-            sendPlaying(player)
+            devices.sendPlaying(player)
         } catch {
             log.fault("Couldn't open the library: \(error)")
         }
+    }
+
+    private func configureCoordinators() {
+        servers.configure(
+            scanner: { [weak self] in self?.scanner },
+            sync: { [weak self] in self?.sync },
+            downloads: { [weak self] in self?.downloads }
+        )
+        opener.configure(
+            scanner: { [weak self] in self?.scanner },
+            sync: { [weak self] in self?.sync },
+            play: { [weak self] source, track, newCycle in
+                await self?.play(source, startingAt: track, newCycle: newCycle)
+            }
+        )
+        devices.configure(
+            isSynthetic: isSynthetic,
+            database: { [weak self] in self?.scanner?.database },
+            downloads: { [weak self] in self?.downloads },
+            player: { [weak self] in self?.player },
+            playableTrackIDs: { [weak self] source in await self?.playableTrackIDs(of: source) },
+            onChanges: { [weak self] changes in await self?.otherDevicesChanged(changes) },
+            openChangesWindow: { [weak self] in
+                #if os(macOS)
+                    NSApp.activate()
+                    self?.openWindow?(id: MacWindow.changes)
+                #endif
+            }
+        )
     }
 
     /// On launch and every return to the foreground: Documents (files may have been copied in meanwhile), and the
@@ -358,194 +257,6 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
         }
     }
 
-    /// The folder of Documents where music handed to Salem as a copy (the share sheet, AirDrop) goes: a folder
-    /// playlist like any other.
-    nonisolated static let receivedFolder = "Received"
-    /// Files opened in Salem together, waiting to be handled as one (`open`).
-    @ObservationIgnored private var opening: [URL] = []
-    /// A file opened in Salem that couldn't be played, and why: `RootView` shows it.
-    var openFailure: (name: String, message: String)?
-
-    /// Music opened in Salem (plan D33). A copy iOS hands over (the share sheet, AirDrop) joins the library in
-    /// `Received`; a file opened in place (Files, Finder's Open With, the Dock) only plays, outside the library.
-    ///
-    /// ponytail: the Mac hands over several files one call each; those that arrive within a moment go together and
-    /// the first plays. One opened later starts again.
-    func open(_ url: URL) {
-        opening.append(url)
-        guard opening.count == 1 else { return }
-        Task {
-            try? await Task.sleep(for: .milliseconds(300))
-            let urls = opening
-            opening = []
-            let copies = urls.filter(Self.isInInbox)
-            if !copies.isEmpty { await receive(copies) }
-            if copies.count < urls.count { await play(opened: urls.filter { !Self.isInInbox($0) }) }
-        }
-    }
-
-    /// Plays files opened in place without adding them to the library, in place of those opened before.
-    private func play(opened urls: [URL]) async {
-        guard let scanner else { return }
-        do {
-            let (sourceID, paths, failures) = try await scanner.open(
-                urls, sourceName: String(localized: "Opened Files"))
-            if let failure = failures.first {
-                openFailure = ((failure.path as NSString).lastPathComponent, message(for: failure.reason))
-            }
-            guard let first = paths.first, let track = try scanner.database.trackID(sourceID: sourceID, path: first)
-            else { return }
-            await play(.folder(Folder(sourceID: sourceID, path: "")), startingAt: track, newCycle: true)
-        } catch {
-            openFailure = (urls[0].lastPathComponent, message(for: error))
-        }
-    }
-
-    /// Moves copies out of iOS's Inbox into `Received`, scans them and plays the first.
-    private func receive(_ urls: [URL]) async {
-        guard let sync, let database = scanner?.database, let documents = try? await database.documentsSource(),
-            let sourceID = documents.id
-        else { return }
-        let folder = URL.documentsDirectory.appending(path: Self.receivedFolder)
-        var paths: [String] = []
-        for url in urls {
-            do {
-                paths.append(try await Task.detached { try Self.move(url, into: folder) }.value)
-            } catch {
-                openFailure = (url.lastPathComponent, message(for: error))
-            }
-        }
-        guard !paths.isEmpty else { return }
-        // Opening a file brings Salem to the foreground, which scans Documents: joined, that scan may have listed
-        // `Received` before the move, so it runs once more if the file isn't there.
-        var track: TrackID?
-        for _ in 0..<2 where track == nil {
-            await sync.sync(documents)
-            track = paths.lazy.compactMap { try? database.trackID(sourceID: sourceID, path: $0) }.first
-        }
-        if let track {
-            await play(.folder(Folder(sourceID: sourceID, path: Self.receivedFolder)), startingAt: track)
-        } else {
-            let failure = try? await scanner?.skippedFiles(of: sourceID).first { $0.path == paths[0] }
-            openFailure = (
-                (paths[0] as NSString).lastPathComponent,
-                failure.map { message(for: $0.reason) } ?? message(for: ImportError.notSupported)
-            )
-        }
-    }
-
-    /// Moves `url` out of the Inbox into `folder` and returns its path in Documents. A file of the same name is kept
-    /// if it's the same, so receiving one twice doesn't add it twice; a different one gets a number.
-    nonisolated private static func move(_ url: URL, into folder: URL) throws -> String {
-        let files = FileManager.default
-        try files.createDirectory(at: folder, withIntermediateDirectories: true)
-        var destination = folder.appending(path: url.lastPathComponent)
-        var number = 1
-        while files.fileExists(atPath: destination.path)
-            && !files.contentsEqual(atPath: destination.path, andPath: url.path)
-        {
-            number += 1
-            destination = folder.appending(
-                path: "\(url.deletingPathExtension().lastPathComponent) \(number).\(url.pathExtension)")
-        }
-        if files.fileExists(atPath: destination.path) {
-            try files.removeItem(at: url)
-        } else {
-            try files.moveItem(at: url, to: destination)
-        }
-        return "\(receivedFolder)/\(destination.lastPathComponent)"
-    }
-
-    /// Whether `url` is a copy iOS left in Documents' Inbox for Salem (AirDrop, the share sheet): Salem's to delete,
-    /// unlike a file opened in place from Files.
-    nonisolated static func isInInbox(_ url: URL) -> Bool {
-        url.resolvingSymlinksInPath().deletingLastPathComponent().path
-            == URL.documentsDirectory.appending(path: LibraryScanner.inbox).resolvingSymlinksInPath().path
-    }
-
-    /// Deletes `url` if it's a copy in the Inbox.
-    nonisolated static func removeFromInbox(_ url: URL) {
-        if isInInbox(url) { try? FileManager.default.removeItem(at: url) }
-    }
-
-    /// A server to browse while adding or editing it. Listings only, so on any network, Wi-Fi only or not.
-    func browser(_ kind: Source.Kind, url: URL, user: String?, password: String?) throws -> (any RemoteSource)? {
-        try downloads.map { try Self.remote(kind, url: url, user: user, password: password, wifiOnly: false, $0) }
-    }
-
-    /// A saved server to browse, signed in with its password from the Keychain if it has a user.
-    func browser(for source: Source) throws -> (any RemoteSource)? {
-        guard let url = source.url else { throw RemoteSourceError.unauthorized }
-        return try browser(source.kind, url: url, user: source.user, password: try Self.password(of: source))
-    }
-
-    /// The backend for a server of `kind`. A Subsonic server always has a user: without one, it asks to sign in.
-    private static func remote(
-        _ kind: Source.Kind, url: URL, user: String?, password: String?, wifiOnly: Bool, _ downloads: DownloadSession
-    ) throws -> any RemoteSource {
-        switch kind {
-        case .subsonic:
-            guard let user, let password else { throw RemoteSourceError.unauthorized }
-            return SubsonicSource(
-                root: url, credentials: .password(user: user, password: password), wifiOnly: wifiOnly,
-                downloads: downloads)
-        case .webdav, .documents, .opened:
-            return WebDAVSource(root: url, user: user, password: password, wifiOnly: wifiOnly, downloads: downloads)
-        }
-    }
-
-    /// A saved server's password from the Keychain; nil for a server without users. Throws `unauthorized` if one with
-    /// a user has none stored.
-    static func password(of source: Source) throws -> String? {
-        guard let url = source.url, let user = source.user else { return nil }
-        guard let password = try Keychain().password(for: url, user: user) else {
-            throw RemoteSourceError.unauthorized
-        }
-        return password
-    }
-
-    /// Saves a new or changed server, with its password when given (the one stored is kept otherwise; a server without
-    /// users has none), and syncs it.
-    /// The database first: a password stored for a server that failed to save would stay in the Keychain for good.
-    /// One that fails to store leaves the server asking to sign in.
-    func save(_ source: Source, password: String?, replacing previous: Source? = nil) async throws {
-        guard let sync, let url = source.url else { return }
-        let user = source.user
-        var source = source
-        if source.id == nil {
-            source.id = try await sync.library.database.add(source)
-        } else {
-            try await sync.library.database.update(source)
-        }
-        if let password, let user { try Keychain().setPassword(password, for: url, user: user) }
-        if let old = previous?.url, let oldUser = previous?.user, old != url || oldUser != user {
-            if password == nil, let user, let stored = try Keychain().password(for: old, user: oldUser) {
-                try Keychain().setPassword(stored, for: url, user: user)
-            }
-            if await !isPasswordShared(url: old, user: oldUser) {
-                try Keychain().deletePassword(for: old, user: oldUser)
-            }
-        }
-        Task { await sync.sync(source, retryingFailures: true) }
-    }
-
-    /// Removes a server, its music and its password, unless another server shares it.
-    func remove(_ source: Source) async {
-        await sync?.remove(source)
-        guard let url = source.url, let user = source.user, await !isPasswordShared(url: url, user: user) else {
-            return
-        }
-        try? Keychain().deletePassword(for: url, user: user)
-    }
-
-    /// Whether a saved server uses this address and user, and so the one Keychain item for them (plan D8.11). Always,
-    /// in a profile: the Keychain is shared with the everyday library, which may use it.
-    private func isPasswordShared(url: URL, user: String) async -> Bool {
-        guard Self.profile == nil else { return true }
-        let sources = (try? await scanner?.database.sources()) ?? []
-        return sources.contains { $0.url?.absoluteString == url.absoluteString && $0.user == user }
-    }
-
     /// The background download session, created now, at launch, so the system can hand over downloads that finished
     /// while the app was gone; the sync center; and the network monitor that resumes a sync once there's a connection.
     private func startSync(_ scanner: LibraryScanner, in library: URL) {
@@ -563,8 +274,8 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
         func remote(downloading downloads: DownloadSession) -> (Source) throws -> any RemoteSource {
             { source in
                 guard let url = source.url else { throw RemoteSourceError.unauthorized }
-                return try Self.remote(
-                    source.kind, url: url, user: source.user, password: try Self.password(of: source),
+                return try ServerStore.remote(
+                    source.kind, url: url, user: source.user, password: try ServerStore.password(of: source),
                     wifiOnly: Self.wifiOnly, downloads)
             }
         }
@@ -719,89 +430,12 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
         }
     }
 
-    /// Sync Through's value for iCloud; any other is a server's shared ID.
-    static let iCloud = "icloud"
-    /// Whether this launch made sure iCloud has the devices' zone and the subscription for pushes.
-    var cloudSubscribed = false
-    /// When the last sync with other devices through a server ended, and why the last one failed since.
-    var devicesSyncedAt: Date?
-    var devicesFailure: String?
-    /// The latest sync with other devices that took something: Last Sync opens it. Kept while the app runs.
-    var devicesChanges: DevicesChanges?
-    /// What an import took, or Last Sync's, showing: in a sheet on iOS, a window on the Mac.
-    var shownChanges: DevicesChanges?
-    private var devicesSync: Task<Void, Never>?
-    /// What was asked for while a sync or send ran (its `sendOnly`): it goes after, so neither the last change here nor
-    /// another device's (a push, Sync Now) is left behind. A sync covers a send.
-    private var askedAgain: Bool?
-    /// Whether a sync with other devices is running, not a send: Sync Now shows it.
-    private(set) var isSyncingDevices = false
-    var downloadSession: DownloadSession? { downloads }
-
-    /// Syncs with other devices through the server chosen, if any: on launch, on each return to the foreground and on
-    /// leaving it, so a change made here waits there for the next device opened. One at a time. `sendOnly` leaves this
-    /// device's package without reading the others': what a track change or a pause sends while Now Playing syncs.
-    ///
-    /// ponytail: not a few seconds after each change, as D31 says; on leaving the app is enough while it's foreground
-    /// to foreground. Debounce the library's changes if two devices open at once show stale.
-    func syncOtherDevices(sendOnly: Bool = false) {
-        guard !isSynthetic else { return }
-        guard devicesSync == nil else {
-            askedAgain = (askedAgain ?? true) && sendOnly
-            return
-        }
-        let time = BackgroundTime("Devices sync", onExpiry: {})
-        isSyncingDevices = !sendOnly
-        devicesSync = Task {
-            defer {
-                time.end()
-                (devicesSync, isSyncingDevices) = (nil, false)
-                if let sendOnly = askedAgain {
-                    askedAgain = nil
-                    syncOtherDevices(sendOnly: sendOnly)
-                }
-            }
-            do {
-                guard let place = try await devicesServer(), let database = scanner?.database else { return }
-                if sendOnly {
-                    try await database.send(
-                        through: place, preferences: sharedPreferences, now: .now, kinds: SharedKind.synced)
-                    (devicesSyncedAt, devicesFailure) = (.now, nil)
-                    return
-                }
-                let changes = try await database.sync(
-                    through: place, preferences: sharedPreferences, now: .now, kinds: SharedKind.synced)
-                await take(changes)
-                (devicesSyncedAt, devicesFailure) = (.now, nil)
-                if !changes.summary.isEmpty { devicesChanges = DevicesChanges(summary: changes.summary, date: .now) }
-            } catch {
-                devicesFailure = message(for: error)
-                log.error("Devices sync: \(error)")
-            }
-        }
-    }
-
-    /// Sends what plays to other devices at each track change and pause, while Now Playing syncs (plan D31): the
-    /// next device opened carries on from there.
-    private func sendPlaying(_ player: PlaybackController) {
-        Task { [weak self] in
-            var last: (track: TrackID?, playing: Bool)?
-            for await (track, playing) in Observations({ (player.queue?.current, player.isPlaying) }) {
-                defer { last = (track, playing) }
-                guard let last, track != last.track || last.playing && !playing,
-                    SharedKind.synced.contains(.playback)
-                else { continue }
-                self?.syncOtherDevices(sendOnly: true)
-            }
-        }
-    }
-
     /// Another device's changes came in (plan D31): servers it removed go with their music, those it added or changed
     /// sync, views reload, and the playing playlist follows its new rules.
-    func otherDevicesChanged(_ changes: LibraryDatabase.SharedChanges) async {
+    private func otherDevicesChanged(_ changes: LibraryDatabase.SharedChanges) async {
         guard let database = scanner?.database else { return }
         for id in changes.removedSources {
-            if let source = try? await database.source(id) { await remove(source) }
+            if let source = try? await database.source(id) { await servers.remove(source) }
         }
         for id in changes.changedSources {
             if let source = try? await database.source(id) { Task { await sync?.sync(source) } }
@@ -866,43 +500,6 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
         Int64(UserDefaults.salem.integer(for: .cacheSizeGB, default: 10)) * 1_000_000_000
     }
 
-    #if os(macOS)
-        /// "Match Sample Rate" in Settings › Playback (plan D30), on unless turned off.
-        static var matchesSampleRate: Bool {
-            UserDefaults.salem.bool(for: .matchSampleRate, default: true)
-        }
-
-        /// Sends the music to `outputRoute`, again whenever the device picked changes, is unplugged or returns, and at
-        /// each play or pause: the engine moves to the system's output by itself when its device fails mid-track, and a
-        /// device that stays listed gets the music back at the next Play.
-        private func route(_ engine: AVQueuePlayerEngine, of player: PlaybackController) {
-            Task { [weak self] in
-                for await (device, _) in Observations({ (self?.outputRoute?.id, player.isPlaying) })
-                where engine.outputDevice != device {
-                    engine.outputDevice = device
-                }
-            }
-        }
-
-        /// Sets the output device (`outputRoute`) to each track's rate as it starts playing (plan D30), or as the music
-        /// moves to another device: not while paused, so opening Salem doesn't change the rate under another app's
-        /// music. The device stays at the last rate after quitting, as the system leaves it.
-        private func matchSampleRate(of player: PlaybackController) {
-            Task { [weak self] in
-                var matched: (TrackID, String?)?
-                for await (id, playing, device) in Observations({
-                    (player.queue?.current, player.isPlaying, self?.outputRoute)
-                }) {
-                    guard playing, let id, matched.map({ $0 != (id, device?.id) }) ?? true, Self.matchesSampleRate,
-                        let rate = self?.track(id)?.format?.sampleRate
-                    else { continue }
-                    matched = (id, device?.id)
-                    OutputSampleRate.match(Double(rate), on: device)
-                }
-            }
-        }
-    #endif
-
     /// "ReplayGain" in Settings (plan D12, D15), on unless turned off.
     static var replayGain: Bool { UserDefaults.salem.bool(for: .replayGain, default: true) }
 
@@ -916,12 +513,14 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
         await reloadPlaylists()  // "Add to Playlist" lists the latest played first
     }
 
-    /// The Shuffle button: turns the playlist's shuffle rule on and starts a new cycle, reshuffled (plan D10).
+    /// Plays `source` shuffled from the start (Shuffle on a playlist's screen): turns Shuffle on for this playlist so
+    /// the whole cycle shuffles, even if Shuffle was off.
     func shuffle(_ source: PlaylistSource) async {
-        var rules = (try? scanner?.database.savedPlaylist(for: source))?.rules ?? .appDefaults
-        if !rules.shuffle {
+        if let player {
+            var rules = (try? scanner?.database.savedPlaylist(for: source))?.rules ?? .appDefaults
             rules.shuffle = true
-            await setRules(rules, of: source)
+            player.setRules(rules, of: source)
+            rulesRevision += 1
         }
         await play(source, newCycle: true)
     }
@@ -986,45 +585,6 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
         return thumbnail ? artwork.thumbnailURL(for: artworkID) : artwork.url(for: artworkID)
     }
 }
-
-#if os(iOS)
-    /// UIKit background time for one sync job: asked for as it starts, given back as it ends or when the time runs
-    /// out (`onExpiry` first: it cancels the job).
-    @MainActor
-    private final class BackgroundTime {
-        private var id = UIBackgroundTaskIdentifier.invalid
-
-        init(_ name: String, onExpiry: @escaping () -> Void) {
-            id = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
-                onExpiry()
-                self?.end()
-            }
-        }
-
-        func end() {
-            guard id != .invalid else { return }
-            UIApplication.shared.endBackgroundTask(id)
-            id = .invalid
-        }
-    }
-#else
-    /// A Mac app isn't suspended, but App Nap would slow a sync in a hidden window: the job holds an activity until it
-    /// ends. Never expires, so `onExpiry` is unused.
-    @MainActor
-    private final class BackgroundTime {
-        private var activity: (any NSObjectProtocol)?
-
-        init(_ name: String, onExpiry: @escaping () -> Void) {
-            activity = ProcessInfo.processInfo.beginActivity(
-                options: .userInitiatedAllowingIdleSystemSleep, reason: name)
-        }
-
-        func end() {
-            activity.map(ProcessInfo.processInfo.endActivity)
-            activity = nil
-        }
-    }
-#endif
 
 /// What an "Add to Playlist" menu adds: some tracks, or all of a folder's or an album's.
 enum Addition: Hashable {

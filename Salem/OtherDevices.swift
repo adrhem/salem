@@ -1,12 +1,10 @@
-import CloudKit
 import SalemCore
 import SalemLibrary
-import SalemSourceWebDAV
 import SalemSync
 import SwiftUI
 import UniformTypeIdentifiers
 
-// Sync between devices (plan D31): a `.salem` package exported to a file, or imported from one.
+// Sync between devices (plan D31): UI for exporting, importing and reviewing `.salem` package sync.
 
 extension UTType {
     /// A `.salem` package, declared in the Info.plist: a zip, so any zip tool opens it.
@@ -31,119 +29,6 @@ struct SalemPackageFile: FileDocument {
     }
 }
 
-extension AppDelegate {
-    /// Merges other devices' `packages` into the library (none: an export) and returns this device's package, with
-    /// what it took.
-    func syncDevices(
-        with packages: [SyncPackage]
-    ) async throws -> (package: SyncPackage, summary: LibraryDatabase.Summary) {
-        guard let database = scanner?.database else { throw CocoaError(.fileReadUnknown) }
-        let (package, changes) = try await database.sync(with: packages, preferences: sharedPreferences, now: .now)
-        await take(changes)
-        return (package, changes.summary)
-    }
-
-    /// Shows what a sync took: in a sheet over the library on iOS (`RootView`), a window of its own on the Mac.
-    func show(_ changes: DevicesChanges) {
-        shownChanges = changes
-        #if os(macOS)
-            NSApp.activate()
-            openWindow?(id: MacWindow.changes)
-        #endif
-    }
-
-    /// The shared preferences as this device has them; those never set aren't shared.
-    var sharedPreferences: [String: PreferenceValue] {
-        Preference.sharedKeys.reduce(into: [:]) { values, key in
-            values[key] = PreferenceValue(UserDefaults.salem.object(forKey: key))
-        }
-    }
-
-    /// Sets what another device changed, and reloads what shows it.
-    func take(_ changes: LibraryDatabase.SharedChanges) async {
-        for (key, value) in changes.preferences {
-            switch value {
-            case .bool(let bool): UserDefaults.salem.set(bool, forKey: key)
-            case .number(let number): UserDefaults.salem.set(number, forKey: key)
-            case .string(let string): UserDefaults.salem.set(string, forKey: key)
-            }
-        }
-        if changes.changedAnything { await otherDevicesChanged(changes) }
-        if let queue = changes.queue { await take(queue) }
-    }
-
-    /// What another device played later than anything here: the player takes it if nothing plays (plan D31).
-    private func take(_ queue: LibraryDatabase.TakenQueue) async {
-        guard let player, let trackIDs = await playableTrackIDs(of: queue.source) else { return }
-        player.take(queue.state, of: queue.source, playedAt: queue.playedAt, trackIDs: trackIDs)
-    }
-
-    /// Whether a push is iCloud's, for another device's package.
-    nonisolated static func isDevicesPush(_ userInfo: [AnyHashable: Any]) -> Bool {
-        CKNotification(fromRemoteNotificationDictionary: userInfo)?.subscriptionID == CloudPackages.subscriptionID
-    }
-
-    /// Where other devices sync through, if chosen: iCloud, or a server that's still a WebDAV server here.
-    func devicesServer() async throws -> (any DevicePackages)? {
-        guard let shared = UserDefaults.salem.string(for: .devicesThrough), !shared.isEmpty else {
-            return nil
-        }
-        if shared == Self.iCloud {
-            let cloud = CloudPackages()
-            // Once a launch: the zone and the subscription for pushes, which stay, may be gone with the user's data.
-            if !cloudSubscribed {
-                try await cloud.subscribe()
-                cloudSubscribed = true
-            }
-            return cloud
-        }
-        guard let downloads = downloadSession,
-            let source = try await scanner?.database.sources().first(where: {
-                $0.sharedID == shared && $0.kind == .webdav
-            }),
-            let url = source.url
-        else { throw DevicesError.serverGone }
-        return WebDAVPackages(
-            server: WebDAVSource(
-                root: url, user: source.user, password: try Self.password(of: source), wifiOnly: false,
-                downloads: downloads))
-    }
-
-    /// Imports the package at `url`, picked in Files or opened from elsewhere (AirDrop, Finder), and shows what it took.
-    func importPackage(at url: URL) async throws {
-        // Read and unzipped off the main actor: with every device's plays, it may take a moment.
-        let package = try await Task.detached {
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            return try SyncPackage(data: Data(contentsOf: url))
-        }.value
-        show(DevicesChanges(summary: try await syncDevices(with: [package]).summary))
-    }
-}
-
-/// What a sync with other devices took; when, for an automatic one (Last Sync), and none for an import.
-struct DevicesChanges: Equatable {
-    var summary: LibraryDatabase.Summary
-    var date: Date?
-}
-
-enum DevicesError: Error {
-    /// The server chosen to sync devices through was removed.
-    case serverGone
-}
-
-extension PreferenceValue {
-    /// A `UserDefaults` value as shared; nil for one never set, or of a kind not shared.
-    init?(_ object: Any?) {
-        switch object {
-        case let number as NSNumber where CFGetTypeID(number) == CFBooleanGetTypeID(): self = .bool(number.boolValue)
-        case let number as NSNumber: self = .number(number.doubleValue)
-        case let string as String: self = .string(string)
-        default: return nil
-        }
-    }
-}
-
 /// Export and Import, in Settings › Sync.
 struct OtherDevicesSection: View {
     private var app: AppDelegate { .shared }
@@ -162,24 +47,24 @@ struct OtherDevicesSection: View {
         Section {
             Picker("Sync Through", selection: $through) {
                 Text("Off").tag("")
-                Text(verbatim: "iCloud").tag(AppDelegate.iCloud)
+                Text(verbatim: "iCloud").tag(DeviceSyncCoordinator.iCloud)
                 ForEach(servers, id: \.sharedID) { Text($0.name).tag($0.sharedID) }
             }
-            .onChange(of: through) { app.syncOtherDevices() }
+            .onChange(of: through) { app.devices.sync() }
             if !through.isEmpty {
                 HStack {
-                    Button("Sync Now") { app.syncOtherDevices() }.disabled(app.isSyncingDevices)
-                    if app.isSyncingDevices {
+                    Button("Sync Now") { app.devices.sync() }.disabled(app.devices.isSyncing)
+                    if app.devices.isSyncing {
                         Spacer()
                         ProgressView().controlSize(.small)
                     }
                 }
-                if let failure = app.devicesFailure {
+                if let failure = app.devices.failure {
                     LabeledContent("Last Sync") { Text(failure).foregroundStyle(.red) }
-                } else if let date = app.devicesSyncedAt {
+                } else if let date = app.devices.syncedAt {
                     // What the latest sync that took something took opens from here.
                     #if os(iOS)
-                        if let changes = app.devicesChanges {
+                        if let changes = app.devices.changes {
                             NavigationLink {
                                 DevicesChangesView(changes: changes)
                             } label: {
@@ -191,8 +76,8 @@ struct OtherDevicesSection: View {
                     #else
                         LabeledContent("Last Sync") {
                             Text(date, format: .relative(presentation: .named))
-                            if let changes = app.devicesChanges {
-                                Button("Show Changes\u{2026}") { app.show(changes) }
+                            if let changes = app.devices.changes {
+                                Button("Show Changes\u{2026}") { app.devices.show(changes) }
                             }
                         }
                     #endif
@@ -201,7 +86,7 @@ struct OtherDevicesSection: View {
             Button("Export Library…") {
                 Task {
                     do {
-                        let package = try await app.syncDevices(with: []).package
+                        let package = try await app.devices.syncDevices(with: []).package
                         exported = SalemPackageFile(data: try await Task.detached { try package.data() }.value)
                     } catch {
                         failure = message(for: error)
@@ -230,7 +115,7 @@ struct OtherDevicesSection: View {
         .fileImporter(isPresented: $importing, allowedContentTypes: [.salemPackage]) { result in
             Task {
                 do {
-                    try await app.importPackage(at: try result.get())
+                    try await app.devices.importPackage(at: try result.get())
                 } catch {
                     failure = message(for: error)
                 }
@@ -363,6 +248,6 @@ private struct KindToggle: View {
 
     var body: some View {
         // Turned on, it merges at once.
-        Toggle(kind.title, isOn: $isOn).onChange(of: isOn) { app.syncOtherDevices() }
+        Toggle(kind.title, isOn: $isOn).onChange(of: isOn) { app.devices.sync() }
     }
 }
