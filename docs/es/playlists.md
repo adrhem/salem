@@ -8,7 +8,7 @@
 - **Tus playlists:** hechas a mano. Agregar un álbum o una carpeta agrega sus canciones tal como están en ese momento.
 - **Más escuchadas:** las 100 canciones que más escuchaste en los últimos 7 días, 30 días o desde siempre.
 
-El estante **Playlists** tiene tus playlists y las carpetas que le agregues. Una carpeta que guarda playlists en vez
+El estante **Playlists** tiene tus playlists y las carpetas que fijes en él. Una carpeta que guarda playlists en vez
 de álbumes se puede ocultar de Álbumes (**Ocultar de Álbumes**), para que no convierta cada canción en un álbum.
 
 ## Reglas

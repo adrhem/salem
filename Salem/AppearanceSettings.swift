@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Settings › Appearance (plan D36): the accent color, and the app icon. The Mac's Settings has the same in a tab.
 struct AppearanceSettings: View {
-    @AppStorage(Accent.key) private var accent = Accent.red
+    @AppStorage(.accentColor) private var accent = Accent.red
 
     var body: some View {
         Form {
@@ -22,9 +22,9 @@ struct AppearanceSettings: View {
 /// The app icon: a drawing on a background, picked apart. The iPhone's and iPad's Home Screen change, which the system
 /// confirms in an alert; the Mac's Dock changes while Salem runs.
 struct AppIconSection: View {
-    @AppStorage(IconChoice.artKey) private var art = IconArt.standard
-    @AppStorage(IconChoice.backgroundKey) private var background = IconBackground.standard
-    @AppStorage(IconChoice.allArtKey) private var allArt = false
+    @AppStorage(.iconArt) private var art = IconArt.standard
+    @AppStorage(.iconBackground) private var background = IconBackground.standard
+    @AppStorage(.allIconArt) private var allArt = false
     @State private var taps = InputSequence<PreviewInput>(Array(repeating: .tap, count: 10))
     @State private var keys = InputSequence<PreviewInput>(
         [.up, .up, .down, .down, .left, .right, .left, .right, .b, .a])
@@ -148,17 +148,12 @@ struct IconPreview: View {
 }
 
 extension IconChoice {
-    static let artKey = "appearance.iconArt"
-    static let backgroundKey = "appearance.iconBackground"
-    /// Whether every drawing is offered.
-    static let allArtKey = "appearance.allIconArt"
-
     /// The icon picked in Appearance (plan D15: this device's).
     static var current: IconChoice {
         let defaults = UserDefaults.salem
         return IconChoice(
-            art: defaults.string(forKey: artKey).flatMap(IconArt.init) ?? .standard,
-            background: defaults.string(forKey: backgroundKey).flatMap(IconBackground.init) ?? .standard)
+            art: defaults.string(for: .iconArt).flatMap(IconArt.init) ?? .standard,
+            background: defaults.string(for: .iconBackground).flatMap(IconBackground.init) ?? .standard)
     }
 }
 

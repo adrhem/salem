@@ -553,6 +553,25 @@ extension PlaybackControllerTests {
         #expect(controller.notice?.kind == .nothingDownloaded && engine.playing == nil)
     }
 
+    /// Skipping a long stretch of tracks out of reach works forward and backward using the in-memory snapshot.
+    @Test func skipsManyOutOfReachTracksForwardAndBackward() throws {
+        let missing = (0..<250).map { "~m\($0)" }
+        try database.writer.write { db in
+            for id in missing { try Blob(id: id, size: 1, fileExtension: "flac", stored: false).insert(db) }
+        }
+        let (engine, controller, _) = try onDemand(inserting: false)
+        controller.downloadBlocked = { _ in CocoaError(.userCancelled) }
+        controller.play(["a"] + missing + ["d"], in: album)
+        #expect(engine.playing == "a" && engine.queued == "d")
+
+        controller.next()
+        #expect(engine.playing == "d")
+
+        engine.elapsed = 1
+        controller.previous()
+        #expect(engine.playing == "a")
+    }
+
     /// A controller whose tracks "~b" and "~c" are only on their server, downloaded through the fetcher; inserted
     /// unless `inserting` is false (a second controller on the same database).
     private func onDemand(inserting: Bool = true) throws -> (FakeEngine, PlaybackController, Fetcher) {

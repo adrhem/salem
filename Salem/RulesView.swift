@@ -4,25 +4,15 @@ import SwiftUI
 /// The app-wide defaults a new playlist starts with (plan D15), as Settings edits them. Unset keys fall back to
 /// `PlaybackRules()`.
 extension PlaybackRules {
-    enum DefaultsKey {
-        static let shuffle = "defaultShuffle"
-        static let repeatMode = "defaultRepeatMode"
-        static let onReturn = "defaultOnReturn"
-        static let includeSubfolders = "defaultIncludeSubfolders"
-        static let leastPlayedFirst = "defaultLeastPlayedFirst"
-    }
-
     static var appDefaults: PlaybackRules {
         let defaults = UserDefaults.salem
         let fallback = PlaybackRules()
         return PlaybackRules(
-            shuffle: defaults.object(forKey: DefaultsKey.shuffle) as? Bool ?? fallback.shuffle,
-            repeatMode: defaults.string(forKey: DefaultsKey.repeatMode).flatMap(RepeatMode.init) ?? fallback.repeatMode,
-            onReturn: defaults.string(forKey: DefaultsKey.onReturn).flatMap(ReturnBehavior.init) ?? fallback.onReturn,
-            includeSubfolders: defaults.object(forKey: DefaultsKey.includeSubfolders) as? Bool
-                ?? fallback.includeSubfolders,
-            leastPlayedFirst: defaults.object(forKey: DefaultsKey.leastPlayedFirst) as? Bool
-                ?? fallback.leastPlayedFirst)
+            shuffle: defaults.bool(for: .defaultShuffle, default: fallback.shuffle),
+            repeatMode: defaults.string(for: .defaultRepeatMode).flatMap(RepeatMode.init) ?? fallback.repeatMode,
+            onReturn: defaults.string(for: .defaultOnReturn).flatMap(ReturnBehavior.init) ?? fallback.onReturn,
+            includeSubfolders: defaults.bool(for: .defaultIncludeSubfolders, default: fallback.includeSubfolders),
+            leastPlayedFirst: defaults.bool(for: .defaultLeastPlayedFirst, default: fallback.leastPlayedFirst))
     }
 }
 
@@ -52,7 +42,7 @@ struct RulesForm: View {
         if showsSubfolders {
             Toggle(isOn: $rules.includeSubfolders) {
                 Text("Play Subfolders")
-                Text("Artist folders play every album.")
+                Text("Includes tracks in nested folders.")
             }
         }
     }
@@ -64,7 +54,7 @@ struct RulesSheet: View {
     let title: String
     private var app: AppDelegate { .shared }
     @Environment(\.dismiss) private var dismiss
-    @AppStorage(Accent.key) private var accent = Accent.red
+    @AppStorage(.accentColor) private var accent = Accent.red
     @State private var rules: PlaybackRules?
 
     var body: some View {
@@ -94,7 +84,7 @@ struct RulesSheet: View {
         }
         .tint(accent.color)
         .task {
-            rules = (try? app.scanner?.database.savedPlaylist(for: source))?.rules ?? .appDefaults
+            rules = app.read("Playlist rules") { try $0.savedPlaylist(for: source) }?.rules ?? .appDefaults
         }
         .onChange(of: rules) { old, new in
             guard old != nil, let new else { return }  // not the first load

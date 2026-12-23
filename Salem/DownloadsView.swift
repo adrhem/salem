@@ -7,7 +7,7 @@ import SwiftUI
 /// keep or not, at any depth. Sources says where music comes from; this, what stays here.
 struct DownloadsView: View {
     private var app: AppDelegate { .shared }
-    @AppStorage(AppDelegate.cacheSizeKey) private var cacheSize = 10
+    @AppStorage(.cacheSizeGB) private var cacheSize = 10
     @State private var servers: [Source] = []
     /// Each server's folders under the ones it syncs, by path.
     @State private var folders: [SourceID: [RemotePath]] = [:]
@@ -45,7 +45,7 @@ struct DownloadsView: View {
         .overlay {
             if servers.isEmpty {
                 ContentUnavailableView(
-                    "No servers yet", systemImage: "arrow.down.circle",
+                    "No Servers Yet", systemImage: "arrow.down.circle",
                     description: Text("Add one in Sources, then keep its folders here."))
             }
         }
@@ -106,7 +106,7 @@ struct DownloadsView: View {
                 removeAllButton
             #endif
         } footer: {
-            Text("The cache holds what played from a server; downloads don't count.")
+            Text("The cache holds what played from a server; downloads don’t count.")
         }
     }
 
@@ -131,7 +131,7 @@ struct DownloadsView: View {
             .foregroundStyle(.red)
             .disabled(app.kept.isEmpty && cacheUsed == 0)
             .confirmationDialog(
-                "Everything plays from its server again, downloaded as it plays.",
+                "Nothing stays downloaded. Tracks download again as they play.",
                 isPresented: $removingAll, titleVisibility: .visible
             ) {
                 Button("Remove All Downloads", role: .destructive) {
@@ -168,9 +168,11 @@ struct DownloadsView: View {
     }
 
     private func load() async {
-        guard let database = app.scanner?.database else { return }
-        let sources = ((try? await database.sources()) ?? []).filter { $0.kind == .webdav || $0.kind == .subsonic }
-        let all = (try? await database.allFolders()) ?? []
+        let sources =
+            (await app.read("Downloads servers") { try await $0.sources() } ?? []).filter {
+                $0.kind == .webdav || $0.kind == .subsonic
+            }
+        let all = await app.read("Downloads folders") { try await $0.allFolders() } ?? []
         var byServer: [SourceID: [RemotePath]] = [:]
         for source in sources {
             guard let id = source.id else { continue }
@@ -188,12 +190,14 @@ struct DownloadsView: View {
         }
         var summaries: [PlaylistSummary] = []
         for source in app.kept {
-            if let summary = try? await database.summary(of: source) { summaries.append(summary) }
+            if let summary = await app.read("Kept summary", { try await $0.summary(of: source) }) {
+                summaries.append(summary)
+            }
         }
         (servers, folders, parents) = (sources, byServer, withParents)
         baseDepth = byServer.mapValues { paths in paths.map(depth(of:)).min() ?? 0 }
         kept = summaries.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
-        keptBytes = (try? await database.keptBytes()) ?? 0
+        keptBytes = await app.read("Kept bytes") { try await $0.keptBytes() } ?? 0
         freeBytes =
             try? URL.documentsDirectory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
             .volumeAvailableCapacityForImportantUsage

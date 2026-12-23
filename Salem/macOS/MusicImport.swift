@@ -16,16 +16,18 @@ extension AppDelegate {
     }
 
     func importMusic(_ urls: [URL], moving: Bool) async -> MusicImportIssues {
-        guard let sync, let database = scanner?.database, let documents = try? await database.documentsSource(),
+        guard let sync, let documents = await read("Import documents source", { try await $0.documentsSource() }),
             let sourceID = documents.id
         else { return MusicImportIssues() }
-        let known = (try? await database.syncEntries(of: sourceID))?.map(\.path) ?? []
+        let known = await read("Import known entries") { try await $0.syncEntries(of: sourceID) }?.map(\.path) ?? []
         var (playlists, issues) = await Self.place(urls, in: URL.documentsDirectory, moving: moving, known: known)
         // Twice: a scan already running, which this one joins, may have listed Documents before the files arrived.
         await sync.sync(documents)
         await sync.sync(documents)
 
-        guard !playlists.isEmpty, let entries = try? await database.syncEntries(of: sourceID) else { return issues }
+        guard !playlists.isEmpty,
+            let entries = await read("Import entries", { try await $0.syncEntries(of: sourceID) })
+        else { return issues }
         // By the Unicode form the paths were built in here, whatever the scan read from the file system.
         let blobs = Dictionary(entries.map { ($0.path.precomposedStringWithCanonicalMapping, $0.blobID) }) { a, _ in a }
         for (name, paths) in playlists {
@@ -184,7 +186,7 @@ struct ImportsMusic: ViewModifier {
                 Button("Move") { start(urls, moving: true) }
                 Button("Cancel", role: .cancel) {}
             } message: { _ in
-                Text("Copying keeps the originals and may double the space your music takes.")
+                Text("Copy keeps the originals; Move doesn’t.")
             }
             .alert(
                 "Couldn\u{2019}t Import Everything",

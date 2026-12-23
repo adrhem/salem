@@ -74,35 +74,34 @@ struct FolderView: View {
                 Menu("More", systemImage: "ellipsis") {
                     AddToPlaylistMenu(addition: .playlist(.folder(folder)))
                     KeepDownloadedToggle(source: .folder(folder))
-                    #if os(macOS)
-                        if isOnThisDevice {
-                            Button("Show in Finder", systemImage: "folder") {
-                                NSWorkspace.shared.open(URL.documentsDirectory.appending(path: folder.path))
-                            }
-                        }
-                    #endif
+                    if isOnThisDevice {
+                        ShowInFinderButton(url: URL.documentsDirectory.appending(path: folder.path))
+                    }
                 }
             }
         }
         .refreshable { await app.refresh() }
         // Again when it starts or stops playing: its saved queue is what's shown then.
         .task(id: [app.libraryRevision, app.rulesRevision, playingHere ? 1 : 0]) {
-            guard let database = app.scanner?.database else { return }
             let loaded =
-                (try? await database.contents(of: folder, downloadedOnly: app.downloadedOnly)) ?? FolderContents()
-            let found = try? await database.summary(of: .folder(folder))
-            let rules = (try? database.savedPlaylist(for: .folder(folder)))?.rules ?? .appDefaults
+                await app.read("Folder contents") {
+                    try await $0.contents(of: folder, downloadedOnly: app.downloadedOnly)
+                }
+                ?? FolderContents()
+            let found = await app.read("Folder summary") { try await $0.summary(of: .folder(folder)) }
+            let rules = app.read("Folder rules") { try $0.savedPlaylist(for: .folder(folder)) }?.rules ?? .appDefaults
             let saved = await app.savedShuffledQueue(of: .folder(folder))
-            let local = (try? await database.source(folder.sourceID))?.kind == .documents
+            let local = await app.read("Folder source") { try await $0.source(folder.sourceID) }?.kind == .documents
             guard !Task.isCancelled else { return }  // a newer load replaces this one: keep what's shown
             (contents, summary, self.rules, savedQueue, isOnThisDevice) = (loaded, found, rules, saved, local)
         }
         // Shuffled (also from Now Playing) or searched, with subfolders: every track it plays. Kept once loaded, so
         // ending a search or shuffle doesn't load them again; a library change while unused reloads them when needed.
         .task(id: [app.libraryRevision, (queue != nil || searching) && rules.includeSubfolders ? 1 : 0]) {
-            guard (queue != nil || searching) && rules.includeSubfolders, let database = app.scanner?.database
-            else { return }
-            let all = try? await database.entries(under: folder).filter { app.lists($0.track.blobID) }
+            guard (queue != nil || searching) && rules.includeSubfolders else { return }
+            let all = await app.read("Folder entries") { try await $0.entries(under: folder) }?.filter {
+                app.lists($0.track.blobID)
+            }
             guard !Task.isCancelled else { return }
             allEntries = all
         }
@@ -217,9 +216,11 @@ struct AlbumView: View {
         }
         // Again when it starts or stops playing: its saved queue is what's shown then.
         .task(id: [app.libraryRevision, app.rulesRevision, app.player?.playlist?.source == .album(id: id) ? 1 : 0]) {
-            let found = try? await app.scanner?.database.album(id, downloadedOnly: app.downloadedOnly)
-            let foundArtist = try? await app.scanner?.database.artist(of: id)
-            let loaded = ((try? await app.scanner?.database.tracks(of: id)) ?? []).filter { app.lists($0.blobID) }
+            let found = await app.read("Album") { try await $0.album(id, downloadedOnly: app.downloadedOnly) }
+            let foundArtist = await app.read("Album artist") { try await $0.artist(of: id) }
+            let loaded = (await app.read("Album tracks") { try await $0.tracks(of: id) } ?? []).filter {
+                app.lists($0.blobID)
+            }
             guard !Task.isCancelled else { return }
             (album, artist, tracks) = (found, foundArtist, loaded)
             savedQueue = await app.savedShuffledQueue(of: .album(id: id))
@@ -329,10 +330,11 @@ struct CustomPlaylistView: View {
         // Again when it starts or stops playing: its saved queue is what's shown then.
         .task(id: [app.libraryRevision, app.rulesRevision, app.player?.playlist?.source == source ? 1 : 0]) {
             savedQueue = await app.savedShuffledQueue(of: source)
-            guard let database = app.scanner?.database else { return }
-            let ids = ((try? await database.customTrackIDs(of: source)) ?? []).filter(app.lists)
-            let tracks = (try? await database.tracks(ids)) ?? [:]
-            let found = try? await database.summary(of: source)
+            let ids = (await app.read("Custom playlist tracks") { try await $0.customTrackIDs(of: source) } ?? [])
+                .filter(
+                    app.lists)
+            let tracks = await app.read("Tracks") { try await $0.tracks(ids) } ?? [:]
+            let found = await app.read("Custom playlist summary") { try await $0.summary(of: source) }
             guard !Task.isCancelled else { return }
             (summary, entries) = (found, ids.map { Entry(id: $0, track: tracks[$0]) })
         }
@@ -432,188 +434,12 @@ private struct CustomPlaylistActions: ViewModifier {
     }
 }
 
-/// The top of a playlist screen: a large cover, its name, and Play (Resume when it picks up where it was left, Pause
-/// while it plays) and Shuffle (a new cycle, reshuffled).
-struct PlaylistHeader: View {
-    let source: PlaylistSource
-    let title: String
-    let subtitle: String?
-    /// What tapping the subtitle does: an album's artist opens their albums. Nil leaves it plain text.
-    var showArtist: (() -> Void)?
-    let details: String
-    /// One cover, or four for a 2×2 one (`PlaylistCover`).
-    let artworkIDs: [String]
-    var placeholder = "music.note"
-    let canPlay: Bool
-    private var app: AppDelegate { .shared }
-    @State private var resumes = false
-    @State private var showsCover = false
-
-    /// The cover a tap shows full screen: the one cover, not a 2×2 one, whose parts are other albums'.
-    private var shownCover: String? { artworkIDs.count < 4 ? artworkIDs.first : nil }
-
-    var body: some View {
-        // On the Mac, the cover beside the rest, over the table (plan D30); on iOS, above it, in the list.
-        #if os(macOS)
-            HStack(alignment: .bottom, spacing: 20) {
-                cover.frame(width: 180)
-                VStack(alignment: .leading, spacing: 4) { texts }
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: 420, alignment: .leading)
-                Spacer(minLength: 0)
-            }
-            .padding(20)
-            .task(id: [AnyHashable(source), app.rulesRevision, app.player?.playlist?.source == source]) {
-                resumes = app.resumes(source)
-            }
-        #else
-            VStack(spacing: 6) {
-                cover.frame(maxWidth: 240).padding(.bottom, 10)
-                texts
-            }
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity)
-            .listRowBackground(Color.clear)
-            .listRowInsets(.init(top: 8, leading: 0, bottom: 8, trailing: 0))
-            // Again for another source (Most Played's periods), after the rules change (onReturn) and when another
-            // playlist starts playing.
-            .task(id: [AnyHashable(source), app.rulesRevision, app.player?.playlist?.source == source]) {
-                resumes = app.resumes(source)
-            }
-        #endif
-    }
-
-    private var cover: some View {
-        // Borderless: in a List row, only the cover itself takes the tap.
-        Button {
-            showsCover = true
-        } label: {
-            PlaylistCover(
-                source: source, title: title, artworkIDs: artworkIDs, size: nil, placeholder: placeholder
-            )
-            .clipShape(.rect(cornerRadius: 12))
-            .shadow(color: .black.opacity(0.2), radius: 12, y: 6)
-        }
-        .buttonStyle(.borderless)
-        .disabled(shownCover == nil)
-        .coverActions(app.coverURL(shownCover))
-        .accessibilityLabel("Show Cover")
-        .coverViewer(app.coverURL(shownCover), isPresented: $showsCover)
-    }
-
-    /// The name, the subtitle and details, and Play and Shuffle.
-    @ViewBuilder private var texts: some View {
-        Text(title).font(.title2.bold())
-        if let subtitle, let showArtist {
-            // A button, not a link: a NavigationLink in a List row turns the whole row into the link.
-            Button(subtitle, action: showArtist)
-                .font(.title3)
-                .buttonStyle(.borderless)
-                .accessibilityHint("Shows their albums")
-        } else if let subtitle {
-            Text(subtitle).font(.title3).foregroundStyle(.tint)
-        }
-        Text(details).font(.footnote).foregroundStyle(.secondary)
-        DownloadsLabel(source: source).font(.footnote).foregroundStyle(.secondary)
-        if canPlay {
-            HStack(spacing: 12) {
-                // Pause while this playlist plays, or its track downloads to play (plan D25); Play (or Resume)
-                // otherwise.
-                let here = app.player?.playlist?.source == source
-                let loading = here && app.player?.fetching != nil
-                let playing = here && app.player?.isPlaying == true || loading
-                Button {
-                    if playing { app.player?.pause() } else { Task { await app.play(source) } }
-                } label: {
-                    // White like the title: left alone, the symbol takes the button's own color and vanishes.
-                    Label {
-                        Text(playing ? "Pause" : resumes ? "Resume" : "Play")
-                    } icon: {
-                        if loading {
-                            ProgressView().tint(.white)
-                        } else {
-                            Image(systemName: playing ? "pause.fill" : "play.fill")
-                        }
-                    }
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity)
-                }
-                .accessibilityValue(loading ? "Loading" : "")
-                .buttonStyle(.borderedProminent)
-                Button {
-                    Task { await app.shuffle(source) }
-                } label: {
-                    Label("Shuffle", systemImage: "shuffle").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-            }
-            .controlSize(.large)
-            .bold()
-            .padding(.top, 10)
-        }
-    }
-}
-
-/// Opens a playlist's rules sheet.
-struct RulesButton: View {
-    let source: PlaylistSource
-    let title: String
-    @State private var showsRules = false
-
-    var body: some View {
-        Button("Rules", systemImage: "slider.horizontal.3") { showsRules = true }
-            .sheet(isPresented: $showsRules) {
-                RulesSheet(source: source, title: title)
-                    .presentationDetents([.medium, .large])
-            }
-    }
-}
-
-/// A track: its number (an animated mark while it's the current one), title, artist when it differs, and length.
-struct TrackRow: View {
-    var number: Int?
-    let title: String
-    let artist: String?
-    let duration: TimeInterval
-    let isCurrent: Bool
-    /// Played earlier in this cycle, in a list shown in play order: dimmed.
-    var played = false
-    /// False for a track not on this device that can't be downloaded now (plan D25): dimmed, and skipped.
-    var available = true
-    @AppStorage(Accent.key) private var accent = Accent.red
-
-    var body: some View {
-        HStack(spacing: 12) {
-            if isCurrent {
-                PlayingIndicator().frame(minWidth: 24)
-            } else if let number {
-                Text("\(number)").monospacedDigit().foregroundStyle(.secondary).frame(minWidth: 24)
-            }
-            VStack(alignment: .leading) {
-                Text(title).foregroundStyle(isCurrent ? accent.color : played ? .secondary : .primary)
-                if let artist, !artist.isEmpty {
-                    Text(artist).font(.subheadline).foregroundStyle(.secondary)
-                }
-            }
-            Spacer()
-            // 0: unknown until downloaded, for some tracks on demand (plan D25).
-            let length = duration > 0 ? Duration.seconds(duration).formatted(.time(pattern: .minuteSecond)) : nil
-            Text(length ?? "–:––").accessibilityLabel(length ?? String(localized: "Unknown length"))
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
-        }
-        .lineLimit(1)
-        .opacity(available ? 1 : 0.4)
-        .accessibilityValue(isCurrent ? "Playing" : !available ? "Not downloaded" : played ? "Played" : "")
-    }
-}
-
 /// Most Played (plan D23): the 100 tracks played most over the period picked, each period its own playlist with its
 /// own rules and queue. Each row shows its rank and plays; shuffled, the list is in the order it plays. The ranking is
 /// read when the screen opens: plays counted while it's open show the next time.
 struct MostPlayedView: View {
     private var app: AppDelegate { .shared }
-    @AppStorage(AppDelegate.mostPlayedPeriodKey) private var period = PlayPeriod.month
+    @AppStorage(.mostPlayedPeriod) private var period = PlayPeriod.month
     @State private var ranking: [Ranked]?
     @State private var summary: PlaylistSummary?
     @State private var savedQueue: QueueState?
@@ -659,7 +485,7 @@ struct MostPlayedView: View {
                     )
                     .overlay {
                         if ranking?.isEmpty == true {
-                            ContentUnavailableView("Nothing played in this period.", systemImage: "chart.bar")
+                            ContentUnavailableView("Nothing Played in This Period", systemImage: "chart.bar")
                         }
                     }
                 }
@@ -711,10 +537,9 @@ struct MostPlayedView: View {
         // Again for another period, and when it starts or stops playing: its saved queue is what's shown then.
         .task(id: [AnyHashable(app.libraryRevision), app.rulesRevision, period, app.player?.playlist?.source == source])
         {
-            guard let database = app.scanner?.database else { return }
-            let ranked = (try? await database.mostPlayed(period, now: .now)) ?? []
-            let tracks = (try? await database.tracks(ranked.map(\.track))) ?? [:]
-            let found = try? await database.summary(of: source)
+            let ranked = await app.read("Most Played") { try await $0.mostPlayed(period, now: .now) } ?? []
+            let tracks = await app.read("Most Played tracks") { try await $0.tracks(ranked.map(\.track)) } ?? [:]
+            let found = await app.read("Most Played summary") { try await $0.summary(of: source) }
             guard !Task.isCancelled else { return }
             // Ranked among every track played: Downloaded Only (plan D35) hides some, not their place.
             ranking = ranked.enumerated().compactMap { index, entry in
@@ -725,46 +550,5 @@ struct MostPlayedView: View {
             summary = found
             savedQueue = await app.savedShuffledQueue(of: source)
         }
-    }
-}
-
-extension View {
-    /// Find in a playlist's screen: a search button in the top bar (with Rules and ···) that opens its field there,
-    /// and the system's "No Results" over the list when nothing matches.
-    func findInPlaylist(_ query: Binding<String>, noResults: Bool) -> some View {
-        modifier(FindInPlaylist(query: query, noResults: noResults))
-    }
-}
-
-/// `.searchable` minimized to a button, closed by hand. On a screen without a bottom bar (the tab bar is hidden),
-/// iOS 27's close button only takes the focus away: the search stays presented and iOS focuses it again a second
-/// later, so it can't be closed. Losing the focus without the keyboard's Search key is taken as Close: the text is
-/// cleared and the search ends. Checked after a moment, as the Search key's submit and the focus change may come in
-/// either order; scrolling keeps the keyboard, so it doesn't close a search either.
-private struct FindInPlaylist: ViewModifier {
-    @Binding var query: String
-    let noResults: Bool
-    @State private var isPresented = false
-    @FocusState private var focused: Bool
-    @State private var submitted = false
-
-    func body(content: Content) -> some View {
-        content
-            .scrollDismissesKeyboard(.never)
-            .searchable(text: $query, isPresented: $isPresented, placement: .toolbar, prompt: "Find in Playlist")
-            .searchFocused($focused)
-            .minimizedSearch()
-            .onSubmit(of: .search) { submitted = true }
-            .onChange(of: focused) {
-                if focused {
-                    submitted = false
-                    return
-                }
-                Task {
-                    try? await Task.sleep(for: .milliseconds(300))
-                    if !focused, !submitted { (query, isPresented) = ("", false) }
-                }
-            }
-            .overlay { if noResults { ContentUnavailableView.search(text: query) } }
     }
 }

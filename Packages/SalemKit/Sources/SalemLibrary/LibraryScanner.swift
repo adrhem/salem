@@ -410,10 +410,17 @@ public struct LibraryScanner: Sendable {
             sourceID: sourceID, path: file.path, size: file.size, modified: file.modified, etag: file.etag, blobID: id)
         try await database.writer.write { db in
             let previous = try SyncEntry.fetchOne(db, key: ["sourceID": sourceID, "path": file.path])?.blobID
+            let previousArtwork =
+                previous == id
+                ? try String.fetchOne(db, sql: "SELECT artworkID FROM track WHERE blobID = ?", arguments: [id])
+                : nil
             try Blob(id: id, size: file.size, fileExtension: fileExtension, stored: false).save(db)
             try Track(blobID: id, metadata: metadata, artworkID: artworkID).save(db)
             try entry.save(db)
             if let previous { try LibraryDatabase.carry(from: previous, to: entry, db) }
+            if previous == id, previousArtwork != artworkID {
+                try LibraryDatabase.refreshArtworkIDs(holding: id, db)
+            }
         }
     }
 
@@ -446,10 +453,11 @@ public struct LibraryScanner: Sendable {
             if deletingBlobs { _ = try Blob.filter(sql: "id NOT IN (SELECT blobID FROM syncEntry)").deleteAll(db) }
             let blobFiles = Set(
                 try Blob.filter(Column("stored") == true).fetchAll(db).map { "\($0.id).\($0.fileExtension)" })
-            let artworkFiles = Set(
-                try String.fetchAll(db, sql: "SELECT DISTINCT artworkID FROM track WHERE artworkID IS NOT NULL")
-                    .flatMap(ArtworkStore.fileNames))
-            return (blobFiles, artworkFiles)
+            let artworkIDs = Set(
+                try String.fetchAll(db, sql: "SELECT DISTINCT artworkID FROM track WHERE artworkID IS NOT NULL"))
+            // Before their files go: a shuffled playlist's tile would show a gap for a cover gone.
+            try LibraryDatabase.refreshArtworkIDs(notIn: artworkIDs, db)
+            return (blobFiles, Set(artworkIDs.flatMap(ArtworkStore.fileNames)))
         }
         guard let started else { return }
         imports.ifNoneSince(started) {

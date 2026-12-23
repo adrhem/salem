@@ -1,12 +1,7 @@
-import AVKit
 import SalemCore
 import SalemLibrary
 import SalemPlayback
 import SwiftUI
-
-#if os(macOS)
-    import AppKit
-#endif
 
 /// The current track, large. One kind of element per level (AGENTS.md, Now Playing layout): the cover; title, artist
 /// (a link to their albums) and album; the position with the format beside it; the playback controls; and a bottom
@@ -15,8 +10,8 @@ import SwiftUI
 struct NowPlayingView: View {
     private var app: AppDelegate { .shared }
     @Environment(Navigation.self) private var navigation
-    @AppStorage(Accent.key) private var accent = Accent.red
-    @AppStorage(AppDelegate.replayGainKey) private var replayGain = true
+    @AppStorage(.accentColor) private var accent = Accent.red
+    @AppStorage(.replayGain) private var replayGain = true
     @State private var showsUpNext = false
     @State private var showsLyrics = false
     /// Presented full screen (an iPad), not as a sheet: a close button, since it can't be swiped down.
@@ -24,7 +19,7 @@ struct NowPlayingView: View {
     /// Switches between full screen and a sheet where there's room for both (an iPad); nil on the iPhone.
     var resize: (() -> Void)?
     /// What shows under the controls in two columns, remembered (D15).
-    @AppStorage("nowPlaying.panel") private var panel = Panel.upNext
+    @AppStorage(.nowPlayingPanel) private var panel = Panel.upNext
     @State private var landscape = false
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dismiss) private var dismiss
@@ -66,8 +61,11 @@ struct NowPlayingView: View {
                 .padding(.top, coversScreen || resize != nil ? 64 : 32)  // under the buttons in the corners
                 .task(id: track.albumKey) {
                     var found: (AlbumID?, Artist?) = (nil, nil)
-                    if let key = track.albumKey, let database = app.scanner?.database {
-                        found = ((try? await database.album(key))?.id, try? await database.artist(of: key))
+                    if let key = track.albumKey {
+                        found = (
+                            await app.read("Now Playing album") { try await $0.album(key) }?.id,
+                            await app.read("Now Playing artist") { try await $0.artist(of: key) }
+                        )
                     }
                     guard !Task.isCancelled else { return }
                     (album, artist) = found
@@ -83,7 +81,7 @@ struct NowPlayingView: View {
                         .presentationDragIndicator(.visible)
                 }
             } else {
-                ContentUnavailableView("Nothing playing", systemImage: "music.note")
+                ContentUnavailableView("Nothing Playing", systemImage: "music.note")
             }
         }
         .overlay(alignment: .topLeading) {
@@ -247,7 +245,7 @@ struct NowPlayingArtwork: View {
         @Environment(\.openWindow) private var openWindow
     #endif
     /// Remembered (D15).
-    @AppStorage("nowPlaying.page") private var page = Page.cover
+    @AppStorage(.nowPlayingPage) private var page = Page.cover
     @State private var showsCover = false
 
     enum Page: String {
@@ -317,460 +315,6 @@ struct NowPlayingArtwork: View {
     }
 }
 
-/// Shuffle: the accent when on, secondary when off; it bounces when it changes.
-struct ShuffleButton: View {
-    let player: PlaybackController
-    @AppStorage(Accent.key) private var accent = Accent.red
-
-    var body: some View {
-        let on = player.rules.shuffle
-        Button("Shuffle", systemImage: "shuffle") { player.setShuffle(!on) }
-            .font(.title3)
-            .foregroundStyle(on ? AnyShapeStyle(accent.color) : AnyShapeStyle(.secondary))
-            .symbolEffect(.bounce, value: on)
-            .accessibilityValue(on ? "On" : "Off")
-    }
-}
-
-/// An AirPlay button: the system's route picker, in the accent while playing somewhere else.
-#if os(iOS)
-    struct AirPlayButton: UIViewRepresentable {
-        let activeTint: Color
-
-        func makeUIView(context: Context) -> AVRoutePickerView {
-            let picker = AVRoutePickerView()
-            picker.prioritizesVideoDevices = false
-            picker.tintColor = .secondaryLabel
-            picker.accessibilityLabel = String(localized: "AirPlay")
-            return picker
-        }
-
-        func updateUIView(_ picker: AVRoutePickerView, context: Context) {
-            picker.activeTintColor = UIColor(activeTint)
-        }
-    }
-#else
-    struct AirPlayButton: NSViewRepresentable {
-        let activeTint: Color
-
-        func makeNSView(context: Context) -> AVRoutePickerView {
-            let picker = AVRoutePickerView()
-            picker.isRoutePickerButtonBordered = false
-            picker.setRoutePickerButtonColor(.secondaryLabelColor, for: .normal)
-            picker.setAccessibilityLabel(String(localized: "AirPlay"))
-            return picker
-        }
-
-        func updateNSView(_ picker: AVRoutePickerView, context: Context) {
-            picker.setRoutePickerButtonColor(NSColor(activeTint), for: .active)
-        }
-    }
-#endif
-
-/// The playing track's lyrics (plan D27), following the track while open. Synced lyrics follow its time; a tap on a
-/// line plays from it.
-struct LyricsView: View {
-    let player: PlaybackController
-    private var app: AppDelegate { .shared }
-    /// The line tapped while paused: the timeline doesn't redraw then, so it's shown from here until playback goes on.
-    @State private var tapped: TimeInterval?
-
-    var body: some View {
-        let track = player.queue?.current.flatMap(app.track)
-        NavigationStack {
-            Group {
-                switch track.flatMap({ Lyrics(tags: $0.tags) }) {
-                case .synced(let lines):
-                    // A few times a second while playing, never while paused.
-                    TimelineView(.animation(minimumInterval: 0.25, paused: !player.isPlaying)) { _ in
-                        SyncedLyrics(
-                            lines: lines,
-                            current: Lyrics.synced(lines).line(
-                                at: player.isPlaying ? player.elapsed : tapped ?? player.elapsed)
-                        ) { time in
-                            player.seek(to: time)
-                            tapped = time
-                        }
-                    }
-                case .plain(let text):
-                    ScrollView {
-                        Text(text)
-                            .font(.title3)
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding()
-                    }
-                case nil:
-                    ContentUnavailableView("No Lyrics", systemImage: "quote.bubble")
-                }
-            }
-            .navigationTitle(track?.title ?? String(localized: "Lyrics"))
-            .inlineNavigationTitle()
-        }
-        .onChange(of: player.isPlaying) { tapped = nil }
-        .onChange(of: player.queue?.current) { tapped = nil }
-    }
-}
-
-private struct SyncedLyrics: View {
-    let lines: [Lyrics.Line]
-    let current: Int?
-    let seek: (TimeInterval) -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    ForEach(lines.indices, id: \.self) { index in
-                        Button {
-                            seek(lines[index].time)
-                        } label: {
-                            Text(lines[index].text.isEmpty ? "♪" : lines[index].text)
-                                .font(.title2.bold())
-                                .foregroundStyle(index == current ? .primary : .tertiary)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(index == current ? .isSelected : [])
-                        .accessibilityHint("Plays from this line")
-                        .id(index)
-                    }
-                }
-                .padding()
-            }
-            .onChange(of: current, initial: true) { _, current in
-                withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo(current ?? 0, anchor: .center) }
-            }
-        }
-    }
-}
-
-/// What played before the current track in this cycle (History, above) and what plays after it (plan D21), in order.
-/// It opens on the current track. A tap plays a track now; Play Next brings a played one back; Edit reorders and
-/// removes. Changes last until the playlist starts over.
-struct UpNextView: View {
-    let player: PlaybackController
-    private var app: AppDelegate { .shared }
-    @State private var tracks: [TrackID: Track] = [:]
-    @State private var scrolledToCurrent = false
-    @AppStorage(Accent.key) private var accent = Accent.red
-
-    // ponytail: shows the 200 tracks on each side of the current one only; all of a 20,000-track queue would be
-    // fetched and diffed on every change. Loading more on scroll would show the rest.
-    private static let shown = 200
-
-    var body: some View {
-        let upNext = player.queue?.upNext ?? []
-        let rows = Array(upNext.prefix(Self.shown))
-        // The last ones only, not `played` whole: late in a 20,000-track cycle that's thousands of IDs per update.
-        let history =
-            player.queue.map { queue in queue.order[..<queue.position].suffix(Self.shown).map { queue.trackIDs[$0] } }
-            ?? []
-        NavigationStack {
-            ScrollViewReader { proxy in
-                List {
-                    if !history.isEmpty {
-                        Section("History") {
-                            ForEach(history, id: \.self) { id in
-                                Button {
-                                    player.jump(to: id)
-                                } label: {
-                                    if let track = tracks[id] { row(track, isCurrent: false) } else { Text(" ") }
-                                }
-                                .tint(.primary)
-                                .swipeActions(edge: .leading) {
-                                    Button("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") {
-                                        player.playNext(id)
-                                    }
-                                    .tint(accent.color)
-                                }
-                                .contextMenu {
-                                    Button("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") {
-                                        player.playNext(id)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if let current = player.queue?.current, let track = app.track(current) {
-                        Section("Now Playing") { row(track, isCurrent: true).id(Self.currentID) }
-                    }
-                    upNextSection(rows: rows, total: upNext.count)
-                }
-                .navigationTitle("Up Next")
-                .inlineNavigationTitle()
-                .toolbar {
-                    // A Mac list reorders by dragging and removes from the context menu.
-                    #if os(iOS)
-                        if !rows.isEmpty { EditButton() }
-                    #endif
-                }
-                .task(id: history + rows) {
-                    tracks = (try? await app.scanner?.database.tracks(history + rows)) ?? [:]
-                    // Once the rows above have their real height, so the current track stays at the top.
-                    if !scrolledToCurrent {
-                        scrolledToCurrent = true
-                        proxy.scrollTo(Self.currentID, anchor: .top)
-                    }
-                }
-            }
-        }
-    }
-
-    private static let currentID = "current"
-
-    private func upNextSection(rows: [TrackID], total: Int) -> some View {
-        Section {
-            ForEach(rows, id: \.self) { id in
-                Button {
-                    player.jump(to: id)
-                } label: {
-                    if let track = tracks[id] { row(track, isCurrent: false) } else { Text(" ") }
-                }
-                .tint(.primary)
-                .contextMenu {
-                    if id != rows.first {
-                        Button("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") {
-                            player.playNext(id)
-                        }
-                    }
-                    #if os(macOS)
-                        // A Mac list has no swipe to delete.
-                        Button("Remove", systemImage: "minus.circle", role: .destructive) {
-                            if let index = rows.firstIndex(of: id) { player.removeUpNext([index]) }
-                        }
-                    #endif
-                }
-            }
-            .onMove { player.moveUpNext($0, to: $1) }
-            .onDelete { player.removeUpNext($0) }
-        } header: {
-            Text(header)
-        } footer: {
-            // Not visible from the list itself: edits are undone when the playlist starts over.
-            VStack(alignment: .leading) {
-                if total > rows.count { Text("And \(total - rows.count) more.") }
-                Text("Changes last until the playlist starts over.")
-            }
-        }
-    }
-
-    private func row(_ track: Track, isCurrent: Bool) -> some View {
-        TrackRow(
-            title: track.title ?? String(localized: "Untitled"), artist: track.artist, duration: track.duration,
-            isCurrent: isCurrent,
-            available: app.canPlay(track.blobID))
-    }
-
-    /// "Shuffled · Repeat All", "Least Played First · Repeat All"
-    private var header: String {
-        let rules = player.rules
-        let order =
-            !rules.shuffle
-            ? String(localized: "In Order")
-            : rules.leastPlayedFirst ? String(localized: "Least Played First") : String(localized: "Shuffled")
-        return switch rules.repeatMode {
-        case .off: order
-        case .all: String(localized: "\(order) · Repeat All")
-        case .one: String(localized: "\(order) · Repeat One")
-        }
-    }
-}
-
-/// The playing track's format and quality in the accent color ("FLAC 24/96", "AAC 256"), between the times. A tap
-/// shows the details: sample rate, bit depth, channels, bitrate, how it's stored (plan D2) and where it came from.
-struct FormatBadge: View {
-    let format: AudioFormat
-    let track: TrackID
-    let replayGain: String
-    private var app: AppDelegate { .shared }
-    @AppStorage(Accent.key) private var accent = Accent.red
-    @State private var showsDetails = false
-    @State private var location: (source: String, path: String)?
-
-    var body: some View {
-        Button {
-            showsDetails = true
-        } label: {
-            Text(format.quality)
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(accent.color)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
-                .background(accent.color.opacity(0.15), in: .capsule)
-                .contentShape(.capsule)
-        }
-        .buttonStyle(.plain)
-        .accessibilityHint("Shows the format's details")
-        .popover(isPresented: $showsDetails) {
-            FormatDetails(format: format, replayGain: replayGain, location: location)
-                .presentationCompactAdaptation(.popover)
-        }
-        .task(id: track) { location = try? await app.scanner?.database.location(of: track) }
-    }
-}
-
-extension AudioFormat {
-    /// "FLAC 24/96", "ALAC 16/44.1" (bit depth / kHz), or "AAC 256" (kbps); the codec alone when that's unknown.
-    var quality: String {
-        if isLossless, let bitDepth, sampleRate > 0 {
-            let kHz = (Double(sampleRate) / 1000).formatted(.number.precision(.fractionLength(0...1)))
-            return "\(codec) \(bitDepth)/\(kHz)"
-        }
-        if !isLossless, let bitrate { return "\(codec) \(bitrate / 1000)" }
-        return codec
-    }
-}
-
-extension ReplayGain {
-    /// What plays now: "Album −7.71 dB"; a positive gain isn't applied (plan D12, attenuation only).
-    func summary(_ mode: Mode) -> String {
-        guard let gain = gain(mode) else { return String(localized: "Not tagged") }
-        let decibels = gain.decibels.formatted(.number.precision(.fractionLength(2)).sign(strategy: .always()))
-        let shown =
-            gain.mode == .album ? String(localized: "Album \(decibels) dB") : String(localized: "Track \(decibels) dB")
-        return gain.decibels > 0 ? String(localized: "\(shown), not raised") : shown
-    }
-}
-
-/// The format of the playing track, one line per property, its ReplayGain, and where its file came from.
-struct FormatDetails: View {
-    let format: AudioFormat
-    let replayGain: String
-    var location: (source: String, path: String)?
-
-    var body: some View {
-        Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
-            row(
-                "Codec",
-                format.isLossless
-                    ? String(localized: "\(format.codec), lossless") : String(localized: "\(format.codec), lossy"))
-            if format.sampleRate > 0 {
-                row(
-                    "Sample rate",
-                    "\((Double(format.sampleRate) / 1000).formatted(.number.precision(.fractionLength(0...1)))) kHz")
-            }
-            if let bitDepth = format.bitDepth { row("Bit depth", String(localized: "\(bitDepth)-bit")) }
-            if let channels = format.channels {
-                row(
-                    "Channels",
-                    channels == 1
-                        ? String(localized: "Mono") : channels == 2 ? String(localized: "Stereo") : "\(channels)")
-            }
-            if let bitrate = format.bitrate { row("Bitrate", "\((bitrate / 1000).formatted()) kbps") }
-            row(
-                "Stored as",
-                format.remuxed
-                    ? String(localized: "Remuxed into MP4, sample-exact") : String(localized: "The original file"))
-            row("ReplayGain", replayGain)
-            if let location {
-                row("Source", location.source)
-                row("Path", location.path)
-            }
-        }
-        .font(.footnote)
-        .padding()
-    }
-
-    private func row(_ name: LocalizedStringKey, _ value: String) -> some View {
-        GridRow {
-            Text(name).foregroundStyle(.secondary)
-            Text(value)
-        }
-    }
-}
-
-/// Off → all → one → off: the accent when on, secondary when off; it bounces when it changes.
-struct RepeatButton: View {
-    let player: PlaybackController
-    @AppStorage(Accent.key) private var accent = Accent.red
-
-    var body: some View {
-        let mode = player.rules.repeatMode
-        Button("Repeat", systemImage: mode == .one ? "repeat.1" : "repeat") {
-            player.setRepeat(mode.cycled)
-        }
-        .font(.title3)
-        .foregroundStyle(mode == .off ? AnyShapeStyle(.secondary) : AnyShapeStyle(accent.color))
-        .symbolEffect(.bounce, value: mode)
-        .accessibilityValue(mode == .off ? "Off" : mode == .all ? "All" : "One")
-    }
-}
-
-/// Elapsed and remaining time, and a slider that seeks once you let go (zero-tolerance seeks are not free).
-///
-/// Letting go isn't always reported: in the Now Playing sheet, the end of a drag often never reaches
-/// `onEditingChanged` (the sheet's own drag gesture takes the touch), and the slider stayed where it was left without
-/// seeking. So a drag also seeks once it rests for a moment; a reported end seeks at once.
-struct ProgressBar<Center: View>: View {
-    let player: PlaybackController
-    let duration: TimeInterval
-    /// One line, the times beside the slider and no `center`: the Mac's toolbar.
-    var compact = false
-    /// Between the elapsed and the remaining time: the format.
-    @ViewBuilder var center: () -> Center
-    /// Where the slider was dragged to, until the seek.
-    @State private var scrubbing: TimeInterval?
-    @State private var pendingSeek: Task<Void, Never>?
-
-    var body: some View {
-        // Redraws twice a second while playing, never while paused.
-        TimelineView(.animation(minimumInterval: 0.5, paused: !player.isPlaying)) { _ in
-            let time = min(scrubbing ?? player.elapsed, duration)
-            let slider = Slider(value: Binding(get: { time }, set: drag), in: 0...max(duration, 1)) { editing in
-                if !editing { seek() }
-            }
-            .accessibilityLabel("Position")
-            let remaining = Text(duration > 0 ? "-" + format(duration - time) : "–:––")  // unknown until downloaded
-            if compact {
-                HStack(spacing: 6) {
-                    Text(format(time))
-                    slider.controlSize(.mini)
-                    remaining
-                }
-                .font(.caption2)
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
-            } else {
-                VStack {
-                    slider
-                    HStack {
-                        Text(format(time))
-                        Spacer()
-                        center()
-                        Spacer()
-                        remaining
-                    }
-                    .font(.caption)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-                }
-            }
-        }
-    }
-
-    private func drag(to time: TimeInterval) {
-        scrubbing = time
-        pendingSeek?.cancel()
-        pendingSeek = Task {
-            try? await Task.sleep(for: .milliseconds(300))
-            if !Task.isCancelled { seek() }
-        }
-    }
-
-    private func seek() {
-        pendingSeek?.cancel()
-        guard let scrubbing else { return }
-        player.seek(to: scrubbing)
-        self.scrubbing = nil
-    }
-
-    private func format(_ seconds: TimeInterval) -> String {
-        Duration.seconds(seconds.rounded(.down)).formatted(.time(pattern: .minuteSecond))
-    }
-}
-
 /// The current track in the tab bar's accessory (the system draws its glass and sets its height: the cover and text
 /// are as large as fits); a tap opens Now Playing.
 struct MiniPlayer: View {
@@ -802,79 +346,5 @@ struct MiniPlayer: View {
         .onTapGesture(perform: open)
         .accessibilityAddTraits(.isButton)
         .accessibilityHint("Opens Now Playing")
-    }
-}
-
-/// A cover from the artwork store, decoded off the main thread: downscaled to `thumbnail` points when given, else
-/// prepared for display at its stored size (at most 1,500 px, plan D16). Decoded when it appears and dropped when it
-/// disappears, so a long grid holds only the covers near the screen.
-struct Cover: View {
-    let url: URL?
-    var thumbnail: CGFloat?
-    /// The SF Symbol shown while there's no cover.
-    var placeholder = "music.note"
-    @State private var image: PlatformImage?
-    @Environment(\.displayScale) private var scale
-
-    var body: some View {
-        Color.secondary.opacity(0.15)
-            .aspectRatio(1, contentMode: .fit)
-            .overlay {
-                if let image {
-                    Image(platformImage: image).resizable().scaledToFill()
-                } else {
-                    Image(systemName: placeholder).font(.largeTitle).foregroundStyle(.secondary)
-                }
-            }
-            .clipped()
-            .accessibilityHidden(true)
-            .onDisappear { image = nil }
-            .task(id: url) {
-                guard let url else {
-                    image = nil
-                    return
-                }
-                #if os(iOS)
-                    guard let file = UIImage(contentsOfFile: url.path) else {
-                        image = nil
-                        return
-                    }
-                    let decoded =
-                        if let thumbnail {
-                            await file.byPreparingThumbnail(
-                                ofSize: CGSize(width: thumbnail * scale, height: thumbnail * scale))
-                        } else {
-                            await file.byPreparingForDisplay()
-                        }
-                #else
-                    let decoded = await decodedImage(url, maxPixels: thumbnail.map { $0 * scale })
-                #endif
-                // The decode can't be cancelled: if the cell left the screen meanwhile, don't keep its image.
-                guard !Task.isCancelled else { return }
-                image = decoded
-            }
-    }
-}
-
-/// Play or Pause. While the track downloads to play (plan D25), a spinning indicator in its place, which pauses.
-struct PlayPauseButton: View {
-    let player: PlaybackController
-
-    var body: some View {
-        let pauses = player.isPlaying || player.fetching != nil
-        Button {
-            player.togglePlayPause()
-        } label: {
-            Label {
-                Text(pauses ? "Pause" : "Play")
-            } icon: {
-                if player.fetching != nil {
-                    ProgressView()
-                } else {
-                    Image(systemName: pauses ? "pause.fill" : "play.fill")
-                }
-            }
-        }
-        .accessibilityValue(player.fetching != nil ? "Loading" : "")
     }
 }

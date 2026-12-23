@@ -30,12 +30,12 @@ struct TrackTable: View {
     /// A custom playlist's, in its own order: puts the tracks dragged before another one.
     var move: ((_ tracks: [TrackID], _ before: TrackID) -> Void)?
     private var app: AppDelegate { .shared }
-    @AppStorage(Accent.key) private var accent = Accent.red
-    @AppStorage(AppDelegate.replayGainKey) private var replayGain = true
+    @AppStorage(.accentColor) private var accent = Accent.red
+    @AppStorage(.replayGain) private var replayGain = true
     @State private var selection: Set<TrackID> = []
     /// Which columns show and their widths, saved as JSON (`TableColumnCustomization` is Codable): read once, as the
     /// table appears, and written on each change.
-    @AppStorage("trackTable.columns") private var savedColumns = Data()
+    @AppStorage(.trackTableColumns) private var savedColumns = Data()
     @State private var columns = TableColumnCustomization<Row>()
 
     var body: some View {
@@ -135,7 +135,7 @@ struct TrackTable: View {
         }
         if let remove, !ids.isEmpty {
             Divider()
-            Button("Remove from Playlist", systemImage: "minus.circle", role: .destructive) { remove(ids) }
+            Button("Remove From Playlist", systemImage: "minus.circle", role: .destructive) { remove(ids) }
         }
     }
 

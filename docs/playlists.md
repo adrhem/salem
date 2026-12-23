@@ -7,7 +7,7 @@
 - **Your own playlists:** made by hand. Adding an album or a folder adds its songs as they are at that moment.
 - **Most Played:** the 100 songs you played most over the last 7 days, 30 days or all time.
 
-The **Playlists** shelf holds your own playlists and the folders you add to it. A folder that holds playlists rather
+The **Playlists** shelf holds your own playlists and the folders you pin to it. A folder that holds playlists rather
 than albums can be hidden from Albums (**Hide From Albums**), so it doesn't turn each song into an album.
 
 ## Rules

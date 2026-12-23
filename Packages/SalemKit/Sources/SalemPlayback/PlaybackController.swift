@@ -296,12 +296,13 @@ public final class PlaybackController {
     public func previous() {
         guard let queue = liveQueue() else { return }
         var back = queue.previous(rules: rules)
-        // Past the tracks out of reach (plan D25), at most once around.
+        // Past the tracks out of reach (plan D25), at most once around. Snapshot unstored blobs once if we skip.
+        var unstored: Set<TrackID>?
         for _ in queue.order {
-            guard let state = back, let track = state.current, isOutOfReach(track) else { break }
+            guard let state = back, let track = state.current, isOutOfReach(track, unstored: &unstored) else { break }
             back = state.previous(rules: rules)
         }
-        if elapsed <= 3, let back, back.current.map(isOutOfReach) == false {
+        if elapsed <= 3, let back, back.current.map({ isOutOfReach($0, unstored: &unstored) }) == false {
             load(back, playing: wantsToPlay)
         } else {
             countPlay()  // past half before the restart: that listen counts
@@ -430,6 +431,19 @@ public final class PlaybackController {
             && (fetch == nil || downloadBlocked(track) != nil)
     }
 
+    /// Same check during a queue scan: uses a lazily-loaded in-memory set of unstored blobs so skipping thousands of
+    /// unavailable tracks does at most one SQLite read instead of one per track.
+    private func isOutOfReach(_ track: TrackID, unstored: inout Set<TrackID>?) -> Bool {
+        let missing: Bool
+        if let unstored {
+            missing = unstored.contains(track)
+        } else {
+            missing = (attempt { try database.blob(track) } ?? nil)?.stored == false
+            if missing { unstored = attempt { try database.notDownloadedIDs() } ?? [] }
+        }
+        return missing && (fetch == nil || downloadBlocked(track) != nil)
+    }
+
     private func sayOutOfReach(_ track: TrackID) {
         notice = Notice(kind: .notDownloaded, track: title(of: track), error: downloadBlocked(track))
     }
@@ -500,11 +514,9 @@ public final class PlaybackController {
 
     /// The queue after `state`'s current track, past the tracks out of reach (plan D25); nil if none is left. Play
     /// counts are read only when it ends a cycle, the one time a new order is drawn.
-    ///
-    /// ponytail: a database read per track skipped, on the main thread: a fraction of a second only if thousands in a
-    /// row are out of reach. Faster: the set of tracks not on this device, kept in memory.
     private func after(_ state: QueueState, rules: PlaybackRules) -> QueueState? {
         var state = state
+        var unstored: Set<TrackID>?
         // Twice around at most: a new cycle may start partway.
         for _ in 0...(2 * state.order.count) {
             let endsCycle = state.position + 1 >= state.order.count && rules.repeatMode != .one
@@ -512,8 +524,11 @@ public final class PlaybackController {
                 return nil
             }
             guard var track = next.current else { return next }
-            if case let id = latest(track), id != track { (next, track) = (next.renaming(track, to: id), id) }
-            guard isOutOfReach(track) else { return next }
+            // Skip the per-track DB promotion lookup if we already know this provisional ID is still an unstored blob.
+            if unstored?.contains(track) != true, case let id = latest(track), id != track {
+                (next, track) = (next.renaming(track, to: id), id)
+            }
+            guard isOutOfReach(track, unstored: &unstored) else { return next }
             state = next
         }
         return nil

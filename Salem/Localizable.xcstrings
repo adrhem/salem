@@ -10,7 +10,7 @@
     "— %@" : {
       "shouldTranslate" : false
     },
-    "“%@” Isn't Downloaded" : {
+    "“%@” Isn’t Downloaded" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -544,12 +544,12 @@
         }
       }
     },
-    "Add a server or copy album folders into Salem (see Sources)." : {
+    "Add a server or copy music in Sources." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Agrega un servidor o copia carpetas de álbumes a Salem (en Fuentes)."
+            "value" : "Agrega un servidor o copia música en Fuentes."
           }
         }
       }
@@ -610,16 +610,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Agregar a una playlist"
-          }
-        }
-      }
-    },
-    "Add to Playlists" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Agregar a Playlists"
           }
         }
       }
@@ -810,16 +800,6 @@
         }
       }
     },
-    "Artist folders play every album." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Una carpeta de artista reproduce todos sus álbumes."
-          }
-        }
-      }
-    },
     "Artist Z–A" : {
       "localizations" : {
         "es" : {
@@ -880,7 +860,7 @@
         }
       }
     },
-    "Bit depth" : {
+    "Bit Depth" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -910,6 +890,16 @@
         }
       }
     },
+    "Blue" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Azul"
+          }
+        }
+      }
+    },
     "Cache Size" : {
       "localizations" : {
         "es" : {
@@ -920,7 +910,7 @@
         }
       }
     },
-    "Can't reach the server." : {
+    "Can’t reach the server." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -1070,22 +1060,22 @@
         }
       }
     },
-    "Copy with Finder" : {
+    "Copy keeps the originals; Move doesn’t." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copiar conserva los originales; Mover no."
+          }
+        }
+      }
+    },
+    "Copy With Finder" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Copiar con el Finder"
-          }
-        }
-      }
-    },
-    "Copying keeps the originals and may double the space your music takes." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Copiar conserva los originales y puede duplicar el espacio que ocupa tu música."
           }
         }
       }
@@ -1100,7 +1090,7 @@
         }
       }
     },
-    "Couldn't be stored without changing the audio." : {
+    "Couldn’t be stored without changing the audio." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -1150,6 +1140,16 @@
         }
       }
     },
+    "Couldn’t Save" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo guardar"
+          }
+        }
+      }
+    },
     "Couldn’t Sync" : {
       "localizations" : {
         "es" : {
@@ -1160,7 +1160,7 @@
         }
       }
     },
-    "Couldn't sync: %@" : {
+    "Couldn’t sync: %@" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -1210,12 +1210,12 @@
         }
       }
     },
-    "Create one, or add folders from Folders." : {
+    "Create one, or pin folders from Folders." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Crea una o agrega carpetas desde Carpetas."
+            "value" : "Crea una o fija carpetas desde Carpetas."
           }
         }
       }
@@ -1295,7 +1295,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Borrada"
+            "value" : "Eliminada"
           }
         }
       }
@@ -1345,7 +1345,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se descargan al sonar, o se mantienen en Descargas."
+            "value" : "Se descargan al reproducirse, o se mantienen en Descargas."
           }
         }
       }
@@ -1412,12 +1412,12 @@
         }
       }
     },
-    "Drop folders into Salem's folder in the Files app." : {
+    "Drop folders into Salem in the Files app." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Suelta carpetas en la carpeta de Salem en la app Archivos."
+            "value" : "Suelta carpetas en Salem desde la app Archivos."
           }
         }
       }
@@ -1458,16 +1458,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Entrar en pantalla completa"
-          }
-        }
-      }
-    },
-    "Everything plays from its server again, downloaded as it plays." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Todo vuelve a sonar desde su servidor y se descarga al sonar."
           }
         }
       }
@@ -1612,6 +1602,16 @@
         }
       }
     },
+    "Green" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verde"
+          }
+        }
+      }
+    },
     "Grid" : {
       "localizations" : {
         "es" : {
@@ -1742,6 +1742,16 @@
         }
       }
     },
+    "Includes tracks in nested folders." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Incluye canciones de carpetas internas."
+          }
+        }
+      }
+    },
     "Index" : {
       "localizations" : {
         "es" : {
@@ -1752,7 +1762,17 @@
         }
       }
     },
-    "It isn't a Salem library, or it's damaged." : {
+    "Indigo" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Índigo"
+          }
+        }
+      }
+    },
+    "It isn’t a Salem library, or it’s damaged." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -1762,7 +1782,7 @@
         }
       }
     },
-    "It's no longer on the server." : {
+    "It’s no longer on the server." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -1849,7 +1869,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mantener descargadas"
+            "value" : "Mantener descargado"
           }
         }
       }
@@ -1994,7 +2014,7 @@
         }
       }
     },
-    "Made by" : {
+    "Made By" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -2204,7 +2224,7 @@
         }
       }
     },
-    "No albums yet" : {
+    "No Albums Yet" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -2214,7 +2234,7 @@
         }
       }
     },
-    "No artists yet" : {
+    "No Artists Yet" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -2254,7 +2274,7 @@
         }
       }
     },
-    "No music yet" : {
+    "No Music Yet" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -2274,7 +2294,7 @@
         }
       }
     },
-    "No playlists yet" : {
+    "No Playlists Yet" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -2284,7 +2304,7 @@
         }
       }
     },
-    "No servers yet" : {
+    "No Servers Yet" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -2426,6 +2446,16 @@
         }
       }
     },
+    "Nothing Played in This Period" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nada reproducido en este periodo"
+          }
+        }
+      }
+    },
     "Nothing played in this period." : {
       "localizations" : {
         "es" : {
@@ -2436,7 +2466,7 @@
         }
       }
     },
-    "Nothing played yet" : {
+    "Nothing Played Yet" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -2446,7 +2476,7 @@
         }
       }
     },
-    "Nothing playing" : {
+    "Nothing Playing" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -2456,22 +2486,22 @@
         }
       }
     },
-    "Nothing up next" : {
+    "Nothing stays downloaded. Tracks download again as they play." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nada quedará descargado. Las canciones se volverán a descargar al reproducirse."
+          }
+        }
+      }
+    },
+    "Nothing Up Next" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nada a continuación"
-          }
-        }
-      }
-    },
-    "Now playing" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "En reproducción"
           }
         }
       }
@@ -2718,6 +2748,16 @@
         }
       }
     },
+    "Orange" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Naranja"
+          }
+        }
+      }
+    },
     "Orange Tabby" : {
       "localizations" : {
         "es" : {
@@ -2854,6 +2894,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Persa"
+          }
+        }
+      }
+    },
+    "Pin to Playlists" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fijar en Playlists"
           }
         }
       }
@@ -3018,6 +3068,16 @@
         }
       }
     },
+    "Purple" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Morado"
+          }
+        }
+      }
+    },
     "Rat" : {
       "localizations" : {
         "es" : {
@@ -3034,6 +3094,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Recientes"
+          }
+        }
+      }
+    },
+    "Red" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rojo"
           }
         }
       }
@@ -3088,22 +3158,12 @@
         }
       }
     },
-    "Remove from Playlist" : {
+    "Remove From Playlist" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Quitar de la playlist"
-          }
-        }
-      }
-    },
-    "Remove From Playlists" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Quitar de Playlists"
           }
         }
       }
@@ -3251,7 +3311,7 @@
         }
       }
     },
-    "Sample rate" : {
+    "Sample Rate" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -3331,12 +3391,12 @@
         }
       }
     },
-    "Sets the output to each track's rate." : {
+    "Sets the output to each track’s rate." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pone la salida a la frecuencia de cada pista."
+            "value" : "Pone la salida a la frecuencia de cada canción."
           }
         }
       }
@@ -3406,7 +3466,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mostrar en Finder"
+            "value" : "Mostrar en el Finder"
           }
         }
       }
@@ -3441,7 +3501,7 @@
         }
       }
     },
-    "Show Salem's Folder in Finder" : {
+    "Show Salem’s Folder in Finder" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -3461,7 +3521,7 @@
         }
       }
     },
-    "Shows the format's details" : {
+    "Shows the format’s details" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -3551,7 +3611,7 @@
         }
       }
     },
-    "Some folders couldn't be read" : {
+    "Some folders couldn’t be read" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -3661,7 +3721,7 @@
         }
       }
     },
-    "Stored as" : {
+    "Stored As" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -3791,7 +3851,7 @@
         }
       }
     },
-    "That address isn't a Subsonic server." : {
+    "That address isn’t a Subsonic server." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -3801,7 +3861,7 @@
         }
       }
     },
-    "That address isn't a WebDAV server." : {
+    "That address isn’t a WebDAV server." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -3821,7 +3881,7 @@
         }
       }
     },
-    "The cache holds what played from a server; downloads don't count." : {
+    "The cache holds what played from a server; downloads don’t count." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -3861,7 +3921,7 @@
         }
       }
     },
-    "The server can't send part of a file." : {
+    "The server can’t send part of a file." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -3871,7 +3931,7 @@
         }
       }
     },
-    "The server couldn't send it." : {
+    "The server couldn’t send it." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -3881,7 +3941,7 @@
         }
       }
     },
-    "The server doesn't allow access." : {
+    "The server doesn’t allow access." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -3921,7 +3981,7 @@
         }
       }
     },
-    "This kind of file isn't supported." : {
+    "This kind of file isn’t supported." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -4027,6 +4087,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Duración desconocida"
+          }
+        }
+      }
+    },
+    "Unpin From Playlists" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desfijar de Playlists"
           }
         }
       }
@@ -4171,7 +4241,7 @@
         }
       }
     },
-    "Won't use cellular or Personal Hotspot." : {
+    "Won’t use cellular or Personal Hotspot." : {
       "localizations" : {
         "en" : {
           "variations" : {
@@ -4179,13 +4249,13 @@
               "mac" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Won't use an iPhone's Personal Hotspot."
+                  "value" : "Won’t use an iPhone’s Personal Hotspot."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Won't use cellular or Personal Hotspot."
+                  "value" : "Won’t use cellular or Personal Hotspot."
                 }
               }
             }
@@ -4217,6 +4287,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Usuario o contraseña incorrectos."
+          }
+        }
+      }
+    },
+    "Yellow" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Amarillo"
           }
         }
       }

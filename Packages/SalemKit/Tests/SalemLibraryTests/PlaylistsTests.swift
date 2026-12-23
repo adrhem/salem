@@ -239,5 +239,129 @@ struct PlaylistsTests {
         queue.order = [6, 5, 2, 0, 4, 1, 3]
         try database.save(queue, of: try #require(playlist.id), at: .now)
         #expect(try await database.summary(of: mix)?.artworkIDs == ["c5", "c4", "c1", "c3"])
+        // Cached on playlistState (v11), so shuffledCovers reads it without decoding the queue JSON.
+        let cached = try await database.writer.read { db in
+            try String.fetchOne(
+                db, sql: "SELECT artworkIDs FROM playlistState WHERE playlistID = ?", arguments: [playlist.id])
+        }
+        #expect(cached == #"["c5","c4","c1","c3"]"#)
+    }
+
+    /// v11 (shuffled covers cache): migrating from v10 keeps every playlist, rule, track, play and saved queue intact,
+    /// falls back to the queue while `artworkIDs` is NULL, and caches covers on the next save.
+    @Test func migratingFromV10PreservesDataAndCachesShuffledCovers() async throws {
+        let dbQueue = try DatabaseQueue()
+        try LibraryDatabase.migrator.migrate(dbQueue, upTo: "v10")
+        let shuffled = QueueState(trackIDs: ["t0", "t1", "t2", "t3"], order: [3, 2, 1, 0], position: 0, elapsed: 0)
+        let playlistID: Int64 = try await dbQueue.write { db in
+            var source = Source(kind: .documents, name: "Documents")
+            try source.insert(db)
+            for (n, cover) in ["c0", "c1", "c2", "c3"].enumerated() {
+                try Blob(id: "t\(n)", size: 1, fileExtension: "flac").insert(db)
+                try Track(blobID: "t\(n)", title: "Track \(n)", album: "Mix", duration: 10, artworkID: cover).insert(db)
+                try SyncEntry(sourceID: source.id!, path: "Mix/\(n).flac", size: 1, modified: .now, blobID: "t\(n)")
+                    .insert(db)
+            }
+            var playlist = Playlist(
+                source: .folder(sourceID: source.id!, path: "Mix"),
+                rules: PlaybackRules(shuffle: true, repeatMode: .all))
+            try playlist.insert(db)
+            let id = playlist.id!
+            try db.execute(sql: "UPDATE playlist SET listed = 1 WHERE id = ?", arguments: [id])
+            try PlaylistState(playlistID: id, queue: shuffled, playedAt: .now).insert(db)
+            try db.execute(
+                sql: "INSERT INTO trackPlay (blobID, count, lastPlayedAt) VALUES ('t0', 5, 100)")
+            return id
+        }
+
+        let upgraded = try LibraryDatabase(dbQueue)
+        let mix = PlaylistSource.folder(sourceID: 1, path: "Mix")
+        #expect(try upgraded.savedPlaylist(for: mix)?.rules == PlaybackRules(shuffle: true, repeatMode: .all))
+        #expect(try await upgraded.listedSources() == [mix])
+        #expect(try upgraded.savedQueue(of: playlistID) == shuffled)
+        #expect(try upgraded.allPlays()["t0"] == 5)
+        // Pre-v11 state has artworkIDs == NULL and still resolves the shuffled covers via fallback.
+        #expect(try await upgraded.summary(of: mix)?.artworkIDs == ["c3", "c2", "c1", "c0"])
+
+        // Saving the queue populates artworkIDs so subsequent reads don't decode the queue JSON.
+        try upgraded.save(shuffled, of: playlistID, at: .now)
+        let cached = try await upgraded.writer.read { db in
+            try String.fetchOne(
+                db, sql: "SELECT artworkIDs FROM playlistState WHERE playlistID = ?", arguments: [playlistID])
+        }
+        #expect(cached == #"["c3","c2","c1","c0"]"#)
+        #expect(try await upgraded.summary(of: mix)?.artworkIDs == ["c3", "c2", "c1", "c0"])
+    }
+
+    /// A cover that left the library (its album deleted, or a file's cover changed under the same ID) leaves the cached
+    /// covers of the shuffled playlists holding it, with the sweep that deletes its files.
+    @Test func aSweepRefreshesCachedCoversNoLongerInTheLibrary() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let scanner = LibraryScanner(
+            database: database, blobs: BlobStore(directory: root.appending(path: "blobs")),
+            artwork: ArtworkStore(directory: root.appending(path: "artwork")))
+        try await database.writer.write { db in
+            var source = Source(kind: .documents, name: "Documents")
+            try source.insert(db)
+            for n in 0..<6 {
+                try Blob(id: "t\(n)", size: 1, fileExtension: "m4a").insert(db)
+                try Track(blobID: "t\(n)", duration: 1, artworkID: "c\(n)").insert(db)
+                try SyncEntry(sourceID: source.id!, path: "Mix/\(n).m4a", size: 1, modified: .now, blobID: "t\(n)")
+                    .insert(db)
+            }
+        }
+        let mix = PlaylistSource.folder(sourceID: 1, path: "Mix")
+        let id = try #require(try database.playlist(for: mix, rules: PlaybackRules(shuffle: true)).id)
+        let queue = QueueState(
+            trackIDs: (0..<6).map { "t\($0)" }, order: [5, 4, 3, 2, 1, 0], position: 0, elapsed: 0)
+        try database.save(queue, of: id, at: .now)
+        #expect(try await database.summary(of: mix)?.artworkIDs == ["c5", "c4", "c3", "c2"])
+
+        try await database.writer.write { db in
+            try db.execute(sql: "DELETE FROM syncEntry WHERE blobID = 't4'")
+            try db.execute(sql: "UPDATE track SET artworkID = 'new' WHERE blobID = 't3'")
+        }
+        try await scanner.sweep()
+        #expect(try await database.summary(of: mix)?.artworkIDs == ["c5", "new", "c2", "c1"])
+        #expect(try database.savedQueue(of: id) == queue)  // only its covers change
+    }
+
+    /// Retagging a provisional track on its server keeps the same ID; its cover changing refreshes the cached covers of
+    /// shuffled playlists holding it even when the old cover is still used elsewhere or the track had no cover before.
+    @Test func retaggingAProvisionalTrackRefreshesCachedCovers() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let scanner = LibraryScanner(
+            database: database, blobs: BlobStore(directory: root.appending(path: "blobs")),
+            artwork: ArtworkStore(directory: root.appending(path: "artwork")))
+        let sourceID = try await database.add(Source(kind: .webdav, name: "NAS", url: URL(string: "https://nas")))
+        let fixtures = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "Fixtures")
+        let withoutCover = try Data(contentsOf: fixtures.appending(path: "stereo24.flac"))
+        let withCover = try Data(contentsOf: fixtures.appending(path: "tagged.flac"))
+
+        let path = "Mix/song.flac"
+        let provisional = Blob.provisionalID(sourceID: sourceID, path: path)
+        let first = LibraryScanner.File(url: nil, path: path, size: Int64(withoutCover.count), modified: .now)
+        #expect(try await scanner.importTags(of: first, sourceID: sourceID) { withoutCover[$0] } == nil)
+        try await database.writer.write { db in
+            try Blob(id: "other", size: 1, fileExtension: "m4a").insert(db)
+            try Track(blobID: "other", duration: 1, artworkID: "c1").insert(db)
+            try SyncEntry(sourceID: sourceID, path: "Mix/other.m4a", size: 1, modified: .now, blobID: "other")
+                .insert(db)
+        }
+
+        let mix = PlaylistSource.folder(sourceID: sourceID, path: "Mix")
+        let id = try #require(try database.playlist(for: mix, rules: PlaybackRules(shuffle: true)).id)
+        let queue = QueueState(trackIDs: [provisional, "other"], order: [0, 1], position: 0, elapsed: 0)
+        try database.save(queue, of: id, at: .now)
+        #expect(try await database.summary(of: mix)?.artworkIDs == ["c1"])
+
+        // Same provisional ID gains a cover: cached covers refresh immediately, without waiting for a sweep.
+        let updated = LibraryScanner.File(
+            url: nil, path: path, size: Int64(withCover.count), modified: .distantFuture)
+        #expect(try await scanner.importTags(of: updated, sourceID: sourceID) { withCover[$0] } == nil)
+        let newCover = try #require(try database.track(provisional)?.artworkID)
+        #expect(try await database.summary(of: mix)?.artworkIDs == [newCover, "c1"])
     }
 }

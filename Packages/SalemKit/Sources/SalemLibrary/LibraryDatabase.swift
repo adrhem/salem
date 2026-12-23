@@ -250,6 +250,11 @@ public struct LibraryDatabase: Sendable {
         migrator.registerMigration("v10") { db in
             try db.alter(table: "playlist") { t in t.add(column: "kept", .boolean).notNull().defaults(to: false) }
         }
+        // Shuffled tile covers (plan D16): cache the cycle's first four distinct cover IDs alongside `playlistState` so
+        // listing shuffled playlists doesn't decode a multi-megabyte queue JSON on every shelf load.
+        migrator.registerMigration("v11") { db in
+            try db.alter(table: "playlistState") { t in t.add(column: "artworkIDs", .jsonText) }
+        }
         return migrator
     }
 }
@@ -279,6 +284,7 @@ extension LibraryDatabase {
         for var state in states {
             state.queue = state.queue.renaming(old, to: id)
             try state.update(db)
+            try Self.saveArtworkIDs(of: state.queue, for: state.playlistID, db)
         }
         // Summed with `id`'s own: the same content may be at another path, played there.
         try db.execute(

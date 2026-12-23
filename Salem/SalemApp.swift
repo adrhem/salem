@@ -11,8 +11,8 @@ struct SalemApp: App {
     #endif
     @Environment(\.scenePhase) private var scenePhase
     #if os(macOS)
-        @AppStorage(MacWindow.floatsKey, store: .salem) private var miniPlayerFloats = true
-        @AppStorage(MacWindow.menuBarKey, store: .salem) private var showsInMenuBar = true
+        @AppStorage(.miniPlayerFloats, store: .salem) private var miniPlayerFloats = true
+        @AppStorage(.showsInMenuBar, store: .salem) private var showsInMenuBar = true
     #endif
 
     var body: some Scene {
@@ -32,12 +32,12 @@ struct SalemApp: App {
             // On launch and on every return to the foreground: files may have been copied in meanwhile.
             case .active:
                 appDelegate.syncLibrary()
-                appDelegate.syncOtherDevices()
+                appDelegate.devices.sync()
             // The app may be killed from here without notice: save the second (plan D10). What changed here goes to
             // other devices (plan D31).
             case .background:
                 appDelegate.player?.save()
-                appDelegate.syncOtherDevices()
+                appDelegate.devices.sync()
             default: break
             }
         }
@@ -59,7 +59,7 @@ struct SalemApp: App {
             .defaultSize(width: 640, height: 480)
             .keyboardShortcut("t")
             Window("Changes", id: MacWindow.changes) {
-                if let changes = appDelegate.shownChanges {
+                if let changes = appDelegate.devices.shownChanges {
                     DevicesChangesView(changes: changes).frame(minWidth: 360, minHeight: 280).defaultAppStorage(.salem)
                 }
             }
@@ -90,7 +90,7 @@ private struct AppCommands: Commands {
     /// The window in front: Search Library opens its search.
     @FocusedValue(Navigation.self) private var navigation
     #if os(macOS)
-        @AppStorage(GridZoom.key, store: .salem) private var gridCoverWidth = GridZoom.standard
+        @AppStorage(.gridCoverWidth, store: .salem) private var gridCoverWidth = GridZoom.standard
     #endif
 
     var body: some Commands {
