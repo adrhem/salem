@@ -586,14 +586,13 @@ final class AppDelegate: NSObject, PlatformAppDelegate {
         await reloadPlaylists()  // "Add to Playlist" lists the latest played first
     }
 
-    /// Plays `source` shuffled from the start (Shuffle on a playlist's screen): turns Shuffle on for this playlist so
-    /// the whole cycle shuffles, even if Shuffle was off.
+    /// The Shuffle button: turns the playlist's shuffle rule on and starts a new cycle, reshuffled (plan D10). Rules
+    /// that shuffle already aren't saved: that would stamp them as an edit, and other devices would take them (D31).
     func shuffle(_ source: PlaylistSource) async {
-        if let player {
-            var rules = read("Saved playlist rules") { try $0.savedPlaylist(for: source) }?.rules ?? .appDefaults
+        var rules = read("Saved playlist rules") { try $0.savedPlaylist(for: source) }?.rules ?? .appDefaults
+        if !rules.shuffle {
             rules.shuffle = true
-            player.setRules(rules, of: source)
-            rulesRevision += 1
+            await setRules(rules, of: source)
         }
         await play(source, newCycle: true)
     }

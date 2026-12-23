@@ -287,6 +287,38 @@ extension LibraryDatabase {
             sql: "UPDATE playlistState SET artworkIDs = ? WHERE playlistID = ?", arguments: [json, playlistID])
     }
 
+    /// Finds again the cached covers (`saveArtworkIDs`) of the queues with one that isn't in `artworkIDs`, those tracks
+    /// have now. Only those queues are decoded.
+    static func refreshArtworkIDs(notIn artworkIDs: Set<String>, _ db: Database) throws {
+        let cached = try Row.fetchAll(
+            db, sql: "SELECT playlistID, artworkIDs FROM playlistState WHERE artworkIDs IS NOT NULL")
+        for row in cached {
+            let covers = try JSONDecoder().decode([String].self, from: Data((row["artworkIDs"] as String).utf8))
+            let id: Int64 = row["playlistID"]
+            guard !artworkIDs.isSuperset(of: covers), let state = try PlaylistState.fetchOne(db, key: id) else {
+                continue
+            }
+            try saveArtworkIDs(of: state.queue, for: id, db)
+        }
+    }
+
+    /// Finds again the cached covers (`saveArtworkIDs`) of the queues that contain `track`: when a provisional track's
+    /// cover changes under the same ID (`LibraryScanner.addTags`), even if another track still uses the old cover or
+    /// it had none before.
+    static func refreshArtworkIDs(holding track: TrackID, _ db: Database) throws {
+        let states = try PlaylistState.fetchAll(
+            db,
+            sql: """
+                SELECT * FROM playlistState
+                WHERE artworkIDs IS NOT NULL
+                  AND EXISTS (SELECT 1 FROM json_each(queue, '$.trackIDs') WHERE value = ?)
+                """,
+            arguments: [track])
+        for state in states {
+            try saveArtworkIDs(of: state.queue, for: state.playlistID, db)
+        }
+    }
+
     /// The first four different covers of `tracks`, in their order. One read for all of them.
     private static func covers(of tracks: [TrackID], _ db: Database) throws -> [String] {
         let rows = try Row.fetchAll(
